@@ -7,6 +7,7 @@
 
 namespace SmartMCP\Channels;
 
+use SmartMCP\Permissions\Approval_Manager;
 use SmartMCP\Settings\Settings;
 
 /**
@@ -18,6 +19,11 @@ class Telegram_Channel extends Abstract_Channel {
 	 * API base URL.
 	 */
 	private const API_BASE = 'https://api.telegram.org/bot';
+
+	/**
+	 * Option holding the last chat that messaged the bot before it was linked.
+	 */
+	public const PENDING_CHAT_OPTION = 'smartmcp_telegram_pending_chat';
 
 	/**
 	 * Telegram message length limit.
@@ -103,26 +109,61 @@ class Telegram_Channel extends Abstract_Channel {
 	 * @return array<string, mixed>
 	 */
 	public function handle_update( array $update ): array {
+		if ( isset( $update['callback_query'] ) && is_array( $update['callback_query'] ) ) {
+			return $this->handle_callback( $update['callback_query'] );
+		}
+
 		$message = $update['message'] ?? $update['edited_message'] ?? null;
 		if ( ! is_array( $message ) || empty( $message['text'] ) ) {
-			return array( 'ok' => true, 'handled' => false );
+			return array(
+				'ok'      => true,
+				'handled' => false,
+			);
 		}
 
 		$chat_id = (string) ( $message['chat']['id'] ?? '' );
 		$text    = sanitize_textarea_field( (string) $message['text'] );
 
-		// Chat ID restriction.
+		// Only the linked chat may use the bot. Until one is linked, nobody can,
+		// and the chat that wrote is offered for linking on the Telegram Bot page.
 		$allowed = $this->allowed_chat_id();
-		if ( '' !== $allowed && $chat_id !== $allowed ) {
-			$this->send_message( $chat_id, __( 'Unauthorized chat.', 'smarto-smart-mcp' ) );
-			return array( 'ok' => true, 'handled' => false );
+		if ( '' === $allowed ) {
+			$from = isset( $message['from'] ) && is_array( $message['from'] ) ? $message['from'] : array();
+			update_option(
+				self::PENDING_CHAT_OPTION,
+				array(
+					'id'       => $chat_id,
+					'name'     => sanitize_text_field( trim( ( $from['first_name'] ?? '' ) . ' ' . ( $from['last_name'] ?? '' ) ) ),
+					'username' => sanitize_text_field( (string) ( $from['username'] ?? '' ) ),
+					'time'     => time(),
+				),
+				false
+			);
+			$this->send_message(
+				$chat_id,
+				esc_html__( 'This bot is not linked to your site yet. In WordPress, open Smart MCP > Telegram Bot and click "Link this chat". Then send your message again.', 'smarto-smart-mcp' )
+			);
+			return array(
+				'ok'      => true,
+				'handled' => false,
+			);
+		}
+		if ( $chat_id !== $allowed ) {
+			$this->send_message( $chat_id, esc_html__( 'This bot is private.', 'smarto-smart-mcp' ) );
+			return array(
+				'ok'      => true,
+				'handled' => false,
+			);
 		}
 
 		// Map to a WP user.
 		$wp_user = $this->resolve_wp_user();
 		if ( ! $wp_user ) {
 			$this->send_message( $chat_id, __( 'No user with content permissions (for example an Editor) was found on this site.', 'smarto-smart-mcp' ) );
-			return array( 'ok' => true, 'handled' => false );
+			return array(
+				'ok'      => true,
+				'handled' => false,
+			);
 		}
 
 		// Send typing indicator.
@@ -177,26 +218,202 @@ class Telegram_Channel extends Abstract_Channel {
 	 * @param bool   $blocking Whether to wait for a response. Non-blocking is fire-and-forget.
 	 */
 	public function send_message( string $chat_id, string $text, bool $blocking = true ): void {
+		$this->send( $chat_id, $text, $blocking );
+	}
+
+	/**
+	 * Send a message, optionally with buttons.
+	 *
+	 * @param string               $chat_id      Chat ID.
+	 * @param string               $text         Message text (HTML).
+	 * @param bool                 $blocking     Wait for Telegram's answer.
+	 * @param array<string, mixed> $reply_markup Optional buttons.
+	 * @return bool Whether Telegram accepted it (true when not blocking).
+	 */
+	private function send( string $chat_id, string $text, bool $blocking = true, array $reply_markup = array() ): bool {
 		$token = $this->token();
 		if ( '' === $token || '' === $chat_id ) {
-			return;
+			return false;
 		}
 
-		wp_remote_post(
+		$body = array(
+			'chat_id'                  => $chat_id,
+			'text'                     => $text,
+			'parse_mode'               => 'HTML',
+			'disable_web_page_preview' => true,
+		);
+		if ( $reply_markup ) {
+			$body['reply_markup'] = $reply_markup;
+		}
+
+		$response = wp_remote_post(
 			self::API_BASE . $token . '/sendMessage',
 			array(
-				'headers' => array( 'Content-Type' => 'application/json' ),
-				'body'    => wp_json_encode(
-					array(
-						'chat_id'                  => $chat_id,
-						'text'                     => $text,
-						'parse_mode'               => 'HTML',
-						'disable_web_page_preview' => true,
-					)
-				),
+				'headers'  => array( 'Content-Type' => 'application/json' ),
+				'body'     => wp_json_encode( $body ),
 				'timeout'  => $blocking ? 30 : 5,
 				'blocking' => $blocking,
 			)
+		);
+
+		return ! $blocking || ( ! is_wp_error( $response ) && 200 === (int) wp_remote_retrieve_response_code( $response ) );
+	}
+
+	/**
+	 * Call a Telegram Bot API method.
+	 *
+	 * @param string               $method Method name.
+	 * @param array<string, mixed> $body   Parameters.
+	 */
+	private function api( string $method, array $body ): void {
+		$token = $this->token();
+		if ( '' === $token ) {
+			return;
+		}
+		wp_remote_post(
+			self::API_BASE . $token . '/' . $method,
+			array(
+				'headers' => array( 'Content-Type' => 'application/json' ),
+				'body'    => wp_json_encode( $body ),
+				'timeout' => 15,
+			)
+		);
+	}
+
+	/**
+	 * Ask for approval in Telegram with Approve and Deny buttons.
+	 *
+	 * @param string               $recipient_id Chat ID.
+	 * @param int                  $approval_id  Approval id.
+	 * @param string               $tool         Tool name.
+	 * @param array<string, mixed> $args         Tool arguments.
+	 */
+	protected function on_approval_requested( string $recipient_id, int $approval_id, string $tool, array $args ): bool {
+		$details = (string) wp_json_encode( $args, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+		if ( strlen( $details ) > 700 ) {
+			$details = substr( $details, 0, 700 ) . '...';
+		}
+		$text = '<b>' . esc_html__( 'Approval needed', 'smarto-smart-mcp' ) . "</b>\n"
+			. sprintf(
+				/* translators: %s: tool name. */
+				esc_html__( 'The AI wants to run %s.', 'smarto-smart-mcp' ),
+				'<code>' . esc_html( $tool ) . '</code>'
+			)
+			. ( '[]' !== $details && '{}' !== $details ? "\n<pre>" . esc_html( $details ) . '</pre>' : '' );
+
+		return $this->send(
+			$recipient_id,
+			$text,
+			true,
+			array(
+				'inline_keyboard' => array(
+					array(
+						array(
+							'text'          => __( 'Approve', 'smarto-smart-mcp' ),
+							'callback_data' => 'smcp:a:' . $approval_id,
+						),
+						array(
+							'text'          => __( 'Deny', 'smarto-smart-mcp' ),
+							'callback_data' => 'smcp:d:' . $approval_id,
+						),
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * A tap on Approve or Deny: decide, run, update the message, then let the
+	 * AI continue the conversation with the outcome.
+	 *
+	 * @param array<string, mixed> $callback Telegram callback_query.
+	 * @return array<string, mixed>
+	 */
+	private function handle_callback( array $callback ): array {
+		$callback_id = (string) ( $callback['id'] ?? '' );
+		$chat_id     = (string) ( $callback['message']['chat']['id'] ?? '' );
+		$message_id  = (int) ( $callback['message']['message_id'] ?? 0 );
+		$data        = (string) ( $callback['data'] ?? '' );
+		$allowed     = $this->allowed_chat_id();
+
+		if ( '' === $allowed || $chat_id !== $allowed || ! preg_match( '/^smcp:([ad]):(\d+)$/', $data, $m ) ) {
+			$this->api( 'answerCallbackQuery', array( 'callback_query_id' => $callback_id ) );
+			return array(
+				'ok'      => true,
+				'handled' => false,
+			);
+		}
+
+		$wp_user     = $this->resolve_wp_user();
+		$approvals   = new Approval_Manager();
+		$approval_id = (int) $m[2];
+		$approval    = $approvals->get( $approval_id );
+
+		// Only requests the bot itself made can be decided from the bot.
+		if ( ! $wp_user || ! $approval || (int) $approval->user_id !== (int) $wp_user->ID ) {
+			$this->api(
+				'answerCallbackQuery',
+				array(
+					'callback_query_id' => $callback_id,
+					'text'              => __( 'This request is not available.', 'smarto-smart-mcp' ),
+				)
+			);
+			return array(
+				'ok'      => true,
+				'handled' => false,
+			);
+		}
+
+		$outcome = $approvals->resolve( $approval_id, 'a' === $m[1] ? 'approved' : 'rejected', $wp_user );
+		$labels  = array(
+			'approved'  => __( 'Approved. It ran.', 'smarto-smart-mcp' ),
+			'rejected'  => __( 'Denied. It did not run.', 'smarto-smart-mcp' ),
+			'failed'    => __( 'Approved, but it failed.', 'smarto-smart-mcp' ),
+			'blocked'   => __( 'Approved, but it was blocked.', 'smarto-smart-mcp' ),
+			'expired'   => __( 'This request has expired. Ask again.', 'smarto-smart-mcp' ),
+			'not_found' => __( 'This request was already decided.', 'smarto-smart-mcp' ),
+			'invalid'   => __( 'This request is not available.', 'smarto-smart-mcp' ),
+		);
+		$label   = $labels[ $outcome['state'] ] ?? $labels['invalid'];
+
+		$this->api(
+			'answerCallbackQuery',
+			array(
+				'callback_query_id' => $callback_id,
+				'text'              => $label,
+			)
+		);
+		// Replace the buttons with the outcome so they cannot be tapped again.
+		if ( $message_id ) {
+			$this->api(
+				'editMessageText',
+				array(
+					'chat_id'    => $chat_id,
+					'message_id' => $message_id,
+					'parse_mode' => 'HTML',
+					'text'       => '<b>' . esc_html( $label ) . '</b> <code>' . esc_html( (string) ( $outcome['tool'] ?? $approval->tool ) ) . '</code>',
+				)
+			);
+		}
+
+		if ( in_array( $outcome['state'], array( 'expired', 'not_found', 'invalid' ), true ) ) {
+			return array(
+				'ok'      => true,
+				'handled' => true,
+			);
+		}
+
+		// Let the AI pick up where it left off.
+		$this->send_typing( $chat_id );
+		$result = $this->process_message( Approval_Manager::note_for_ai( $outcome ), $wp_user, $this->get_active_conversation( $chat_id ), $chat_id );
+		if ( ! empty( $result['conversation_id'] ) ) {
+			$this->set_active_conversation( $chat_id, (int) $result['conversation_id'] );
+		}
+		$this->send_message( $chat_id, $result['response'] );
+
+		return array(
+			'ok'      => true,
+			'handled' => true,
 		);
 	}
 
@@ -267,6 +484,8 @@ class Telegram_Channel extends Abstract_Channel {
 
 		if ( ! empty( $body['ok'] ) && ! empty( $body['result'] ) ) {
 			$bot_name = $body['result']['username'] ?? $body['result']['first_name'] ?? '';
+			// Remembered so the settings page can link to the bot without asking Telegram again.
+			update_option( 'smartmcp_telegram_bot_username', sanitize_text_field( (string) ( $body['result']['username'] ?? '' ) ), false );
 
 			return array(
 				'success' => true,
@@ -292,6 +511,21 @@ class Telegram_Channel extends Abstract_Channel {
 	}
 
 	/**
+	 * The secret Telegram sends with each update.
+	 *
+	 * @param bool $create Create one when missing.
+	 */
+	public static function webhook_secret( bool $create = false ): string {
+		$settings = Settings::get_instance();
+		$secret   = (string) $settings->get( 'telegram_webhook_secret', '' );
+		if ( '' === $secret && $create ) {
+			$secret = wp_generate_password( 48, false, false );
+			$settings->set( 'telegram_webhook_secret', $secret );
+		}
+		return $secret;
+	}
+
+	/**
 	 * Register the webhook with Telegram.
 	 *
 	 * @return array<string, mixed> { success: bool, message: string }.
@@ -310,7 +544,12 @@ class Telegram_Channel extends Abstract_Channel {
 			array(
 				'headers' => array( 'Content-Type' => 'application/json' ),
 				'body'    => wp_json_encode(
-					array( 'url' => $this->webhook_url() )
+					array(
+						'url'             => $this->webhook_url(),
+						// Telegram sends this back on every update, so forged requests are refused.
+						'secret_token'    => self::webhook_secret( true ),
+						'allowed_updates' => array( 'message', 'edited_message', 'callback_query' ),
+					)
 				),
 				'timeout' => 15,
 			)

@@ -69,8 +69,8 @@ abstract class Abstract_Channel implements Channel_Interface {
 	 * @return array<string, mixed> { response: string, conversation_id?: int }.
 	 */
 	protected function process_message( string $text, WP_User $wp_user, int $conversation_id = 0, string $recipient_id = '' ): array {
-		$settings     = Settings::get_instance();
-		$provider_id  = $this->get_provider_override();
+		$settings    = Settings::get_instance();
+		$provider_id = $this->get_provider_override();
 		if ( '' === $provider_id ) {
 			$provider_id = (string) $settings->get( 'provider', 'openai' );
 		}
@@ -91,8 +91,9 @@ abstract class Abstract_Channel implements Channel_Interface {
 		$repo     = new Conversation_Repository();
 		$audit    = new Audit_Logger();
 		$registry = Tool_Registry::get_instance();
-		$checker  = new Permission_Checker();
-		$tools    = $registry->to_provider_definitions();
+		$registry->set_channel( $this->get_id() );
+		$checker = new Permission_Checker();
+		$tools   = $registry->to_provider_definitions();
 
 		// Reuse existing conversation or create a new one.
 		if ( $conversation_id > 0 ) {
@@ -119,8 +120,8 @@ abstract class Abstract_Channel implements Channel_Interface {
 			);
 		}
 
-		$assistant_content   = '';
-		$task_acknowledged   = false;
+		$assistant_content = '';
+		$task_acknowledged = false;
 
 		for ( $turn = 0; $turn < static::MAX_TURNS; $turn++ ) {
 			$turn_content  = '';
@@ -181,6 +182,9 @@ abstract class Abstract_Channel implements Channel_Interface {
 				$name    = sanitize_key( (string) $call['name'] );
 				$args    = is_array( $call['arguments'] ) ? $call['arguments'] : array();
 				$tool    = $registry->get( $name );
+				if ( $tool && ! $registry->is_available( $tool ) ) {
+					$tool = null; // Turned off for this channel: treated as unknown.
+				}
 
 				if ( ! $tool ) {
 					$tool_results[] = array(
@@ -203,6 +207,14 @@ abstract class Abstract_Channel implements Channel_Interface {
 					$this->get_permission_policy_override(),
 					$this->get_allow_critical_override()
 				);
+
+				// Same content-only limit as MCP clients when an administrator account is used.
+				if ( ! \SmartMCP\Mcp\Mcp_Auth::external_tool_allowed( $tool, $wp_user ) ) {
+					$decision = array(
+						'status' => Permission_Checker::BLOCK,
+						'reason' => \SmartMCP\Mcp\Mcp_Server::content_only_hint(),
+					);
+				}
 
 				if ( Permission_Checker::BLOCK === $decision['status'] ) {
 					$tool_results[] = array(
@@ -229,15 +241,18 @@ abstract class Abstract_Channel implements Channel_Interface {
 				}
 
 				if ( Permission_Checker::REQUIRES_APPROVAL === $decision['status'] ) {
-					$approvals   = new Approval_Manager();
-					$approval_id = $approvals->create( (int) $wp_user->ID, $name, $args );
+					$approvals      = new Approval_Manager();
+					$approval_id    = $approvals->create( (int) $wp_user->ID, $name, $args );
+					$asked          = $approval_id && $this->on_approval_requested( $recipient_id, (int) $approval_id, $name, $args );
 					$tool_results[] = array(
 						'id'      => $call_id,
 						'name'    => $name,
 						'content' => wp_json_encode(
 							array(
 								'success'     => false,
-								'error'       => __( 'Waiting for approval.', 'smarto-smart-mcp' ),
+								'error'       => $asked
+									? __( 'Waiting for the user: they were sent Approve and Deny buttons for this action. In one short sentence, say what you want to do and that it runs when they tap Approve. Do not call the tool again.', 'smarto-smart-mcp' )
+									: __( 'This action needs approval from an administrator in Smart MCP > Settings > Waiting for approval. Once approved it runs automatically; tell the user and do not try again.', 'smarto-smart-mcp' ),
 								'approval_id' => $approval_id,
 							)
 						),
@@ -246,7 +261,7 @@ abstract class Abstract_Channel implements Channel_Interface {
 				}
 
 				// Execute.
-				$result = $tool->execute( $args, $wp_user );
+				$result = \SmartMCP\Tools\Tool_Runner::run( $tool, $args, $wp_user );
 
 				$audit->log(
 					array(
@@ -300,6 +315,20 @@ abstract class Abstract_Channel implements Channel_Interface {
 	}
 
 	/**
+	 * Ask the user to approve an action in the channel itself, for example
+	 * with buttons. Return true when the channel asked.
+	 *
+	 * @param string               $recipient_id Channel recipient.
+	 * @param int                  $approval_id  Approval id.
+	 * @param string               $tool         Tool name.
+	 * @param array<string, mixed> $args         Tool arguments.
+	 */
+	protected function on_approval_requested( string $recipient_id, int $approval_id, string $tool, array $args ): bool {
+		unset( $recipient_id, $approval_id, $tool, $args );
+		return false;
+	}
+
+	/**
 	 * Default system prompt for channel bots.
 	 * Includes user context and the skills catalog when available.
 	 */
@@ -311,14 +340,14 @@ abstract class Abstract_Channel implements Channel_Interface {
 				'You can directly perform actions on the site using the tools available to you.',
 				'',
 				'Rules:',
-				'- An instant acknowledgment is sent when a task starts. DO NOT say "On it" or "Working" — just proceed directly with the task.',
-				'- If a tool requires approval, call it anyway — approval is handled automatically.',
-				'- Keep responses concise — messaging apps prefer brief messages.',
+				'- An instant acknowledgment is sent when a task starts. DO NOT say "On it" or "Working". Just proceed directly with the task.',
+				'- If a tool requires approval, call it anyway. Approval is handled automatically.',
+				'- Keep responses concise. Messaging apps prefer brief messages.',
 				'- After completing an action, confirm what you did in 1-2 sentences.',
 				'- If a tool was blocked or needs approval, say so briefly.',
 				'- Do not run redundant checks or repeat the same tool call.',
 			)
-		);
+		) . "\n\n" . \SmartMCP\Rest\Rest_Chat_Controller::style_rules();
 
 		// Append user context from the Context admin page.
 		$prompt = \SmartMCP\Rest\Rest_Chat_Controller::append_user_context( $prompt );

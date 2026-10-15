@@ -1,6 +1,6 @@
 <?php
 /**
- * Agent context tool — returns site information, environment, guidance.
+ * Agent context tool: returns site information, environment, guidance.
  *
  * @package SmartMCP
  */
@@ -75,17 +75,16 @@ class Agent_Context_Tool extends Abstract_Tool {
 			'locale'     => get_locale(),
 			'multisite'  => is_multisite(),
 			'debug_mode' => defined( 'WP_DEBUG' ) && WP_DEBUG,
-			'wp_cli'     => defined( 'WP_CLI' ) && WP_CLI,
 		);
 
 		// Active theme.
-		$theme = wp_get_theme();
+		$theme        = wp_get_theme();
 		$active_theme = array(
-			'name'       => $theme->get( 'Name' ),
-			'version'    => $theme->get( 'Version' ),
-			'author'     => $theme->get( 'Author' ),
-			'slug'       => get_option( 'stylesheet' ),
-			'template'   => $theme->get( 'Template' ),
+			'name'        => $theme->get( 'Name' ),
+			'version'     => $theme->get( 'Version' ),
+			'author'      => $theme->get( 'Author' ),
+			'slug'        => get_option( 'stylesheet' ),
+			'template'    => $theme->get( 'Template' ),
 			'child_theme' => is_child_theme(),
 		);
 
@@ -113,7 +112,7 @@ class Agent_Context_Tool extends Abstract_Tool {
 		);
 		if ( $elementor['active'] ) {
 			$elementor['version'] = ELEMENTOR_VERSION;
-			$experiments = \Elementor\Plugin::$instance->experiments;
+			$experiments          = \Elementor\Plugin::$instance->experiments;
 			if ( $experiments && method_exists( $experiments, 'is_feature_active' ) ) {
 				$elementor['container_mode'] = $experiments->is_feature_active( 'container' );
 			}
@@ -128,9 +127,39 @@ class Agent_Context_Tool extends Abstract_Tool {
 			'telegram_enabled'  => (bool) $settings->get( 'telegram_enabled', 0 ),
 		);
 
+		$registry = Tool_Registry::get_instance();
+		// Only what this client can actually call: registered and switched on for this channel.
+		$offered = static function ( string $name ) use ( $registry ): bool {
+			$tool = $registry->get( $name );
+			return null !== $tool && $registry->is_available( $tool );
+		};
+
+		/**
+		 * Filters what this connection can do beyond the tools list, so the
+		 * agent does not assume a capability exists when it does not.
+		 *
+		 * @param array<string, mixed> $capabilities Capability => availability.
+		 * @param WP_User              $user         Acting user.
+		 */
+		$capabilities = (array) apply_filters(
+			'smartmcp_agent_capabilities',
+			array(
+				'edit_existing_elementor_pages' => did_action( 'elementor/loaded' ) && $offered( 'elementor_page_build' ),
+				'elementor_diagnostics'         => did_action( 'elementor/loaded' ) && $offered( 'elementor_page_settings' ),
+				'wp_cli'                        => $offered( 'wp_cli' ),
+				'error_logs'                    => $offered( 'error_log_read' ),
+				'plugin_management'             => $offered( 'plugin_activate' ),
+				'custom_code'                   => $offered( 'elementor_custom_code' ) || $offered( 'code_snippets' ),
+			),
+			$user
+		);
+
 		return $this->success(
 			array(
 				'environment'     => $environment,
+				'capabilities'    => $capabilities,
+				'channel'         => $registry->get_channel(),
+				'tool_list_note'  => __( 'Capabilities marked true have a tool this connection can call. If such a tool is missing from your tool list, your client is using an older copy of the list: refresh or reconnect the connector.', 'smarto-smart-mcp' ),
 				'theme'           => $active_theme,
 				'active_plugins'  => $active_plugins,
 				'elementor'       => $elementor,

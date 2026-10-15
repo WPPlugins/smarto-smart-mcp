@@ -1,6 +1,6 @@
 <?php
 /**
- * Connect admin page — connect third-party AI clients to the MCP server.
+ * Connect admin page: connect third-party AI clients to the MCP server.
  *
  * @package SmartMCP
  */
@@ -15,7 +15,7 @@ use SmartMCP\Settings\Settings;
  * connect AI clients (Claude Code, Claude Desktop, Claude.ai, Cursor,
  * VS Code, Codex, …) to the Smart MCP server.
  *
- * The page markup is purely presentational — the same ids, classes, and
+ * The page markup is purely presentational: the same ids, classes, and
  * data attributes are preserved so connect.js keeps the existing behavior.
  */
 class Connect_Page {
@@ -58,6 +58,13 @@ class Connect_Page {
 		echo '<div id="smartmcp-connect-configs" data-configs="' . esc_attr( wp_json_encode( $configs ) ) . '"></div>';
 
 		$this->render_step_access( $state );
+		( new Mcp_Actor_Section() )->render();
+
+		/**
+		 * Fires after the "Account used by AI clients" section, for add-ons
+		 * that offer settings for external AI clients.
+		 */
+		do_action( 'smartmcp_connect_page_sections' );
 		$this->render_step_clients( $clients, $capabilities );
 		$this->render_step_auth( $oauth_recommended );
 		$this->render_step_connect( $endpoint, $discovery );
@@ -91,7 +98,7 @@ class Connect_Page {
 	}
 
 	/**
-	 * Step 1 — enable external access.
+	 * Step 1: enable external access.
 	 *
 	 * @param array<string, mixed> $state Connect state.
 	 */
@@ -144,7 +151,7 @@ class Connect_Page {
 		echo '<button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-connect-gen-key">' . esc_html__( 'Generate MCP API key', 'smarto-smart-mcp' ) . ' <span id="smcp-connect-key-status" class="smcp-status"></span></button>';
 		echo '</div>';
 		echo wp_kses_post(
-			'<div id="smcp-connect-key-box" class="smcp-secret-box hidden"><p><strong>' . esc_html__( 'API Key', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-key-value"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-key-value' ) . '<p class="description">' . esc_html__( 'Shown once — copy it now.', 'smarto-smart-mcp' ) . '</p></div>'
+			'<div id="smcp-connect-key-box" class="smcp-secret-box hidden"><p><strong>' . esc_html__( 'API Key', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-key-value"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-key-value' ) . '<p class="description">' . esc_html__( 'Shown once. Copy it now.', 'smarto-smart-mcp' ) . '</p></div>'
 		);
 		echo '</div>';
 
@@ -154,7 +161,7 @@ class Connect_Page {
 		echo '<button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-connect-gen-oauth">' . esc_html__( 'Generate OAuth Client', 'smarto-smart-mcp' ) . ' <span id="smcp-connect-oauth-status" class="smcp-status"></span></button>';
 		echo '</div>';
 		echo wp_kses_post(
-			'<div id="smcp-connect-oauth-box" class="smcp-secret-box hidden"><p><strong>' . esc_html__( 'Client ID', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-oauth-client"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-oauth-client' ) . '<p><strong>' . esc_html__( 'Client Secret', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-oauth-secret"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-oauth-secret' ) . '<p class="description">' . esc_html__( 'Copy these now — the secret will not be shown again.', 'smarto-smart-mcp' ) . '</p></div>'
+			'<div id="smcp-connect-oauth-box" class="smcp-secret-box hidden"><p><strong>' . esc_html__( 'Client ID', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-oauth-client"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-oauth-client' ) . '<p><strong>' . esc_html__( 'Client Secret', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-oauth-secret"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-oauth-secret' ) . '<p class="description">' . esc_html__( 'Copy these now. The secret will not be shown again.', 'smarto-smart-mcp' ) . '</p></div>'
 		);
 		echo '</div>';
 
@@ -176,7 +183,7 @@ class Connect_Page {
 	}
 
 	/**
-	 * Step 2 — choose an AI client.
+	 * Step 2: choose an AI client.
 	 *
 	 * @param array<string, object> $clients      Client id => client object.
 	 * @param array<string, mixed>  $capabilities Per-client capability flags.
@@ -207,7 +214,7 @@ class Connect_Page {
 	}
 
 	/**
-	 * Step 3 — choose authentication method.
+	 * Step 3: choose authentication method.
 	 *
 	 * @param bool $oauth_recommended Whether OAuth is recommended.
 	 */
@@ -221,7 +228,7 @@ class Connect_Page {
 
 		echo '<button type="button" class="smartmcp-method-card smcp-auth-card" data-method="key" data-transport-available="true" disabled aria-disabled="true">';
 		echo '<span class="smcp-auth-header"><span class="smcp-auth-title">' . esc_html__( 'API Key', 'smarto-smart-mcp' ) . '</span><span class="smcp-radio-circle" aria-hidden="true"></span></span>';
-		echo '<span class="smcp-auth-desc">' . esc_html__( 'Simplest — paste the Bearer key directly into your client config file.', 'smarto-smart-mcp' ) . '</span>';
+		echo '<span class="smcp-auth-desc">' . esc_html__( 'Simplest: paste the Bearer key directly into your client config file.', 'smarto-smart-mcp' ) . '</span>';
 		echo '</button>';
 
 		echo '<button type="button" class="smartmcp-method-card smcp-auth-card" data-method="oauth" data-transport-available="true" disabled aria-disabled="true">';
@@ -243,7 +250,7 @@ class Connect_Page {
 	}
 
 	/**
-	 * Step 4 — connect the selected client.
+	 * Step 4: connect the selected client.
 	 *
 	 * @param string $endpoint  MCP endpoint URL.
 	 * @param string $discovery Discovery URL.

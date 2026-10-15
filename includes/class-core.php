@@ -129,10 +129,16 @@ final class Core {
 		// Smart MCP's own credentials authenticate on its routes.
 		( new Auth\Auth_Shim() )->register_hooks();
 
+		// AI tools never store HTML or code widgets, custom CSS/JS or unsafe links in Elementor data.
+		Services\Elementor_Sanitizer::register();
+		// Repairs Elementor page settings that older versions saved as JSON text.
+		Services\Elementor_Page_Settings::register();
+
 		// Admin UI.
 		if ( is_admin() ) {
 			( new Admin\Smart_MCP_Admin() )->register_hooks();
 			( new Admin\Audit_Log_Page() )->register_hooks();
+			( new Admin\Mcp_Actor_Section() )->register_hooks();
 
 			// Informational links to Smart MCP Pro, hidden once Pro is active.
 			( new Admin\Pro_Promo() )->register_hooks();
@@ -163,25 +169,43 @@ final class Core {
 	}
 
 	/**
-	 * Clean up conversations and messages older than 24 hours.
+	 * Remove old conversations, only when the site sets a retention period.
+	 *
+	 * Chat history is kept by default. Whole conversations that have been
+	 * inactive longer than the period are removed with their messages, so a
+	 * conversation still in use never loses earlier messages.
 	 */
 	public function cleanup_old_conversations(): void {
 		global $wpdb;
 
-		$cutoff = gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS );
+		/**
+		 * Filters how many days inactive conversations are kept. 0 keeps them.
+		 *
+		 * @param int $days Days to keep. Default 0 (keep).
+		 */
+		$days = (int) apply_filters( 'smartmcp_conversation_retention_days', 0 );
+		if ( $days <= 0 ) {
+			return;
+		}
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// Stored times are site-local (current_time( 'mysql' )).
+		$cutoff = wp_date( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin tables; no WP object layer exists for them.
 		$wpdb->query(
 			$wpdb->prepare(
-				"DELETE FROM {$wpdb->prefix}smartmcp_messages WHERE created_at < %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'DELETE m FROM %i m INNER JOIN %i c ON c.id = m.conversation_id WHERE c.updated_at < %s',
+				$wpdb->prefix . 'smartmcp_messages',
+				$wpdb->prefix . 'smartmcp_conversations',
 				$cutoff
 			)
 		);
 
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin tables; no WP object layer exists for them.
 		$wpdb->query(
 			$wpdb->prepare(
-				"DELETE FROM {$wpdb->prefix}smartmcp_conversations WHERE updated_at < %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'DELETE FROM %i WHERE updated_at < %s',
+				$wpdb->prefix . 'smartmcp_conversations',
 				$cutoff
 			)
 		);
@@ -397,6 +421,9 @@ final class Core {
 		foreach ( $tools as $tool ) {
 			$registry->register_tool( $tool );
 		}
+
+		// Safety filters apply to these tools only, never to extension tools.
+		Tools\Tool_Runner::mark_core( $tools );
 
 		/**
 		 * Extension point for third-party plugins to register their own

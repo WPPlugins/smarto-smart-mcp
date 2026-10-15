@@ -115,7 +115,7 @@ class Planning_Mode {
 		if ( ! empty( $parameters['dry_run'] ) ) {
 			$steps[] = array(
 				'icon'  => '👁️',
-				'label' => __( 'Dry run — nothing will be changed', 'smarto-smart-mcp' ),
+				'label' => __( 'Dry run: nothing will be changed', 'smarto-smart-mcp' ),
 			);
 		}
 

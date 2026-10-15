@@ -37,7 +37,7 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Build a complete Elementor page from a JSON structure. Creates the page, writes proper _elementor_data with sections/columns/widgets, and clears the CSS cache.', 'smarto-smart-mcp' );
+		return __( 'Build a complete Elementor page from a JSON structure. Without page_id it creates a new page. With page_id it edits that existing page instead: mode "replace" (default) swaps the whole layout, mode "append" adds the sections after the current ones. The previous layout is backed up first. The saved layout is read back and verified.', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -49,34 +49,55 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 		return array(
 			'type'       => 'object',
 			'properties' => array(
-				'title'    => array(
+				'title'         => array(
 					'type'        => 'string',
-					'description' => __( 'Page title.', 'smarto-smart-mcp' ),
+					'description' => __( 'Page title. Required for a new page; optional with page_id (renames the page).', 'smarto-smart-mcp' ),
 				),
-				'sections' => array(
+				'page_id'       => array(
+					'type'        => 'integer',
+					'description' => __( 'Edit this existing page or post instead of creating a new one.', 'smarto-smart-mcp' ),
+				),
+				'mode'          => array(
+					'type'        => 'string',
+					'enum'        => array( 'replace', 'append' ),
+					'description' => __( 'With page_id: replace the whole layout (default) or append the sections after the existing ones.', 'smarto-smart-mcp' ),
+				),
+				'sections'      => array(
 					'type'        => 'array',
 					'description' => __( 'Array of section/container elements, or a single element object. Each element is a native Elementor node.', 'smarto-smart-mcp' ),
 					'items'       => array(
-						'type'                 => 'object',
-						'required'             => array( 'elType', 'settings', 'elements' ),
-						'properties'           => array(
-							'id'         => array( 'type' => 'string', 'description' => __( 'Unique element ID (auto-generated when omitted).', 'smarto-smart-mcp' ) ),
+						'type'       => 'object',
+						'required'   => array( 'elType', 'settings', 'elements' ),
+						'properties' => array(
+							'id'         => array(
+								'type'        => 'string',
+								'description' => __( 'Unique element ID (auto-generated when omitted).', 'smarto-smart-mcp' ),
+							),
 							'elType'     => array(
 								'type'        => 'string',
 								'enum'        => array( 'section', 'column', 'container', 'widget' ),
 								'description' => __( 'Element type. Prefer "container" when Flexbox Container mode is active.', 'smarto-smart-mcp' ),
 							),
-							'widgetType' => array( 'type' => 'string', 'description' => __( 'Required for widget nodes (e.g. heading, text-editor, button, image).', 'smarto-smart-mcp' ) ),
-							'settings'   => array( 'type' => 'object', 'description' => __( 'Elementor settings key-value object.', 'smarto-smart-mcp' ) ),
+							'widgetType' => array(
+								'type'        => 'string',
+								'description' => __( 'Required for widget nodes (e.g. heading, text-editor, button, image).', 'smarto-smart-mcp' ),
+							),
+							'settings'   => array(
+								'type'        => 'object',
+								'description' => __( 'Elementor settings key-value object.', 'smarto-smart-mcp' ),
+							),
 							'elements'   => array(
 								'type'        => 'array',
 								'description' => __( 'Child nodes. Must be a list (not an associative object). May nest containers and widgets recursively.', 'smarto-smart-mcp' ),
-								'items'       => array( 'type' => 'object', 'description' => __( 'A nested Elementor node with the same shape as its parent.', 'smarto-smart-mcp' ) ),
+								'items'       => array(
+									'type'        => 'object',
+									'description' => __( 'A nested Elementor node with the same shape as its parent.', 'smarto-smart-mcp' ),
+								),
 							),
 						),
 					),
 				),
-				'status'   => array(
+				'status'        => array(
 					'type'        => 'string',
 					'enum'        => array( 'draft', 'publish', 'pending' ),
 					'description' => __( 'Page status. Defaults to draft.', 'smarto-smart-mcp' ),
@@ -86,7 +107,7 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 					'description' => __( 'Global colors from elementor_style_kit to reference by ID.', 'smarto-smart-mcp' ),
 				),
 			),
-			'required'   => array( 'title', 'sections' ),
+			'required'   => array( 'sections' ),
 		);
 	}
 
@@ -102,8 +123,10 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 		$sections = isset( $arguments['sections'] ) ? $arguments['sections'] : array();
 		$status   = isset( $arguments['status'] ) && in_array( $arguments['status'], array( 'draft', 'publish', 'pending' ), true )
 			? $arguments['status'] : 'draft';
+		$page_id  = isset( $arguments['page_id'] ) ? absint( $arguments['page_id'] ) : 0;
+		$mode     = isset( $arguments['mode'] ) && 'append' === $arguments['mode'] ? 'append' : 'replace';
 
-		if ( '' === $title ) {
+		if ( '' === $title && ! $page_id ) {
 			return $this->error( __( 'A page title is required.', 'smarto-smart-mcp' ) );
 		}
 
@@ -124,6 +147,10 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 
 		if ( is_wp_error( $validation ) ) {
 			return $this->error( $validation->get_error_message() );
+		}
+
+		if ( $page_id ) {
+			return $this->edit_existing( $page_id, $sections, $mode, $title, $user );
 		}
 
 		$json = Elementor_Data::encode( $sections );
@@ -160,6 +187,7 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 		return $this->success(
 			array(
 				'id'           => $post_id,
+				'created'      => true,
 				'title'        => $title,
 				'status'       => $status,
 				'sections'     => count( $sections ),
@@ -173,6 +201,113 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 	}
 
 	/**
+	 * Write the sections into an existing page.
+	 *
+	 * @param int                              $page_id  Page ID.
+	 * @param array<int, array<string, mixed>> $sections New sections (validated).
+	 * @param string                           $mode     replace or append.
+	 * @param string                           $title    New title, or '' to keep it.
+	 * @param WP_User                          $user     Acting user.
+	 * @return array<string, mixed>
+	 */
+	private function edit_existing( int $page_id, array $sections, string $mode, string $title, WP_User $user ): array {
+		$post = get_post( $page_id );
+		if ( ! $post || ! in_array( $post->post_type, array( 'page', 'post' ), true ) ) {
+			return $this->error( __( 'Page not found. Use a page or post ID, or leave page_id out to create a new page.', 'smarto-smart-mcp' ) );
+		}
+		if ( ! $user->has_cap( 'edit_post', $page_id ) ) {
+			return $this->error( __( 'You are not allowed to edit this page.', 'smarto-smart-mcp' ) );
+		}
+
+		// Someone is editing this page in wp-admin or Elementor right now: do not overwrite their work.
+		if ( ! function_exists( 'wp_check_post_lock' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/post.php';
+		}
+		$lock = wp_check_post_lock( $page_id );
+		if ( $lock && (int) $lock !== (int) $user->ID ) {
+			$editor = get_userdata( (int) $lock );
+			/* translators: %s: user display name. */
+			return $this->error( sprintf( __( '%s is editing this page right now. Try again after they close the editor.', 'smarto-smart-mcp' ), $editor ? $editor->display_name : __( 'Another user', 'smarto-smart-mcp' ) ) );
+		}
+
+		$existing = array();
+		$raw      = get_post_meta( $page_id, '_elementor_data', true );
+		if ( '' !== $raw && null !== $raw ) {
+			$decoded = Elementor_Data::decode( $raw );
+			if ( is_wp_error( $decoded ) ) {
+				if ( 'append' === $mode ) {
+					return $this->error( __( 'The current layout cannot be read, so sections cannot be appended. Use mode "replace" instead.', 'smarto-smart-mcp' ) );
+				}
+			} else {
+				$existing = $decoded;
+			}
+			// Keep the previous layout so the change can be undone.
+			update_post_meta(
+				$page_id,
+				'_smartmcp_elementor_data_backup',
+				wp_slash(
+					array(
+						'time'  => gmdate( 'c' ),
+						'value' => is_string( $raw ) ? $raw : (string) wp_json_encode( $raw ),
+					)
+				)
+			);
+		}
+
+		$tree           = 'append' === $mode ? array_merge( $existing, $sections ) : $sections;
+		$expected_count = Elementor_Tree::count_elements( $tree );
+		$json           = Elementor_Data::encode( $tree );
+		if ( is_wp_error( $json ) ) {
+			return $this->error( $json->get_error_message() );
+		}
+
+		if ( '' !== $title && $title !== $post->post_title ) {
+			$updated = wp_update_post(
+				array(
+					'ID'         => $page_id,
+					'post_title' => $title,
+				),
+				true
+			);
+			if ( is_wp_error( $updated ) ) {
+				return $this->error( $updated->get_error_message() );
+			}
+		}
+
+		update_post_meta( $page_id, '_elementor_edit_mode', 'builder' );
+		if ( '' === (string) get_post_meta( $page_id, '_elementor_template_type', true ) ) {
+			update_post_meta( $page_id, '_elementor_template_type', 'page' === $post->post_type ? 'wp-page' : 'wp-post' );
+		}
+		update_post_meta( $page_id, '_elementor_version', ELEMENTOR_VERSION );
+		update_post_meta( $page_id, '_elementor_data', wp_slash( $json ) );
+
+		Elementor_Tree::clear_cache();
+
+		return $this->success(
+			array(
+				'id'           => $page_id,
+				'created'      => false,
+				'mode'         => $mode,
+				'title'        => get_the_title( $page_id ),
+				'status'       => get_post_status( $page_id ),
+				'sections'     => count( $tree ),
+				'edit_url'     => add_query_arg(
+					array(
+						'post'   => $page_id,
+						'action' => 'elementor',
+					),
+					admin_url( 'post.php' )
+				),
+				'view_url'     => get_permalink( $page_id ),
+				'preview_url'  => get_preview_post_link( $page_id ),
+				'verification' => $this->verify_saved( $page_id, $expected_count ),
+				'backup_meta'  => $existing || '' !== $raw ? '_smartmcp_elementor_data_backup' : '',
+				'message'      => 'append' === $mode ? __( 'Sections added to the existing page.', 'smarto-smart-mcp' ) : __( 'Page layout replaced. The previous layout is saved as a backup.', 'smarto-smart-mcp' ),
+			)
+		);
+	}
+
+	/**
 	 * Read the saved tree back and verify it validates and matches expectations.
 	 *
 	 * @param int $post_id        Page ID.
@@ -180,13 +315,13 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 	 * @return array<string, mixed>
 	 */
 	private function verify_saved( int $post_id, int $expected_count ): array {
-		$raw = get_post_meta( $post_id, '_elementor_data', true );
+		$raw   = get_post_meta( $post_id, '_elementor_data', true );
 		$saved = Elementor_Data::decode( $raw );
 
 		if ( is_wp_error( $saved ) ) {
 			return array(
-				'valid'        => false,
-				'error'        => $saved->get_error_message(),
+				'valid'         => false,
+				'error'         => $saved->get_error_message(),
 				'element_count' => 0,
 			);
 		}
@@ -195,15 +330,15 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 		$count = Elementor_Tree::count_elements( $saved );
 
 		return array(
-			'valid'           => ! is_wp_error( $valid ),
-			'element_count'   => $count,
-			'count_matches'   => $count === $expected_count,
-			'error'           => is_wp_error( $valid ) ? $valid->get_error_message() : '',
+			'valid'         => ! is_wp_error( $valid ),
+			'element_count' => $count,
+			'count_matches' => $count === $expected_count,
+			'error'         => is_wp_error( $valid ) ? $valid->get_error_message() : '',
 		);
 	}
 
 	/**
-	 * Recursively normalize all elements — fill in missing default keys
+	 * Recursively normalize all elements: fill in missing default keys
 	 * that Elementor's PHP renderer expects on the frontend.
 	 *
 	 * - Columns always need _column_size and _inline_size.
@@ -218,9 +353,9 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 				$element['settings'] = array();
 			}
 
-			$elType = $element['elType'] ?? '';
+			$el_type = $element['elType'] ?? '';
 
-			if ( 'column' === $elType ) {
+			if ( 'column' === $el_type ) {
 				// _column_size is required by Elementor's column.php renderer.
 				if ( ! isset( $element['settings']['_column_size'] ) ) {
 					$element['settings']['_column_size'] = 100;
@@ -236,7 +371,7 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 				}
 			}
 
-			if ( 'section' === $elType ) {
+			if ( 'section' === $el_type ) {
 				if ( ! isset( $element['settings']['content_width'] ) ) {
 					$element['settings']['content_width'] = 'boxed';
 				}

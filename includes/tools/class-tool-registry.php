@@ -58,6 +58,48 @@ class Tool_Registry {
 	}
 
 	/**
+	 * Where the current request comes from: external (MCP clients), chat or
+	 * telegram.
+	 *
+	 * @var string
+	 */
+	private string $channel = 'chat';
+
+	/**
+	 * Set the channel of the current request.
+	 *
+	 * @param string $channel external, chat or telegram.
+	 */
+	public function set_channel( string $channel ): void {
+		$this->channel = sanitize_key( $channel );
+	}
+
+	/**
+	 * The channel of the current request.
+	 */
+	public function get_channel(): string {
+		return $this->channel;
+	}
+
+	/**
+	 * Whether a tool is offered and may run in a channel. Extensions use the
+	 * filter to switch tools off per channel.
+	 *
+	 * @param Tool_Interface $tool    Tool.
+	 * @param string|null    $channel Channel; the current one when null.
+	 */
+	public function is_available( Tool_Interface $tool, ?string $channel = null ): bool {
+		/**
+		 * Filters whether a tool is available in a channel.
+		 *
+		 * @param bool           $available Whether the tool is available.
+		 * @param Tool_Interface $tool      Tool.
+		 * @param string         $channel   external, chat or telegram.
+		 */
+		return (bool) apply_filters( 'smartmcp_tool_available', true, $tool, $channel ?? $this->channel );
+	}
+
+	/**
 	 * All registered tools.
 	 *
 	 * @return array<string, Tool_Interface>
@@ -76,7 +118,7 @@ class Tool_Registry {
 		$definitions = array();
 
 		foreach ( $this->tools as $tool ) {
-			if ( $tool->is_internal() ) {
+			if ( $tool->is_internal() || ! $this->is_available( $tool ) ) {
 				continue;
 			}
 
@@ -103,7 +145,7 @@ class Tool_Registry {
 		$definitions = array();
 
 		foreach ( $this->tools as $tool ) {
-			if ( $tool->is_internal() ) {
+			if ( $tool->is_internal() || ! $this->is_available( $tool ) ) {
 				continue;
 			}
 

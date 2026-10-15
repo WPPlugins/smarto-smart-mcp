@@ -31,6 +31,14 @@ class Rest_Telegram_Controller extends Rest_Base {
 			)
 		);
 		$this->register_route(
+			'/telegram/pending',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'pending' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+		$this->register_route(
 			'/telegram/register-webhook',
 			array(
 				'methods'             => WP_REST_Server::CREATABLE,
@@ -61,11 +69,32 @@ class Rest_Telegram_Controller extends Rest_Base {
 			return new WP_REST_Response( array( 'ok' => false ), 200 );
 		}
 
+		// Telegram sends the secret set with the webhook; anything else is not Telegram.
+		$secret = Telegram_Channel::webhook_secret();
+		if ( '' !== $secret && ! hash_equals( $secret, (string) $request->get_header( 'x_telegram_bot_api_secret_token' ) ) ) {
+			return new WP_REST_Response( array( 'ok' => false ), 401 );
+		}
+
 		$body = $this->json_body( $request );
 		$channel->handle_update( $body );
 
 		// Always return 200 OK so Telegram doesn't retry.
 		return new WP_REST_Response( array( 'ok' => true ), 200 );
+	}
+
+	/**
+	 * GET /telegram/pending: whether a chat wrote to the bot recently, so the
+	 * Telegram page can offer it for linking without a manual reload.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function pending( WP_REST_Request $request ): WP_REST_Response {
+		unset( $request );
+		$pending = (array) get_option( Telegram_Channel::PENDING_CHAT_OPTION, array() );
+		$fresh   = ! empty( $pending['id'] ) && ( time() - (int) ( $pending['time'] ?? 0 ) ) < 30 * MINUTE_IN_SECONDS;
+
+		return new WP_REST_Response( array( 'pending' => $fresh ), 200 );
 	}
 
 	/**

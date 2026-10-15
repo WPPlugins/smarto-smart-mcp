@@ -36,18 +36,19 @@ class Schema {
 	}
 
 	/**
-	 * Run schema upgrades if the stored version is older than current.
+	 * Create or update the tables once after each plugin update.
+	 *
+	 * dbDelta() only adds missing tables, columns and indexes; it never drops
+	 * or empties anything, so saved data is kept across updates.
 	 */
 	public function maybe_upgrade(): void {
-		$installed = (int) get_option( self::DB_VERSION_OPTION, 0 );
-
-		if ( $installed >= SMART_MCP_VERSION_INT ) {
+		if ( (string) get_option( self::DB_VERSION_OPTION, '' ) === SMART_MCP_VERSION ) {
 			return;
 		}
 
 		$this->create_tables();
 
-		update_option( self::DB_VERSION_OPTION, SMART_MCP_VERSION_INT );
+		update_option( self::DB_VERSION_OPTION, SMART_MCP_VERSION );
 	}
 
 	/**

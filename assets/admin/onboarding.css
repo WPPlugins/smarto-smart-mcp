@@ -583,3 +583,129 @@
 		transition: none !important;
 	}
 }
+
+/* ---------- Welcome: where Smart MCP works */
+.smcp-ob-places {
+	display: grid;
+	grid-template-columns: repeat( 3, minmax( 0, 1fr ) );
+	gap: 12px;
+	margin: 20px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-ob-places li {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 0;
+	padding: 14px 16px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: var( --smcp-bg-card );
+}
+
+.smcp-ob-places strong {
+	font-size: 14px;
+}
+
+.smcp-ob-places span {
+	font-size: 13px;
+	color: var( --smcp-text-muted );
+}
+
+/* ---------- AI step */
+.smcp-ob-inline {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	align-items: center;
+}
+
+.smcp-ob-inline .regular-text {
+	flex: 1;
+	min-width: 220px;
+	max-width: 420px;
+}
+
+/* ---------- Permissions step */
+.smcp-ob-rules {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 6px;
+}
+
+.smcp-ob-rule {
+	padding: 2px 8px;
+	border-radius: 6px;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.smcp-ob-rule.is-run {
+	background: #ecfdf5;
+	color: #047857;
+}
+
+.smcp-ob-rule.is-ask {
+	background: #fffbeb;
+	color: #92400e;
+}
+
+.smcp-ob-rule.is-block {
+	background: #fef2f2;
+	color: #b91c1c;
+}
+
+/* ---------- Apps step */
+.smcp-ob-apps {
+	display: grid;
+	gap: 12px;
+}
+
+.smcp-ob-app {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 16px 18px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: var( --smcp-bg-card );
+}
+
+.smcp-ob-app-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.smcp-ob-app-text strong {
+	font-size: 14px;
+}
+
+.smcp-ob-app-text span {
+	font-size: 13px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-ob-app .smcp-toggle-row {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+/* ---------- Done */
+.smcp-ob-next {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 10px;
+	margin-top: 8px;
+}
+
+@media screen and ( max-width: 782px ) {
+	.smcp-ob-places {
+		grid-template-columns: 1fr;
+	}
+}

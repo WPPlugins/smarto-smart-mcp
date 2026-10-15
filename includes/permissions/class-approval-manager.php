@@ -92,6 +92,8 @@ class Approval_Manager {
 			return false;
 		}
 
+		// Only a pending approval can be decided, and only once: a second
+		// click (or a double tap in Telegram) changes nothing.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table; no WP object layer exists for it.
 		$updated = $wpdb->update(
 			$this->table,
@@ -100,12 +102,15 @@ class Approval_Manager {
 				'decided_by' => $decided_by,
 				'decided_at' => current_time( 'mysql' ),
 			),
-			array( 'id' => $approval_id ),
+			array(
+				'id'     => $approval_id,
+				'status' => 'pending',
+			),
 			array( '%s', '%d', '%s' ),
-			array( '%d' )
+			array( '%d', '%s' )
 		);
 
-		return false !== $updated;
+		return 1 === $updated;
 	}
 
 	/**
@@ -173,5 +178,101 @@ class Approval_Manager {
 		$decoded = json_decode( (string) $approval->parameters, true );
 
 		return is_array( $decoded ) ? $decoded : array();
+	}
+
+	/**
+	 * Decide an approval and, when approved, run the tool as the account that
+	 * asked. Shared by the Settings page, the Chat page and Telegram.
+	 *
+	 * The approval answers the policy's question, so the policy is not asked
+	 * again; the capability and critical-tools checks still apply.
+	 *
+	 * @param int     $approval_id Approval id.
+	 * @param string  $decision    approved or rejected.
+	 * @param WP_User $decider     Who decided.
+	 * @return array<string, mixed> state: approved, rejected, failed, blocked, expired, not_found or invalid.
+	 */
+	public function resolve( int $approval_id, string $decision, WP_User $decider ): array {
+		if ( ! in_array( $decision, array( 'approved', 'rejected' ), true ) ) {
+			return array( 'state' => 'invalid' );
+		}
+
+		$approval = $this->get( $approval_id );
+		if ( ! $approval || 'pending' !== $approval->status ) {
+			return array( 'state' => 'not_found' );
+		}
+		if ( $this->is_expired( $approval_id ) ) {
+			return array( 'state' => 'expired' );
+		}
+		if ( ! $this->decide( $approval_id, $decision, (int) $decider->ID ) ) {
+			return array( 'state' => 'not_found' );
+		}
+
+		$out = array(
+			'state'      => $decision,
+			'tool'       => (string) $approval->tool,
+			'parameters' => $this->parameters( $approval ),
+		);
+		if ( 'rejected' === $decision ) {
+			return $out;
+		}
+
+		$tool = \SmartMCP\Tools\Tool_Registry::get_instance()->get( sanitize_key( (string) $approval->tool ) );
+		if ( ! $tool ) {
+			$out['state']   = 'failed';
+			$out['message'] = __( 'This tool is no longer available.', 'smarto-smart-mcp' );
+			return $out;
+		}
+
+		$requester = get_userdata( (int) $approval->user_id );
+		$actor     = $requester ? $requester : $decider;
+		$check     = ( new Permission_Checker() )->check( $tool, $out['parameters'], $actor, 'full_control' );
+		if ( Permission_Checker::ALLOW !== $check['status'] ) {
+			$out['state']   = 'blocked';
+			$out['message'] = $check['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' );
+			return $out;
+		}
+
+		$result = \SmartMCP\Tools\Tool_Runner::run( $tool, $out['parameters'], $actor );
+		( new \SmartMCP\Audit\Audit_Logger() )->log(
+			array(
+				'user_id'    => (int) $actor->ID,
+				'provider'   => 'approval',
+				'tool'       => (string) $approval->tool,
+				'parameters' => $out['parameters'],
+				'result'     => $result,
+				'status'     => ! empty( $result['success'] ) ? 'success' : 'error',
+			)
+		);
+		$out['result'] = $result;
+		if ( empty( $result['success'] ) ) {
+			$out['state']   = 'failed';
+			$out['message'] = (string) ( $result['error'] ?? $result['message'] ?? '' );
+		}
+		return $out;
+	}
+
+	/**
+	 * A short note telling the AI what happened, so the conversation can go on.
+	 *
+	 * @param array<string, mixed> $outcome Result of resolve().
+	 */
+	public static function note_for_ai( array $outcome ): string {
+		$tool = (string) ( $outcome['tool'] ?? '' );
+		switch ( $outcome['state'] ?? '' ) {
+			case 'approved':
+				$result = (string) wp_json_encode( $outcome['result'] ?? array() );
+				if ( strlen( $result ) > 1500 ) {
+					$result = substr( $result, 0, 1500 ) . '...';
+				}
+				/* translators: 1: tool name, 2: JSON result. */
+				return sprintf( __( 'I approved %1$s and it ran. Result: %2$s. Please continue.', 'smarto-smart-mcp' ), $tool, $result );
+			case 'rejected':
+				/* translators: %s: tool name. */
+				return sprintf( __( 'I denied running %s. Do not run it; tell me what you would do instead, if anything.', 'smarto-smart-mcp' ), $tool );
+			default:
+				/* translators: 1: tool name, 2: error message. */
+				return sprintf( __( 'I approved %1$s, but it failed: %2$s. Please continue.', 'smarto-smart-mcp' ), $tool, (string) ( $outcome['message'] ?? '' ) );
+		}
 	}
 }

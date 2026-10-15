@@ -181,8 +181,7 @@ class Rest_OAuth_Controller extends Rest_Base {
 				$body = $request->get_params();
 			}
 
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- OAuth token exchange is logged for support/debugging.
-			error_log( 'SmartMCP OAuth token: grant_type=' . ( $body['grant_type'] ?? 'none' ) . ' client_id=' . ( $body['client_id'] ?? 'none' ) );
+			\SmartMCP\OAuth\OAuth_Manager::debug_log( 'SmartMCP OAuth token: grant_type=' . ( $body['grant_type'] ?? 'none' ) . ' client_id=' . ( $body['client_id'] ?? 'none' ) );
 
 			$grant_type = isset( $body['grant_type'] ) ? sanitize_key( (string) $body['grant_type'] ) : '';
 
@@ -204,8 +203,7 @@ class Rest_OAuth_Controller extends Rest_Base {
 			}
 
 			if ( is_wp_error( $result ) ) {
-				// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- OAuth failures are logged for support/debugging.
-				error_log( 'SmartMCP OAuth token error: ' . $result->get_error_message() );
+				\SmartMCP\OAuth\OAuth_Manager::debug_log( 'SmartMCP OAuth token error: ' . $result->get_error_message() );
 				return new WP_REST_Response(
 					array(
 						'error'             => 'invalid_grant',
@@ -217,8 +215,7 @@ class Rest_OAuth_Controller extends Rest_Base {
 
 			return new WP_REST_Response( $result, 200 );
 		} catch ( \Throwable $e ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- OAuth failures are logged for support/debugging.
-			error_log( 'SmartMCP OAuth token exception: ' . $e->getMessage() );
+			\SmartMCP\OAuth\OAuth_Manager::debug_log( 'SmartMCP OAuth token exception: ' . $e->getMessage() );
 			return new WP_REST_Response(
 				array(
 					'error'             => 'server_error',

@@ -4,7 +4,7 @@ Tags: ai, chat, mcp, assistant, claude
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -18,16 +18,16 @@ The AI works through a permission-based tool registry. Every action it can take 
 
 = What you can do =
 
-* **Chat with your site** — a chat workspace in wp-admin with streaming responses, markdown rendering and conversation history. Ask the AI to write a post, update a page, moderate a comment or pull up site info.
-* **Connect Claude, ChatGPT and more** — your site becomes an MCP server. Claude Desktop, Claude Code, Cursor and other MCP clients connect with a single API key, no extra configuration.
-* **Manage content and media** — posts, pages, comments, media, menus and taxonomies, all callable by the AI through one registry.
+* **Chat with your site**: a chat workspace in wp-admin with streaming responses, markdown rendering and conversation history. Ask the AI to write a post, update a page, moderate a comment or pull up site info.
+* **Connect Claude, ChatGPT and more**: your site becomes an MCP server. Claude Desktop, Claude Code, Cursor and other MCP clients connect with a single API key, no extra configuration.
+* **Manage content and media**: posts, pages, comments, media, menus and taxonomies, all callable by the AI through one registry.
 * **Block editor and Site Editor**: read and edit the blocks of any post or page, use block patterns, and update block theme templates and template parts. Every change keeps a revision.
 * **Revisions and custom fields**: list, compare and restore revisions, read and update public custom fields of posts and terms, and find and replace text inside a post.
 * **Comments**: read, write, reply and moderate comments in bulk.
-* **Elementor pages** — build pages with native Elementor widgets, and set the page template from chat.
-* **Inspect plugins and themes** — search installed and WordPress.org plugins and themes, and read details, compatibility and abandoned-plugin info from chat.
-* **Telegram bot** — chat with your site from Telegram through a bot.
-* **Multiple AI providers** — OpenAI, Anthropic (Claude), Google Gemini, OpenRouter and any OpenAI-compatible endpoint. API keys are encrypted at rest with sodium and never shown again.
+* **Elementor pages**: build pages with native Elementor widgets, and set the page template from chat.
+* **Inspect plugins and themes**: search installed and WordPress.org plugins and themes, and read details, compatibility and abandoned-plugin info from chat.
+* **Telegram bot**: chat with your site from Telegram through a bot.
+* **Multiple AI providers**: OpenAI, Anthropic (Claude), Google Gemini, OpenRouter and any OpenAI-compatible endpoint. API keys are encrypted at rest with sodium and never shown again.
 
 = How approvals work =
 
@@ -74,7 +74,13 @@ Any client that supports the Model Context Protocol, for example Claude Desktop,
 
 = What can external MCP clients do? =
 
-External MCP clients are limited to non-administrative work: content, media, comments, menus, taxonomies and read-only site information. They never run as an administrator. Requests from an external client run as a non-administrative user who can edit posts (for example an Editor), so they cannot install, activate or update plugins and themes, manage users, change site settings or modify site code. External access is off by default and only works after you turn it on and generate a credential on the **Connect** page.
+External MCP clients are limited to content work: posts, pages, Elementor and block editor design, media, comments, taxonomies, store content and read-only site information. They cannot install, activate or update plugins and themes, manage users, change site settings or modify site code. External access is off by default and only works after you turn it on and generate a credential on the **Connect** page.
+
+By default, requests from an external client run as a non-administrative user who can edit posts (for example an Editor). You can choose that account, or create a dedicated Editor account, under **Smart MCP > Connect > Account used by AI clients**.
+
+= My site only has an administrator account. Can AI clients still edit pages? =
+
+Yes. On **Smart MCP > Connect**, tick the confirmation box under "Use my administrator account" and turn it on. AI clients then create and edit content under your name, but stay limited to the same content tools an Editor can use: plugins, themes, users, settings and site code remain out of reach. Every action is recorded in the Audit Log, and you can turn it off at any time.
 
 = Is this safe? =
 
@@ -100,10 +106,10 @@ Smart MCP connects to third-party services only when you configure them and only
 
 The AI chat sends your messages, tool definitions and tool results to the AI provider you select on the **AI Providers** page. This is required for the chat to work. Supported providers and their privacy policies:
 
-* **OpenAI** — [Privacy policy](https://openai.com/policies/privacy-policy), [Terms of use](https://openai.com/policies/terms-of-use)
-* **Anthropic (Claude)** — [Privacy policy](https://www.anthropic.com/legal/privacy), [Terms of service](https://www.anthropic.com/legal/consumer-terms)
-* **Google Gemini** — [Privacy policy](https://policies.google.com/privacy), [Terms of service](https://policies.google.com/terms)
-* **OpenRouter** — [Privacy policy](https://openrouter.ai/privacy), [Terms of service](https://openrouter.ai/terms)
+* **OpenAI**: [Privacy policy](https://openai.com/policies/privacy-policy), [Terms of use](https://openai.com/policies/terms-of-use)
+* **Anthropic (Claude)**: [Privacy policy](https://www.anthropic.com/legal/privacy), [Terms of service](https://www.anthropic.com/legal/consumer-terms)
+* **Google Gemini**: [Privacy policy](https://policies.google.com/privacy), [Terms of service](https://policies.google.com/terms)
+* **OpenRouter**: [Privacy policy](https://openrouter.ai/privacy), [Terms of service](https://openrouter.ai/terms)
 
 What is sent: your chat messages, the tool definitions available to the model, and the results of tool calls. This happens each time you send a message in the chat. No data is sent to an AI provider unless you have configured and selected that provider.
 
@@ -119,20 +125,17 @@ When you search for or read details about plugins and themes from chat, the plug
 
 When you connect an external MCP client (Claude Desktop, Claude Code, Cursor, etc.), the client connects directly to your site's MCP endpoint. The plugin does not relay your data through any third-party server. The connection uses the credentials you generate in the plugin.
 
-== Changelog ==
 
-= 1.0.0 =
-* First release on WordPress.org.
-* AI chat workspace in wp-admin with streaming answers and conversation history.
-* Built-in MCP server for Claude, ChatGPT, Cursor and other MCP clients.
-* Tools for content, media, menus, taxonomies, Elementor pages and WooCommerce.
-* Block editor, Site Editor, revisions, custom fields and comment tools.
-* Approvals for risky actions, and an Audit Log page with filters, CSV export and a clear option.
-* Telegram bot channel.
 
 == Screenshots ==
 
-1. The AI chat workspace.
-2. Settings page.
-3. Connect page.
-
+1. Chat page: ask in plain language and the AI writes, edits and publishes content on your site. Conversations are saved, can be renamed and are listed on the left.
+2. Connect page: turn on the MCP server, external access and OAuth, and create an API key for AI clients.
+3. Account used by AI clients: choose a separate Editor account, or let AI clients work as your administrator account, limited to content.
+4. Choose your AI client: setup steps for Claude, ChatGPT, Cursor, VS Code and other apps, with OAuth or an API key.
+5. OAuth approval: see which app is asking, which account it will work as and what approving allows, then approve or deny.
+6. AI Providers: pick the provider and model the Chat page and Telegram use, and see at a glance which providers are ready.
+7. API keys: add, test, replace or remove a key for OpenAI, Anthropic, OpenRouter, Gemini or any OpenAI-compatible server. Keys are stored encrypted.
+8. Telegram Bot setup: connect your bot with its BotFather token, and the webhook is connected for you.
+9. Link your chat: send your bot a message and link that chat with one click, so only you can use the bot.
+10. Audit Log: every chat message and tool call from the Chat page, AI clients and Telegram, with filters, results and CSV export.

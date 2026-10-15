@@ -70,7 +70,7 @@ class Mcp_Auth {
 				$expected = (string) Settings::get_instance()->get( 'mcp_api_key', '' );
 
 				if ( '' !== $expected && hash_equals( $expected, (string) wp_hash( $token, 'smartmcp_mcp' ) ) ) {
-					$this->external               = true;
+					$this->external              = true;
 					$this->authenticated_user_id = 0;
 
 					return 0;
@@ -101,7 +101,7 @@ class Mcp_Auth {
 
 			$user_id = ( new OAuth_Manager() )->validate_access_token( $token );
 			if ( $user_id > 0 ) {
-				$this->external               = true;
+				$this->external              = true;
 				$this->authenticated_user_id = $user_id;
 
 				return $user_id;
@@ -146,7 +146,8 @@ class Mcp_Auth {
 		 * @param int $default_user_id  Free-plugin fallback (non-administrative).
 		 * @param int $authenticated_id User id bound to the credential, or 0.
 		 */
-		$default = self::is_non_admin_editor( $authenticated_id ) ? $authenticated_id : self::non_admin_user_id();
+		$admin   = self::admin_actor_id();
+		$default = self::is_non_admin_editor( $authenticated_id ) ? $authenticated_id : ( $admin ? $admin : self::default_actor_id() );
 
 		$user_id = (int) apply_filters(
 			'smartmcp_mcp_external_user_id',
@@ -158,7 +159,181 @@ class Mcp_Auth {
 	}
 
 	/**
-	 * Find the first non-administrative user who can edit posts.
+	 * Capabilities an administrator account never uses for external clients
+	 * in the free plugin: plugins, themes, users, settings and site code.
+	 */
+	private const ADMIN_CAPS = array(
+		'manage_options',
+		'install_plugins',
+		'activate_plugins',
+		'update_plugins',
+		'delete_plugins',
+		'edit_plugins',
+		'install_themes',
+		'switch_themes',
+		'edit_themes',
+		'update_themes',
+		'delete_themes',
+		'edit_theme_options',
+		'customize',
+		'create_users',
+		'delete_users',
+		'edit_users',
+		'promote_users',
+		'remove_users',
+		'list_users',
+		'update_core',
+		'edit_files',
+		'unfiltered_upload',
+		'import',
+		'export',
+		'manage_network',
+		'manage_sites',
+		'manage_network_options',
+	);
+
+	/**
+	 * The administrator who explicitly let AI clients act as their own
+	 * account on the Connect page, or 0 when that is off.
+	 */
+	public static function admin_actor_id(): int {
+		$user_id = (int) Settings::get_instance()->get( 'mcp_admin_actor_id', 0 );
+		if ( $user_id <= 0 ) {
+			return 0;
+		}
+		$user = get_user_by( 'ID', $user_id );
+		return $user && $user->has_cap( 'manage_options' ) ? $user_id : 0;
+	}
+
+	/**
+	 * Capabilities external clients may use when they act as an
+	 * administrator account: what an Editor (and a WooCommerce Shop Manager)
+	 * can do, without any of the administrative capabilities.
+	 *
+	 * @return array<string, true>
+	 */
+	public static function content_capabilities(): array {
+		$caps = array();
+		foreach ( array( 'editor', 'shop_manager' ) as $role_name ) {
+			$role = get_role( $role_name );
+			if ( $role ) {
+				foreach ( $role->capabilities as $cap => $granted ) {
+					if ( $granted ) {
+						$caps[ $cap ] = true;
+					}
+				}
+			}
+		}
+		if ( ! $caps ) {
+			// The Editor role was removed on this site: use WordPress's default Editor content capabilities.
+			foreach ( array( 'read', 'upload_files', 'moderate_comments', 'manage_categories', 'edit_posts', 'edit_others_posts', 'edit_published_posts', 'publish_posts', 'delete_posts', 'delete_others_posts', 'delete_published_posts', 'edit_pages', 'edit_others_pages', 'edit_published_pages', 'publish_pages', 'delete_pages', 'delete_others_pages', 'delete_published_pages' ) as $cap ) {
+				$caps[ $cap ] = true;
+			}
+		}
+		foreach ( self::ADMIN_CAPS as $cap ) {
+			unset( $caps[ $cap ] );
+		}
+		return $caps;
+	}
+
+	/**
+	 * Whether an external client may use a tool as this user.
+	 *
+	 * Non-administrators are limited by their own capabilities as usual. An
+	 * administrator account (only possible after the explicit opt-in) is
+	 * limited to content tools, so external clients never perform
+	 * administrative actions. Extensions that provide their own external
+	 * actor (such as Smart MCP Pro) keep their own rules.
+	 *
+	 * @param \SmartMCP\Tools\Tool_Interface $tool Tool.
+	 * @param \WP_User                        $user Acting user.
+	 */
+	public static function external_tool_allowed( \SmartMCP\Tools\Tool_Interface $tool, \WP_User $user ): bool {
+		if ( ! $user->has_cap( 'manage_options' ) || has_filter( 'smartmcp_mcp_external_user_id' ) ) {
+			return true;
+		}
+		$allowed = isset( self::content_capabilities()[ $tool->get_required_permission() ] );
+
+		/**
+		 * Filters whether an external client acting as an administrator may use a tool.
+		 *
+		 * @param bool                            $allowed Whether the tool only needs content capabilities.
+		 * @param \SmartMCP\Tools\Tool_Interface $tool    Tool.
+		 * @param \WP_User                        $user    Acting user.
+		 */
+		return (bool) apply_filters( 'smartmcp_external_admin_tool_allowed', $allowed, $tool, $user );
+	}
+
+	/**
+	 * The account external clients act as when the credential is not bound
+	 * to a non-administrative user: the one chosen on the Connect page, or
+	 * otherwise the most capable non-administrative user.
+	 */
+	public static function default_actor_id(): int {
+		$configured = (int) Settings::get_instance()->get( 'mcp_external_user_id', 0 );
+		if ( self::is_non_admin_editor( $configured ) ) {
+			return $configured;
+		}
+		return self::non_admin_user_id();
+	}
+
+	/**
+	 * Non-administrative users who can edit posts, best candidates first.
+	 *
+	 * Editors come first because page builders such as Elementor need a user
+	 * who can edit pages and other people's content.
+	 *
+	 * @return array<int, array{id: int, name: string, roles: string, can_edit_pages: bool, score: int}>
+	 */
+	public static function eligible_users(): array {
+		$candidates = get_users(
+			array(
+				'capability__in' => array( 'edit_posts' ),
+				'number'         => 200,
+				'orderby'        => 'ID',
+				'order'          => 'ASC',
+			)
+		);
+
+		$roles = wp_roles()->get_names();
+		$users = array();
+		foreach ( $candidates as $candidate ) {
+			if ( ! self::is_non_admin_editor( (int) $candidate->ID ) ) {
+				continue;
+			}
+			$score   = ( $candidate->has_cap( 'edit_pages' ) ? 4 : 0 )
+				+ ( $candidate->has_cap( 'edit_others_posts' ) ? 2 : 0 )
+				+ ( $candidate->has_cap( 'publish_posts' ) ? 1 : 0 );
+			$users[] = array(
+				'id'             => (int) $candidate->ID,
+				'name'           => $candidate->display_name,
+				'roles'          => implode(
+					', ',
+					array_map(
+						static function ( $role ) use ( $roles ) {
+							return isset( $roles[ $role ] ) ? translate_user_role( $roles[ $role ] ) : $role;
+						},
+						(array) $candidate->roles
+					)
+				),
+				'can_edit_pages' => $candidate->has_cap( 'edit_pages' ),
+				'score'          => $score,
+			);
+		}
+
+		// Highest score first; the oldest account wins a tie.
+		usort(
+			$users,
+			static function ( $a, $b ) {
+				return array( $b['score'], $a['id'] ) <=> array( $a['score'], $b['id'] );
+			}
+		);
+
+		return $users;
+	}
+
+	/**
+	 * The most capable non-administrative user who can edit posts.
 	 *
 	 * This keeps external MCP clients on content-management capabilities in
 	 * the free plugin, matching the wordpress.org guideline that remote
@@ -167,21 +342,8 @@ class Mcp_Auth {
 	 * @return int User id, or 0 when no non-administrative editor exists.
 	 */
 	public static function non_admin_user_id(): int {
-		$candidates = get_users(
-			array(
-				'capability__in' => array( 'edit_posts' ),
-				'number'         => 200,
-				'fields'         => 'ID',
-			)
-		);
-
-		foreach ( $candidates as $candidate_id ) {
-			if ( self::is_non_admin_editor( (int) $candidate_id ) ) {
-				return (int) $candidate_id;
-			}
-		}
-
-		return 0;
+		$users = self::eligible_users();
+		return $users ? $users[0]['id'] : 0;
 	}
 
 	/**
@@ -189,7 +351,7 @@ class Mcp_Auth {
 	 *
 	 * @param int $user_id User id.
 	 */
-	private static function is_non_admin_editor( int $user_id ): bool {
+	public static function is_non_admin_editor( int $user_id ): bool {
 		if ( $user_id <= 0 ) {
 			return false;
 		}
@@ -215,7 +377,8 @@ class Mcp_Auth {
 	 * @return string Plaintext key.
 	 */
 	public function generate_key(): string {
-		$plain = wp_generate_password( 32, true, false );
+		// Letters and digits only: "%" plus two hex digits would be removed by header sanitizing.
+		$plain = wp_generate_password( 40, false, false );
 		Settings::get_instance()->set( 'mcp_api_key', (string) wp_hash( $plain, 'smartmcp_mcp' ) );
 
 		return $plain;

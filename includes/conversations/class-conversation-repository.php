@@ -105,6 +105,17 @@ class Conversation_Repository {
 	}
 
 	/**
+	 * Whether a conversation exists and belongs to a user.
+	 *
+	 * @param int $conversation_id Conversation id.
+	 * @param int $user_id         User id.
+	 */
+	public function is_owner( int $conversation_id, int $user_id ): bool {
+		$conversation = $this->get_conversation( $conversation_id );
+		return $conversation && $user_id > 0 && (int) $conversation->user_id === $user_id;
+	}
+
+	/**
 	 * Update a conversation (title, pinned).
 	 *
 	 * @param int                  $conversation_id Conversation id.
@@ -117,7 +128,7 @@ class Conversation_Repository {
 		$fields = array();
 
 		if ( isset( $data['title'] ) ) {
-			$fields['title'] = sanitize_text_field( (string) $data['title'] );
+			$fields['title'] = mb_substr( sanitize_text_field( (string) $data['title'] ), 0, 120 );
 		}
 
 		if ( isset( $data['pinned'] ) ) {

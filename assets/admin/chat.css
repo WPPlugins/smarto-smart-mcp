@@ -105,6 +105,10 @@
 	display: flex;
 	gap: 16px;
 	align-items: stretch;
+	/* Fixed height: long conversations scroll inside the chat, not the page. */
+	height: calc( 100vh - 210px );
+	min-height: 460px;
+	max-height: 1100px;
 }
 
 /* Sidebar */
@@ -171,18 +175,60 @@
 	color: var( --smcp-primary );
 }
 
-.smcp-chat-list-delete {
+.smcp-chat-list-action {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	flex-shrink: 0;
 	background: transparent;
 	border: none;
+	border-radius: 6px;
 	color: #94a3b8;
 	font-size: 16px;
 	line-height: 1;
 	cursor: pointer;
-	padding: 2px 6px;
+	padding: 0;
+	opacity: 0;
+	transition: var( --smcp-transition );
+}
+
+.smcp-chat-list-item:hover .smcp-chat-list-action,
+.smcp-chat-list-item.is-active .smcp-chat-list-action,
+.smcp-chat-list-action:focus-visible {
+	opacity: 1;
+}
+
+.smcp-chat-list-rename:hover {
+	color: var( --smcp-primary );
+	background: #fff;
 }
 
 .smcp-chat-list-delete:hover {
 	color: #ef4444;
+	background: #fff;
+}
+
+.smcp-chat-list-item.is-renaming {
+	padding: 4px 6px;
+}
+
+.smcp-chat-list-input {
+	flex: 1;
+	min-width: 0;
+	padding: 6px 8px;
+	border: 1px solid var( --smcp-primary ) !important;
+	border-radius: 6px !important;
+	box-shadow: 0 0 0 3px var( --smcp-primary-light ) !important;
+	font-size: 13px;
+	color: var( --smcp-text-main );
+}
+
+@media ( hover: none ) {
+	.smcp-chat-list-action {
+		opacity: 1;
+	}
 }
 
 /* Main chat area */
@@ -194,13 +240,16 @@
 	border: 1px solid var( --smcp-border );
 	border-radius: var( --smcp-radius-lg );
 	box-shadow: var( --smcp-shadow-sm );
-	min-height: 480px;
-	overflow-x: hidden;
+	min-height: 0;
+	overflow: hidden;
 }
 
 .smcp-chat-messages {
 	flex: 1;
+	min-height: 0;
 	overflow-y: auto;
+	overscroll-behavior: contain;
+	scroll-behavior: smooth;
 	padding: 20px 24px;
 }
 
@@ -274,9 +323,68 @@
 	font-style: italic;
 }
 
-/* Markdown-ish content */
+/* Formatted assistant replies */
 .smcp-chat-markdown .smcp-chat-para {
-	margin: 0 0 8px;
+	margin: 0 0 10px;
+}
+
+.smcp-chat-markdown .smcp-chat-para:last-child,
+.smcp-chat-markdown .smcp-chat-list-md:last-child {
+	margin-bottom: 0;
+}
+
+.smcp-chat-markdown .smcp-chat-heading {
+	font-weight: 600;
+	margin-top: 4px;
+}
+
+.smcp-chat-markdown .smcp-chat-list-md {
+	margin: 0 0 10px;
+	padding-left: 20px;
+}
+
+.smcp-chat-markdown ul.smcp-chat-list-md {
+	list-style: disc;
+}
+
+.smcp-chat-markdown ol.smcp-chat-list-md {
+	list-style: decimal;
+}
+
+.smcp-chat-markdown .smcp-chat-list-md li {
+	margin: 0 0 4px;
+}
+
+.smcp-chat-markdown a {
+	color: var( --smcp-primary, #2271b1 );
+	text-decoration: underline;
+}
+
+.smcp-chat-markdown + .smcp-chat-markdown,
+.smcp-chat-tool-card + .smcp-chat-markdown,
+.smcp-chat-progress + .smcp-chat-markdown {
+	margin-top: 10px;
+}
+
+/* Waiting for the first part of a reply */
+.smcp-chat-thinking {
+	color: var( --smcp-text-muted );
+	font-style: italic;
+	animation: smcp-chat-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes smcp-chat-pulse {
+	50% {
+		opacity: 0.45;
+	}
+}
+
+.smcp-chat-tip {
+	max-width: 460px;
+	margin: 16px auto 0;
+	font-size: 13px;
+	line-height: 1.55;
+	color: var( --smcp-text-muted );
 }
 
 .smcp-chat-markdown code {
@@ -369,6 +477,56 @@
 	gap: 10px;
 }
 
+.smcp-chat-approval-tool code {
+	padding: 1px 6px;
+	border-radius: 4px;
+	background: #fff;
+	font-size: 12.5px;
+}
+
+.smcp-chat-approval-details {
+	margin-bottom: 10px;
+	font-size: 12.5px;
+}
+
+.smcp-chat-approval-details summary {
+	cursor: pointer;
+	color: #b45309;
+	margin-bottom: 6px;
+}
+
+.smcp-chat-approval.is-decided {
+	background: #f8fafc;
+	border-color: var( --smcp-border );
+}
+
+.smcp-chat-approval.is-decided .smcp-chat-approval-title {
+	color: var( --smcp-text-muted );
+}
+
+.smcp-chat-approval-outcome {
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.smcp-chat-approval-outcome.is-approved {
+	color: #047857;
+}
+
+.smcp-chat-approval-outcome.is-denied {
+	color: var( --smcp-text-muted );
+}
+
+.smcp-chat-approval-outcome.is-error,
+.smcp-chat-approval-error {
+	color: #b91c1c;
+}
+
+.smcp-chat-approval-error {
+	margin-top: 8px;
+	font-size: 13px;
+}
+
 /* Progress + error */
 .smcp-chat-progress {
 	display: none;
@@ -436,11 +594,20 @@
 		animation: none !important;
 		transition: none !important;
 	}
+	.smcp-chat-messages {
+		scroll-behavior: auto;
+	}
 }
 
 @media ( max-width: 782px ) {
 	.smcp-chat-body {
 		flex-direction: column;
+		height: auto;
+		max-height: none;
+	}
+	.smcp-chat-main {
+		height: 70vh;
+		min-height: 420px;
 	}
 	.smcp-chat-sidebar {
 		width: 100%;

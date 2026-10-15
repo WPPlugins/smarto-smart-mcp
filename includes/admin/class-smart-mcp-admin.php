@@ -315,6 +315,15 @@ class Smart_MCP_Admin {
 			);
 		}
 
+		if ( self::SLUG_PROVIDERS === $current || self::SLUG_SETTINGS === $current ) {
+			wp_enqueue_style(
+				'smart-mcp-providers',
+				SMART_MCP_PLUGIN_URL . 'assets/admin/providers.css',
+				array( 'smart-mcp-design-system' ),
+				SMART_MCP_VERSION
+			);
+		}
+
 		foreach ( $pages[ $current ] as $script ) {
 			wp_enqueue_script(
 				'smart-mcp-' . $script,

@@ -7,13 +7,44 @@
 
 namespace SmartMCP\Admin;
 
+use SmartMCP\Ai\Provider_Factory;
 use SmartMCP\Settings\Settings;
 
 /**
- * Renders the global Settings subpage (permissions + MCP server).
- * All data operations go through the existing REST controller.
+ * Renders the Settings page: where each setting applies, the permission
+ * policy, critical tools, and actions waiting for approval. All data
+ * operations go through the existing REST controllers.
  */
 class Settings_Page {
+
+	/**
+	 * Permission policies: id => label, description, what medium and high risk actions do.
+	 *
+	 * @return array<string, array{label: string, description: string, medium: string, high: string, recommended?: bool}>
+	 */
+	private function policies(): array {
+		return array(
+			'strict'       => array(
+				'label'       => __( 'Strict', 'smarto-smart-mcp' ),
+				'description' => __( 'Asks before every change and blocks risky actions.', 'smarto-smart-mcp' ),
+				'medium'      => 'ask',
+				'high'        => 'block',
+			),
+			'standard'     => array(
+				'label'       => __( 'Standard', 'smarto-smart-mcp' ),
+				'description' => __( 'Everyday changes run; risky actions wait for your approval.', 'smarto-smart-mcp' ),
+				'medium'      => 'run',
+				'high'        => 'ask',
+				'recommended' => true,
+			),
+			'full_control' => array(
+				'label'       => __( 'Full control', 'smarto-smart-mcp' ),
+				'description' => __( 'Everything runs without asking. Critical tools still need their own switch below.', 'smarto-smart-mcp' ),
+				'medium'      => 'run',
+				'high'        => 'run',
+			),
+		);
+	}
 
 	/**
 	 * Render the page.
@@ -24,6 +55,30 @@ class Settings_Page {
 		}
 
 		$settings = Settings::get_instance()->get_all();
+		$policies = $this->policies();
+		$policy   = (string) ( $settings['permission_policy'] ?? 'standard' );
+		$policy   = isset( $policies[ $policy ] ) ? $policy : 'standard';
+		$critical = 1 === (int) ( $settings['allow_critical'] ?? 0 );
+
+		$i18n = array(
+			'saving'      => __( 'Saving…', 'smarto-smart-mcp' ),
+			'saved'       => __( 'Saved.', 'smarto-smart-mcp' ),
+			'saveFailed'  => __( 'Could not save. Try again.', 'smarto-smart-mcp' ),
+			'unsaved'     => __( 'You have unsaved changes.', 'smarto-smart-mcp' ),
+			'loading'     => __( 'Loading…', 'smarto-smart-mcp' ),
+			'none'        => __( 'Nothing is waiting for approval.', 'smarto-smart-mcp' ),
+			'approve'     => __( 'Approve and run', 'smarto-smart-mcp' ),
+			'deny'        => __( 'Deny', 'smarto-smart-mcp' ),
+			/* translators: 1: user name, 2: time. */
+			'requestedBy' => __( 'Requested as %1$s, %2$s', 'smarto-smart-mcp' ),
+			'details'     => __( 'Details', 'smarto-smart-mcp' ),
+			'approved'    => __( 'Approved. The action ran.', 'smarto-smart-mcp' ),
+			/* translators: %s: error message. */
+			'approvedErr' => __( 'Approved, but the action failed: %s', 'smarto-smart-mcp' ),
+			'denied'      => __( 'Denied.', 'smarto-smart-mcp' ),
+			'expired'     => __( 'Expired', 'smarto-smart-mcp' ),
+			'loadFailed'  => __( 'Could not load approvals.', 'smarto-smart-mcp' ),
+		);
 
 		echo '<div class="wrap">';
 		echo '<div class="smcp-ui smcp-settings-page" id="smartmcp-settings-page">';
@@ -31,78 +86,149 @@ class Settings_Page {
 		echo '<header class="smcp-page-header">';
 		echo '<div class="smcp-page-title-group">';
 		echo '<h1>' . esc_html__( 'Settings', 'smarto-smart-mcp' ) . '</h1>';
-		echo '<p>' . esc_html__( 'Plugin permissions and global configuration.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<p>' . esc_html__( 'Decide what the AI may do without asking, and approve actions that are waiting.', 'smarto-smart-mcp' ) . '</p>';
 		echo '</div>';
 		echo '</header>';
 
-		// Hidden state container the JS reads to hydrate the form.
-		echo '<div id="smartmcp-settings-state" data-settings="' . esc_attr( wp_json_encode( $this->safe_settings( $settings ) ) ) . '"></div>';
+		echo '<div id="smartmcp-settings-state" data-settings="' . esc_attr( wp_json_encode( $this->safe_settings( $settings ) ) ) . '" data-i18n="' . esc_attr( wp_json_encode( $i18n ) ) . '"></div>';
 
-		// Global AI card.
-		$provider_labels = array(
+		$this->render_scope( $settings, $policies );
+
+		// ---------- Permissions.
+		echo '<section class="smcp-card" id="smcp-permissions">';
+		$this->render_card_header( __( 'Permissions', 'smarto-smart-mcp' ), __( 'Reading and other low-risk actions always run. Choose what happens to changes and risky actions.', 'smarto-smart-mcp' ) );
+
+		echo '<fieldset class="smcp-policy-grid">';
+		echo '<legend class="screen-reader-text">' . esc_html__( 'Permission policy', 'smarto-smart-mcp' ) . '</legend>';
+		$verbs = array(
+			'run'   => __( 'runs', 'smarto-smart-mcp' ),
+			'ask'   => __( 'asks you', 'smarto-smart-mcp' ),
+			'block' => __( 'blocked', 'smarto-smart-mcp' ),
+		);
+		foreach ( $policies as $id => $p ) {
+			echo '<label class="smcp-policy' . ( $id === $policy ? ' is-selected' : '' ) . '">';
+			echo '<input type="radio" name="smcp-permission-policy" value="' . esc_attr( $id ) . '" ' . checked( $policy, $id, false ) . '>';
+			echo '<span class="smcp-policy-head"><strong>' . esc_html( $p['label'] ) . '</strong>';
+			if ( ! empty( $p['recommended'] ) ) {
+				echo '<span class="smcp-policy-badge">' . esc_html__( 'Recommended', 'smarto-smart-mcp' ) . '</span>';
+			}
+			echo '</span>';
+			echo '<span class="smcp-policy-desc">' . esc_html( $p['description'] ) . '</span>';
+			echo '<span class="smcp-policy-rules">';
+			echo '<span class="smcp-policy-rule is-' . esc_attr( $p['medium'] ) . '">' . esc_html__( 'Changes:', 'smarto-smart-mcp' ) . ' ' . esc_html( $verbs[ $p['medium'] ] ) . '</span>';
+			echo '<span class="smcp-policy-rule is-' . esc_attr( $p['high'] ) . '">' . esc_html__( 'Risky:', 'smarto-smart-mcp' ) . ' ' . esc_html( $verbs[ $p['high'] ] ) . '</span>';
+			echo '</span>';
+			echo '</label>';
+		}
+		echo '</fieldset>';
+
+		echo '<div class="smcp-toggle-group">';
+		echo '<div class="smcp-toggle-row">';
+		echo '<div class="smcp-toggle-info">';
+		echo '<label class="smcp-toggle-label" for="smcp-allow-critical">' . esc_html__( 'Critical tools', 'smarto-smart-mcp' ) . '</label>';
+		echo '<span class="smcp-toggle-sub">' . esc_html__( 'The most powerful tools, added by extensions such as Smart MCP Pro (for example running PHP code). When off they are blocked on the Chat page and for AI clients. The Telegram bot has its own switch.', 'smarto-smart-mcp' ) . '</span>';
+		echo '</div>';
+		echo '<label class="smcp-switch">';
+		echo '<input type="checkbox" id="smcp-allow-critical" value="1" ' . checked( $critical, true, false ) . '>';
+		echo '<span class="smcp-slider"></span>';
+		echo '</label>';
+		echo '</div>';
+		echo '</div>';
+
+		echo '<p class="smcp-settings-note">' . esc_html__( 'These choices never go beyond WordPress permissions: the account the AI works as still needs the capability for every action.', 'smarto-smart-mcp' ) . '</p>';
+
+		echo '<div class="smcp-prov-savebar smcp-settings-savebar" id="smcp-settings-savebar">';
+		echo '<span id="smcp-save-status" class="smcp-prov-savebar-msg" role="status" aria-live="polite"></span>';
+		echo '<button type="button" class="smcp-btn smcp-btn-primary" id="smcp-save">' . esc_html__( 'Save settings', 'smarto-smart-mcp' ) . '</button>';
+		echo '</div>';
+		echo '</section>';
+
+		// ---------- Approvals.
+		echo '<section class="smcp-card" id="smcp-approvals">';
+		$this->render_card_header( __( 'Waiting for approval', 'smarto-smart-mcp' ), __( 'Only used with the Standard or Strict policy. The Chat page and the Telegram bot ask you with Approve and Deny buttons right where you are chatting. Requests from Claude, ChatGPT and other AI clients wait here, and anything you have not answered yet is listed too. Approving runs the action right away.', 'smarto-smart-mcp' ) );
+		echo '<div class="smcp-approvals-list" id="smcp-approvals-list" aria-live="polite"></div>';
+		echo '</section>';
+
+		/**
+		 * Fires after the settings, for add-ons that offer settings for the
+		 * Chat page and Telegram.
+		 */
+		do_action( 'smartmcp_settings_page_sections' );
+
+		echo '</div>';
+		echo '</div>';
+	}
+
+	/**
+	 * "Where these settings apply": the values in force per channel.
+	 *
+	 * @param array<string, mixed>                $settings Settings.
+	 * @param array<string, array<string, mixed>> $policies Policies.
+	 */
+	private function render_scope( array $settings, array $policies ): void {
+		$names     = array(
 			'openai'     => 'OpenAI',
 			'anthropic'  => 'Anthropic (Claude)',
 			'openrouter' => 'OpenRouter',
 			'gemini'     => 'Google Gemini',
-			'custom'     => 'Custom (OpenAI-compatible)',
+			'custom'     => __( 'Custom provider', 'smarto-smart-mcp' ),
 		);
+		$available = Provider_Factory::available_providers();
 
-		$current_provider       = (string) ( $settings['provider'] ?? 'openai' );
-		$current_provider_label = $provider_labels[ $current_provider ] ?? ucfirst( $current_provider );
-		$current_model          = (string) ( $settings['default_model'] ?? '' );
-		$providers_url          = esc_url( admin_url( 'admin.php?page=smart-mcp-providers' ) );
+		$provider = (string) ( $settings['provider'] ?? 'openai' );
+		$model    = (string) ( $settings[ $provider . '_model' ] ?? '' );
+		$model    = '' !== $model ? $model : (string) ( $settings['default_model'] ?? '' );
+		$ai_chat  = ( $names[ $provider ] ?? $provider ) . ( '' !== $model ? ', ' . $model : '' );
+
+		$tg_provider = (string) ( $settings['telegram_provider'] ?? '' );
+		$tg_model    = (string) ( $settings['telegram_model'] ?? '' );
+		$ai_tg       = '' === $tg_provider && '' === $tg_model
+			? __( 'Same as Chat page', 'smarto-smart-mcp' )
+			: ( '' !== $tg_provider && isset( $available[ $tg_provider ] ) ? $names[ $tg_provider ] ?? $tg_provider : ( $names[ $provider ] ?? $provider ) ) . ( '' !== $tg_model ? ', ' . $tg_model : '' );
+
+		$policy    = (string) ( $settings['permission_policy'] ?? 'standard' );
+		$policy_l  = $policies[ $policy ]['label'] ?? $policy;
+		$tg_policy = (string) ( $settings['telegram_permission_policy'] ?? '' );
+		$tg_pol_l  = '' === $tg_policy ? __( 'Same as Chat page', 'smarto-smart-mcp' ) : ( $policies[ $tg_policy ]['label'] ?? $tg_policy ) . ' ' . __( '(its own)', 'smarto-smart-mcp' );
+
+		$critical    = 1 === (int) ( $settings['allow_critical'] ?? 0 );
+		$tg_critical = 1 === (int) ( $settings['telegram_allow_critical'] ?? 0 );
+		$on_off      = static function ( bool $on ): string {
+			return $on ? __( 'On', 'smarto-smart-mcp' ) : __( 'Off', 'smarto-smart-mcp' );
+		};
+
+		$providers_url = admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_PROVIDERS );
+		$telegram_url  = admin_url( 'admin.php?page=smart-mcp-telegram' );
+		$connect_url   = admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT );
 
 		echo '<section class="smcp-card">';
-		$this->render_card_header( __( 'Global AI', 'smarto-smart-mcp' ), __( 'These values are managed on the AI Providers page.', 'smarto-smart-mcp' ) );
+		$this->render_card_header( __( 'Where these settings apply', 'smarto-smart-mcp' ), __( 'Smart MCP works in three places. This is what each one uses right now.', 'smarto-smart-mcp' ) );
+		echo '<div class="smcp-scope-table-wrap">';
+		echo '<table class="smcp-scope-table">';
+		echo '<thead><tr><th scope="col"><span class="screen-reader-text">' . esc_html__( 'Setting', 'smarto-smart-mcp' ) . '</span></th>';
+		echo '<th scope="col">' . esc_html__( 'Chat page', 'smarto-smart-mcp' ) . '</th>';
+		echo '<th scope="col"><a href="' . esc_url( $telegram_url ) . '">' . esc_html__( 'Telegram bot', 'smarto-smart-mcp' ) . '</a></th>';
+		echo '<th scope="col"><a href="' . esc_url( $connect_url ) . '">' . esc_html__( 'AI clients (Connect)', 'smarto-smart-mcp' ) . '</a></th></tr></thead>';
+		echo '<tbody>';
 
-		echo '<div class="smcp-field">';
-		echo '<label>' . esc_html__( 'Global provider', 'smarto-smart-mcp' ) . '</label>';
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $providers_url is escaped with esc_url().
-		echo '<div class="smcp-field-value"><strong>' . esc_html( $current_provider_label ) . '</strong> <span class="description">' . esc_html__( 'Change provider on the', 'smarto-smart-mcp' ) . ' <a href="' . $providers_url . '">' . esc_html__( 'AI Providers page', 'smarto-smart-mcp' ) . '</a>.</span></div>';
+		echo '<tr><th scope="row">' . esc_html__( 'AI provider and model', 'smarto-smart-mcp' ) . ' <a class="smcp-scope-edit" href="' . esc_url( $providers_url ) . '">' . esc_html__( 'Change', 'smarto-smart-mcp' ) . '</a></th>';
+		echo '<td>' . esc_html( $ai_chat ) . '</td>';
+		echo '<td>' . esc_html( $ai_tg ) . '</td>';
+		echo '<td class="is-muted">' . esc_html__( 'Their own AI (Claude, ChatGPT…)', 'smarto-smart-mcp' ) . '</td></tr>';
+
+		echo '<tr><th scope="row">' . esc_html__( 'Permission policy', 'smarto-smart-mcp' ) . ' <a class="smcp-scope-edit" href="#smcp-permissions">' . esc_html__( 'Change', 'smarto-smart-mcp' ) . '</a></th>';
+		echo '<td data-scope-policy>' . esc_html( $policy_l ) . '</td>';
+		echo '<td' . ( '' === $tg_policy ? ' data-scope-policy-follow' : '' ) . '>' . esc_html( $tg_pol_l ) . '</td>';
+		echo '<td data-scope-policy>' . esc_html( $policy_l ) . '</td></tr>';
+
+		echo '<tr><th scope="row">' . esc_html__( 'Critical tools', 'smarto-smart-mcp' ) . ' <a class="smcp-scope-edit" href="#smcp-permissions">' . esc_html__( 'Change', 'smarto-smart-mcp' ) . '</a></th>';
+		echo '<td data-scope-critical>' . esc_html( $on_off( $critical ) ) . '</td>';
+		echo '<td>' . esc_html( $on_off( $tg_critical ) ) . ' ' . esc_html__( '(its own)', 'smarto-smart-mcp' ) . '</td>';
+		echo '<td data-scope-critical>' . esc_html( $on_off( $critical ) ) . '</td></tr>';
+
+		echo '</tbody></table>';
 		echo '</div>';
-
-		echo '<div class="smcp-field">';
-		echo '<label>' . esc_html__( 'Global default model', 'smarto-smart-mcp' ) . '</label>';
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $providers_url is escaped with esc_url().
-		echo '<div class="smcp-field-value"><strong>' . esc_html( $current_model ?: '—' ) . '</strong> <span class="description">' . esc_html__( 'Configured on the', 'smarto-smart-mcp' ) . ' <a href="' . $providers_url . '">' . esc_html__( 'AI Providers page', 'smarto-smart-mcp' ) . '</a>.</span></div>';
-		echo '</div>';
-
 		echo '</section>';
-
-		// Permissions card.
-		$policy_options = array(
-			'standard'     => __( 'Standard — auto-allow low/medium, require approval for high/critical', 'smarto-smart-mcp' ),
-			'strict'       => __( 'Strict — require approval for medium, block high/critical', 'smarto-smart-mcp' ),
-			'permissive'   => __( 'Permissive — auto-allow all', 'smarto-smart-mcp' ),
-			'full_control' => __( 'Full control — auto-allow everything (admin only)', 'smarto-smart-mcp' ),
-		);
-
-		echo '<section class="smcp-card">';
-		$this->render_card_header( __( 'Permissions', 'smarto-smart-mcp' ), __( 'Control how much approval Smart MCP needs before taking action.', 'smarto-smart-mcp' ) );
-
-		echo '<div class="smcp-field">';
-		echo '<label for="smcp-permission-policy">' . esc_html__( 'Permission policy', 'smarto-smart-mcp' ) . '</label>';
-		echo '<select id="smcp-permission-policy" class="regular-text">';
-		foreach ( $policy_options as $value => $label ) {
-			echo '<option value="' . esc_attr( $value ) . '" ' . selected( $settings['permission_policy'], $value, false ) . '>' . esc_html( $label ) . '</option>';
-		}
-		echo '</select>';
-		echo '<p class="description">' . esc_html__( 'The capability gate always applies — a user still needs the underlying WordPress capability for each tool.', 'smarto-smart-mcp' ) . '</p>';
-		echo '</div>';
-
-		echo '<div class="smcp-toggle-group">';
-		$this->render_toggle( 'smcp-allow-critical', __( 'Critical tools', 'smarto-smart-mcp' ), __( 'Allow critical-risk actions.', 'smarto-smart-mcp' ), 1 === (int) $settings['allow_critical'] );
-		echo '</div>';
-
-		echo '</section>';
-
-		echo '<div class="smcp-save-row">';
-		echo '<button type="button" class="smcp-btn smcp-btn-primary" id="smcp-save">' . esc_html__( 'Save settings', 'smarto-smart-mcp' ) . '</button>';
-		echo '<span id="smcp-save-status" class="smcp-save-status"></span>';
-		echo '</div>';
-
-		echo '</div>';
-		echo '</div>';
 	}
 
 	/**
@@ -112,36 +238,11 @@ class Settings_Page {
 	 * @param string $description Card description.
 	 */
 	private function render_card_header( string $title, string $description ): void {
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $title/$description are escaped with esc_html().
 		echo '<div class="smcp-card-header">';
 		echo '<div class="smcp-card-title-area">';
 		echo '<h2>' . esc_html( $title ) . '</h2>';
 		echo '<p>' . esc_html( $description ) . '</p>';
 		echo '</div>';
-		echo '</div>';
-	}
-
-	/**
-	 * Switch-style toggle row.
-	 *
-	 * @param string $id      Checkbox id.
-	 * @param string $label   Toggle label.
-	 * @param string $sub     Optional sub-label.
-	 * @param bool   $checked Initial checked state.
-	 */
-	private function render_toggle( string $id, string $label, string $sub, bool $checked ): void {
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $label/$sub are escaped with esc_html(); $id with esc_attr().
-		echo '<div class="smcp-toggle-row">';
-		echo '<div class="smcp-toggle-info">';
-		echo '<span class="smcp-toggle-label">' . esc_html( $label ) . '</span>';
-		if ( '' !== $sub ) {
-			echo '<span class="smcp-toggle-sub">' . esc_html( $sub ) . '</span>';
-		}
-		echo '</div>';
-		echo '<label class="smcp-switch">';
-		echo '<input type="checkbox" id="' . esc_attr( $id ) . '" value="1" ' . checked( $checked, true, false ) . '>';
-		echo '<span class="smcp-slider"></span>';
-		echo '</label>';
 		echo '</div>';
 	}
 
@@ -152,14 +253,16 @@ class Settings_Page {
 	 * @return array<string, mixed>
 	 */
 	private function safe_settings( array $settings ): array {
-		$safe = $settings;
-		unset( $safe['mcp_api_key'], $safe['mcp_oauth_client_id'], $safe['mcp_oauth_client_secret'] );
-
+		$labels = array();
+		foreach ( $this->policies() as $id => $p ) {
+			$labels[ $id ] = $p['label'];
+		}
 		return array(
-			'provider'          => $settings['provider'] ?? 'openai',
-			'default_model'     => $settings['default_model'] ?? '',
 			'permission_policy' => $settings['permission_policy'] ?? 'standard',
 			'allow_critical'    => (int) ( $settings['allow_critical'] ?? 0 ),
+			'policy_labels'     => $labels,
+			'on'                => __( 'On', 'smarto-smart-mcp' ),
+			'off'               => __( 'Off', 'smarto-smart-mcp' ),
 		);
 	}
 }

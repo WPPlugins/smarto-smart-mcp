@@ -1,0 +1,684 @@
+/* AI Providers and Settings pages: layout on top of design-system.css. */
+
+.smcp-ui .smcp-btn-sm {
+	padding: 6px 12px;
+	font-size: 13px;
+	border-radius: var( --smcp-radius-sm );
+}
+
+.smcp-ui .smcp-btn-text {
+	background: transparent;
+	border-color: transparent;
+	color: var( --smcp-primary );
+}
+
+.smcp-ui .smcp-btn-text:hover {
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary-hover );
+}
+
+.smcp-ui .smcp-btn-danger-text {
+	background: transparent;
+	border-color: transparent;
+	color: #b91c1c;
+}
+
+.smcp-ui .smcp-btn-danger-text:hover {
+	background: #fef2f2;
+	color: #991b1b;
+}
+
+.smcp-ui .smcp-btn[disabled] {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.smcp-prov-input {
+	width: 100%;
+	max-width: 480px;
+	min-height: 40px;
+	padding: 8px 12px;
+	border: 1px solid var( --smcp-border-hover ) !important;
+	border-radius: var( --smcp-radius-sm ) !important;
+	background: #fff;
+	font-size: 14px;
+	color: var( --smcp-text-main );
+	box-shadow: none !important;
+}
+
+.smcp-prov-input:focus {
+	border-color: var( --smcp-primary ) !important;
+	box-shadow: 0 0 0 3px var( --smcp-primary-light ) !important;
+	outline: none;
+}
+
+/* ---------- Where it applies */
+.smcp-prov-scope {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 20px;
+}
+
+.smcp-prov-scope-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: 999px;
+	font-size: 12.5px;
+	font-weight: 500;
+	background: #f1f5f9;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-prov-scope-item::before {
+	font-weight: 700;
+}
+
+.smcp-prov-scope-item.is-yes {
+	background: var( --smcp-success-light );
+	color: #047857;
+}
+
+.smcp-prov-scope-item.is-yes::before {
+	content: "\2713";
+}
+
+.smcp-prov-scope-item.is-no::before {
+	content: "\2715";
+}
+
+.smcp-prov-scope-item.is-other {
+	background: #fffbeb;
+	color: #92400e;
+}
+
+.smcp-prov-scope-item.is-other::before {
+	content: "\21C4";
+}
+
+/* ---------- Provider tiles */
+.smcp-prov-tiles {
+	display: grid;
+	grid-template-columns: repeat( auto-fill, minmax( 170px, 1fr ) );
+	gap: 10px;
+	margin: 0 0 20px;
+	padding: 0;
+	border: 0;
+}
+
+.smcp-prov-tile {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 12px 14px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #fff;
+	cursor: pointer;
+	transition: var( --smcp-transition );
+}
+
+.smcp-prov-tile:hover {
+	border-color: var( --smcp-border-hover );
+}
+
+.smcp-prov-tile input {
+	position: absolute;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.smcp-prov-tile.is-selected {
+	border-color: var( --smcp-primary );
+	box-shadow: 0 0 0 3px var( --smcp-primary-light );
+}
+
+.smcp-prov-tile:focus-within {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-prov-tile-name {
+	font-size: 14px;
+	font-weight: 600;
+	color: var( --smcp-text-main );
+}
+
+.smcp-prov-tile-status {
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-prov-tile-status.is-ok {
+	color: #047857;
+}
+
+.smcp-prov-tile-status.is-ok::before {
+	content: "\25CF  ";
+	color: var( --smcp-success );
+}
+
+.smcp-prov-tile-status.is-off::before {
+	content: "\25CB  ";
+}
+
+.smcp-prov-ready {
+	margin-top: 4px;
+	padding: 12px 14px;
+	border-radius: var( --smcp-radius-md );
+	font-size: 13.5px;
+}
+
+.smcp-prov-ready:empty {
+	display: none;
+}
+
+.smcp-prov-ready.is-ok {
+	background: var( --smcp-success-light );
+	border: 1px solid var( --smcp-success-border );
+	color: #065f46;
+}
+
+.smcp-prov-ready.is-warn {
+	background: #fffbeb;
+	border: 1px solid #fde68a;
+	color: #92400e;
+}
+
+/* ---------- Provider list */
+.smcp-prov-list {
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	overflow: hidden;
+}
+
+.smcp-prov-item + .smcp-prov-item {
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-prov-item-head {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	width: 100%;
+	padding: 14px 16px;
+	border: 0;
+	background: #fff;
+	text-align: left;
+	cursor: pointer;
+	font: inherit;
+	color: inherit;
+}
+
+.smcp-prov-item-head:hover {
+	background: var( --smcp-bg-page );
+}
+
+.smcp-prov-item-head:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: -2px;
+}
+
+.smcp-prov-avatar {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	flex-shrink: 0;
+	border-radius: 10px;
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+	font-weight: 700;
+}
+
+.smcp-prov-item-title {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.smcp-prov-item-title strong {
+	font-size: 14px;
+	color: var( --smcp-text-main );
+}
+
+.smcp-prov-item-title span {
+	font-size: 12.5px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-prov-pill {
+	padding: 3px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.smcp-prov-pill.is-active {
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+}
+
+.smcp-prov-pill.is-ok {
+	background: var( --smcp-success-light );
+	color: #047857;
+}
+
+.smcp-prov-pill.is-off {
+	background: #f1f5f9;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-prov-chevron {
+	width: 8px;
+	height: 8px;
+	border-right: 2px solid var( --smcp-text-muted );
+	border-bottom: 2px solid var( --smcp-text-muted );
+	transform: rotate( 45deg );
+	transition: transform 0.2s;
+	margin: 0 4px 4px;
+}
+
+.smcp-prov-item.is-open .smcp-prov-chevron {
+	transform: rotate( -135deg );
+	margin-top: 6px;
+	margin-bottom: 0;
+}
+
+.smcp-prov-item-body {
+	display: none;
+	padding: 4px 16px 18px 66px;
+	background: #fff;
+}
+
+.smcp-prov-item.is-open .smcp-prov-item-body {
+	display: block;
+}
+
+.smcp-prov-key-saved,
+.smcp-prov-key-new {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.smcp-prov-key-saved[hidden],
+.smcp-prov-key-new[hidden] {
+	display: none;
+}
+
+.smcp-prov-key-saved code {
+	padding: 6px 10px;
+	border-radius: var( --smcp-radius-sm );
+	background: var( --smcp-bg-page );
+	border: 1px solid var( --smcp-border );
+	font-size: 13px;
+}
+
+.smcp-prov-key-new .smcp-prov-input {
+	flex: 1;
+	min-width: 220px;
+}
+
+.smcp-prov-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 4px;
+}
+
+.smcp-prov-msg {
+	font-size: 13px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-prov-msg.is-ok {
+	color: #047857;
+}
+
+.smcp-prov-msg.is-error {
+	color: #b91c1c;
+}
+
+.smcp-prov-msg.is-warn {
+	color: #92400e;
+}
+
+/* ---------- Save bar */
+.smcp-prov-savebar {
+	position: sticky;
+	bottom: 0;
+	z-index: 5;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 14px;
+	margin-top: 8px;
+	padding: 14px 20px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: rgba( 255, 255, 255, 0.96 );
+	box-shadow: 0 -4px 16px rgba( 15, 23, 42, 0.06 );
+	backdrop-filter: blur( 6px );
+}
+
+.smcp-prov-savebar.is-dirty {
+	border-color: var( --smcp-primary-border );
+}
+
+.smcp-prov-savebar-msg {
+	font-size: 13px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-prov-savebar.is-dirty .smcp-prov-savebar-msg {
+	color: var( --smcp-primary );
+	font-weight: 600;
+}
+
+.smcp-prov-savebar-msg.is-ok {
+	color: #047857;
+}
+
+.smcp-prov-savebar-msg.is-error {
+	color: #b91c1c;
+}
+
+@media screen and ( max-width: 782px ) {
+	.smcp-prov-item-body {
+		padding-left: 16px;
+	}
+
+	.smcp-prov-item-title span {
+		display: none;
+	}
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	.smcp-prov-tile,
+	.smcp-prov-chevron {
+		transition: none;
+	}
+}
+
+/* ---------- Settings: where settings apply */
+.smcp-scope-table-wrap {
+	overflow-x: auto;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+}
+
+.smcp-scope-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13.5px;
+}
+
+.smcp-scope-table th,
+.smcp-scope-table td {
+	padding: 12px 16px;
+	border-top: 1px solid var( --smcp-border );
+	text-align: left;
+	vertical-align: top;
+}
+
+.smcp-scope-table thead th {
+	border-top: 0;
+	background: var( --smcp-bg-page );
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-scope-table thead a {
+	color: inherit;
+	text-decoration: none;
+}
+
+.smcp-scope-table thead a:hover {
+	color: var( --smcp-primary );
+}
+
+.smcp-scope-table tbody th {
+	width: 30%;
+	font-weight: 600;
+	color: var( --smcp-text-main );
+}
+
+.smcp-scope-table td {
+	color: var( --smcp-text-main );
+	word-break: break-word;
+}
+
+.smcp-scope-table td.is-muted {
+	color: var( --smcp-text-muted );
+}
+
+.smcp-scope-edit {
+	display: block;
+	margin-top: 2px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var( --smcp-primary );
+	text-decoration: none;
+}
+
+/* ---------- Settings: policy */
+.smcp-policy-grid {
+	display: grid;
+	grid-template-columns: repeat( 2, minmax( 0, 1fr ) );
+	gap: 12px;
+	margin: 0 0 20px;
+	padding: 0;
+	border: 0;
+}
+
+.smcp-policy {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 14px 16px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #fff;
+	cursor: pointer;
+	transition: var( --smcp-transition );
+}
+
+.smcp-policy:hover {
+	border-color: var( --smcp-border-hover );
+}
+
+.smcp-policy input {
+	position: absolute;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.smcp-policy.is-selected {
+	border-color: var( --smcp-primary );
+	box-shadow: 0 0 0 3px var( --smcp-primary-light );
+}
+
+.smcp-policy:focus-within {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-policy-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 14px;
+}
+
+.smcp-policy-badge {
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.smcp-policy-desc {
+	font-size: 13px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-policy-rules {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 2px;
+}
+
+.smcp-policy-rule {
+	padding: 2px 8px;
+	border-radius: 6px;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.smcp-policy-rule.is-run {
+	background: var( --smcp-success-light );
+	color: #047857;
+}
+
+.smcp-policy-rule.is-ask {
+	background: #fffbeb;
+	color: #92400e;
+}
+
+.smcp-policy-rule.is-block {
+	background: #fef2f2;
+	color: #b91c1c;
+}
+
+.smcp-settings-note {
+	margin: 16px 0 0;
+	font-size: 12.5px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-settings-savebar {
+	margin-top: 20px;
+}
+
+/* ---------- Settings: approvals */
+.smcp-approvals-list {
+	font-size: 13.5px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-approvals-empty {
+	margin: 0;
+	padding: 16px;
+	border: 1px dashed var( --smcp-border-hover );
+	border-radius: var( --smcp-radius-md );
+	text-align: center;
+}
+
+.smcp-approval {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 14px 16px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #fff;
+}
+
+.smcp-approval + .smcp-approval {
+	margin-top: 10px;
+}
+
+.smcp-approval.is-done {
+	opacity: 0.7;
+}
+
+.smcp-approval-info {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.smcp-approval-tool {
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+	font-size: 13.5px;
+	color: var( --smcp-text-main );
+}
+
+.smcp-approval-expired {
+	margin-left: 8px;
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: #f1f5f9;
+	font-family: inherit;
+	font-size: 11px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-approval-meta {
+	font-size: 12.5px;
+}
+
+.smcp-approval-details summary {
+	cursor: pointer;
+	font-size: 12.5px;
+	color: var( --smcp-primary );
+}
+
+.smcp-approval-details pre {
+	max-height: 220px;
+	margin: 6px 0 0;
+	padding: 10px;
+	overflow: auto;
+	border-radius: var( --smcp-radius-sm );
+	background: var( --smcp-bg-page );
+	font-size: 12px;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.smcp-approval-actions {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 8px;
+}
+
+.smcp-approval-msg {
+	font-size: 12.5px;
+}
+
+.smcp-approval-msg.is-ok {
+	color: #047857;
+}
+
+.smcp-approval-msg.is-error {
+	color: #b91c1c;
+}
+
+@media screen and ( max-width: 782px ) {
+	.smcp-policy-grid {
+		grid-template-columns: 1fr;
+	}
+
+	.smcp-approval {
+		flex-direction: column;
+	}
+}

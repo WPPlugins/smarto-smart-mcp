@@ -70,7 +70,7 @@ interface Channel_Interface {
 	/**
 	 * Get the channel's permission policy override.
 	 * Empty string = use global setting.
-	 * One of: '', 'permissive', 'full_control', 'standard', 'strict'.
+	 * One of: '', 'full_control', 'standard', 'strict'.
 	 */
 	public function get_permission_policy_override(): string;
 

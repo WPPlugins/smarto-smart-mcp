@@ -153,24 +153,28 @@ class Rest_Conversations_Controller extends Rest_Base {
 		$id   = (int) $request->get_param( 'id' );
 		$body = $this->json_body( $request );
 
-		$conversation = $this->repo->get_conversation( $id );
+		if ( ! $this->repo->is_owner( $id, get_current_user_id() ) ) {
+			return $this->not_found();
+		}
 
-		if ( ! $conversation ) {
+		if ( isset( $body['title'] ) && '' === trim( sanitize_text_field( (string) $body['title'] ) ) ) {
 			return new WP_REST_Response(
 				array(
 					'success' => false,
-					'message' => __( 'Conversation not found.', 'smarto-smart-mcp' ),
+					'message' => __( 'The name cannot be empty.', 'smarto-smart-mcp' ),
 				),
-				404
+				400
 			);
 		}
 
 		$this->repo->update_conversation( $id, $body );
+		$conversation = $this->repo->get_conversation( $id );
 
 		return new WP_REST_Response(
 			array(
 				'success' => true,
 				'id'      => $id,
+				'title'   => $conversation ? (string) $conversation->title : '',
 			),
 			200
 		);
@@ -184,6 +188,10 @@ class Rest_Conversations_Controller extends Rest_Base {
 	 */
 	public function delete_conversation( WP_REST_Request $request ): WP_REST_Response {
 		$id = (int) $request->get_param( 'id' );
+
+		if ( ! $this->repo->is_owner( $id, get_current_user_id() ) ) {
+			return $this->not_found();
+		}
 
 		$this->repo->delete_conversation( $id );
 
@@ -203,7 +211,12 @@ class Rest_Conversations_Controller extends Rest_Base {
 	 * @return WP_REST_Response
 	 */
 	public function get_messages( WP_REST_Request $request ): WP_REST_Response {
-		$id       = (int) $request->get_param( 'id' );
+		$id = (int) $request->get_param( 'id' );
+
+		if ( ! $this->repo->is_owner( $id, get_current_user_id() ) ) {
+			return $this->not_found();
+		}
+
 		$messages = $this->repo->get_messages( $id );
 
 		$items = array();
@@ -220,5 +233,18 @@ class Rest_Conversations_Controller extends Rest_Base {
 		}
 
 		return new WP_REST_Response( array( 'messages' => $items ), 200 );
+	}
+
+	/**
+	 * Response for a conversation that does not exist or belongs to another user.
+	 */
+	private function not_found(): WP_REST_Response {
+		return new WP_REST_Response(
+			array(
+				'success' => false,
+				'message' => __( 'Conversation not found.', 'smarto-smart-mcp' ),
+			),
+			404
+		);
 	}
 }

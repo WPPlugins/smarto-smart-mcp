@@ -16,9 +16,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * Reads public custom fields (meta) of a post or term. Protected keys,
- * which start with an underscore and hold plugin internals, are never read.
+ * which start with an underscore and hold plugin internals, are not read,
+ * except a few page builder fields asked for one at a time.
  */
 class Meta_Read_Tool extends Abstract_Tool {
+
+	/**
+	 * Protected page builder fields that can be read one at a time, for
+	 * diagnosing layout and template problems on posts the user can edit.
+	 */
+	private const READABLE_PROTECTED = array( '_elementor_page_settings', '_elementor_edit_mode', '_elementor_template_type', '_elementor_version', '_elementor_data', '_wp_page_template' );
 
 	/**
 	 * Constructor.
@@ -39,7 +46,7 @@ class Meta_Read_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Read the public custom fields (meta) of a post, page, custom post type item or taxonomy term. Protected fields starting with "_" are not included.', 'smarto-smart-mcp' );
+		return __( 'Read the public custom fields (meta) of a post, page, custom post type item or taxonomy term. Protected fields starting with "_" are not included, except these page builder fields when asked for by "key": _elementor_page_settings, _elementor_edit_mode, _elementor_template_type, _elementor_version, _elementor_data and _wp_page_template.', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -108,6 +115,9 @@ class Meta_Read_Tool extends Abstract_Tool {
 		}
 
 		$key = isset( $arguments['key'] ) ? sanitize_text_field( (string) $arguments['key'] ) : '';
+		if ( 'post' === $type && in_array( $key, self::READABLE_PROTECTED, true ) ) {
+			return $this->read_page_builder_field( $id, $key );
+		}
 		if ( '' !== $key && is_protected_meta( $key, $type ) ) {
 			return $this->error( __( 'Protected fields cannot be read with this tool.', 'smarto-smart-mcp' ) );
 		}
@@ -129,5 +139,35 @@ class Meta_Read_Tool extends Abstract_Tool {
 				'fields'      => $fields,
 			)
 		);
+	}
+
+	/**
+	 * Read one protected page builder field, reporting how it is stored.
+	 *
+	 * @param int    $id  Post ID.
+	 * @param string $key Meta key from READABLE_PROTECTED.
+	 * @return array<string, mixed>
+	 */
+	private function read_page_builder_field( int $id, string $key ): array {
+		$value  = get_post_meta( $id, $key, true );
+		$stored = gettype( $value );
+		if ( '_elementor_page_settings' === $key ) {
+			$inspect = \SmartMCP\Services\Elementor_Page_Settings::inspect( $id );
+			$stored  = $inspect['status'];
+		}
+		$out = array(
+			'object_type' => 'post',
+			'object_id'   => $id,
+			'key'         => $key,
+			'stored_as'   => $stored,
+			'value'       => $value,
+		);
+		// The layout can be large; elementor_query get_page_structure gives a readable outline.
+		if ( is_string( $value ) && strlen( $value ) > 20000 ) {
+			$out['value']     = substr( $value, 0, 20000 );
+			$out['truncated'] = true;
+			$out['length']    = strlen( $value );
+		}
+		return $this->success( $out );
 	}
 }

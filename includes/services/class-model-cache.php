@@ -64,6 +64,27 @@ class Model_Cache {
 	}
 
 	/**
+	 * Model ids already cached for a provider, without calling the provider.
+	 *
+	 * @param string $provider_id Provider id.
+	 * @return string[]
+	 */
+	public static function cached_ids( string $provider_id ): array {
+		$cached = get_transient( self::key( sanitize_key( $provider_id ) ) );
+		if ( ! is_array( $cached ) ) {
+			return array();
+		}
+		$ids = array();
+		foreach ( $cached as $model ) {
+			$id = is_array( $model ) ? (string) ( $model['id'] ?? '' ) : (string) $model;
+			if ( '' !== $id ) {
+				$ids[] = $id;
+			}
+		}
+		return $ids;
+	}
+
+	/**
 	 * Delete the cached model list for a provider.
 	 *
 	 * @param string $provider_id Provider id.

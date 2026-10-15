@@ -23,6 +23,19 @@ use WP_Error;
 class OAuth_Manager {
 
 	/**
+	 * Log an OAuth failure, only when the site has debug logging on. Never
+	 * pass codes, tokens or secrets.
+	 *
+	 * @param string $message Message.
+	 */
+	public static function debug_log( string $message ): void {
+		if ( defined( 'WP_DEBUG' ) && WP_DEBUG && defined( 'WP_DEBUG_LOG' ) && WP_DEBUG_LOG ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Only with WP_DEBUG_LOG on, for support.
+			error_log( $message );
+		}
+	}
+
+	/**
 	 * Access token TTL (seconds).
 	 */
 	private const ACCESS_TTL = HOUR_IN_SECONDS;
@@ -84,7 +97,7 @@ class OAuth_Manager {
 	 */
 	public function generate_client_credentials(): array {
 		$client_id     = 'smartmcp_' . wp_generate_password( 24, false, false );
-		$client_secret = wp_generate_password( 32, true, false );
+		$client_secret = wp_generate_password( 40, false, false ); // Letters and digits only, safe in headers and forms.
 
 		$settings = Settings::get_instance();
 		$settings->set( 'mcp_oauth_client_id', $client_id );
@@ -139,8 +152,7 @@ class OAuth_Manager {
 		$stored = get_transient( $key );
 
 		if ( ! is_array( $stored ) ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- OAuth failures are logged for support/debugging.
-			error_log( 'SmartMCP OAuth: Invalid or expired auth code: ' . $code );
+			self::debug_log( 'SmartMCP OAuth: Invalid or expired auth code.' );
 			return new WP_Error( 'smartmcp_oauth_invalid_code', __( 'Invalid or expired authorization code.', 'smarto-smart-mcp' ) );
 		}
 
@@ -148,22 +160,19 @@ class OAuth_Manager {
 		delete_transient( $key );
 
 		if ( '' === $client_id ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- OAuth failures are logged for support/debugging.
-			error_log( 'SmartMCP OAuth: Missing client_id in token exchange' );
+			self::debug_log( 'SmartMCP OAuth: Missing client_id in token exchange' );
 			return new WP_Error( 'smartmcp_oauth_client_mismatch', __( 'Client id does not match the authorization code.', 'smarto-smart-mcp' ) );
 		}
 
 		// PKCE S256 verification — always required for public clients.
 		$challenge = $stored['code_challenge'] ?? '';
 		if ( '' === $challenge ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- OAuth failures are logged for support/debugging.
-			error_log( 'SmartMCP OAuth: Missing code_challenge in stored auth code' );
+			self::debug_log( 'SmartMCP OAuth: Missing code_challenge in stored auth code' );
 			return new WP_Error( 'smartmcp_oauth_pkce_failed', __( 'PKCE code_challenge is missing.', 'smarto-smart-mcp' ) );
 		}
 
 		if ( '' === $code_verifier ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- OAuth failures are logged for support/debugging.
-			error_log( 'SmartMCP OAuth: Missing code_verifier in token request' );
+			self::debug_log( 'SmartMCP OAuth: Missing code_verifier in token request' );
 			return new WP_Error( 'smartmcp_oauth_pkce_failed', __( 'PKCE code_verifier is required.', 'smarto-smart-mcp' ) );
 		}
 
@@ -171,8 +180,7 @@ class OAuth_Manager {
 		$computed = rtrim( strtr( base64_encode( hash( 'sha256', $code_verifier, true ) ), '+/', '-_' ), '=' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 
 		if ( ! hash_equals( $challenge, $computed ) ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- OAuth failures are logged for support/debugging.
-			error_log( 'SmartMCP OAuth: PKCE verification failed for client ' . $client_id );
+			self::debug_log( 'SmartMCP OAuth: PKCE verification failed for client ' . $client_id );
 			return new WP_Error( 'smartmcp_oauth_pkce_failed', __( 'PKCE verification failed.', 'smarto-smart-mcp' ) );
 		}
 
@@ -209,8 +217,7 @@ class OAuth_Manager {
 		);
 
 		if ( false === $inserted ) {
-			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- OAuth failures are logged for support/debugging.
-			error_log( 'SmartMCP OAuth: Failed to insert token row for client ' . $client_id );
+			self::debug_log( 'SmartMCP OAuth: Failed to insert token row for client ' . $client_id );
 			return new WP_Error( 'smartmcp_oauth_token_error', __( 'Failed to issue tokens.', 'smarto-smart-mcp' ) );
 		}
 

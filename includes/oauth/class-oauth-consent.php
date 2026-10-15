@@ -13,11 +13,21 @@ namespace SmartMCP\OAuth;
  * MCP tools. The PKCE challenge and redirect URI from the original authorize
  * request are carried as hidden fields.
  *
- * The page is a standalone document (echoed on template_redirect) styled with
- * the same premium design tokens as the admin pages: black brand band, white
- * card, #2271b1 accent, monospace chips.
+ * The page is a standalone document (echoed on template_redirect) styled
+ * with the same design tokens as the plugin's admin pages.
  */
 class OAuth_Consent {
+
+	/**
+	 * Friendly names for well-known clients, by redirect host suffix.
+	 */
+	private const KNOWN_CLIENTS = array(
+		'chatgpt.com'   => 'ChatGPT',
+		'openai.com'    => 'ChatGPT',
+		'claude.ai'     => 'Claude',
+		'claude.com'    => 'Claude',
+		'anthropic.com' => 'Claude',
+	);
 
 	/**
 	 * Render the consent page HTML.
@@ -27,11 +37,16 @@ class OAuth_Consent {
 	 * @param string $code_challenge PKCE challenge to carry through.
 	 * @param string $redirect_uri   Redirect URI to carry through.
 	 * @param string $state          OAuth state to carry through.
+	 * @param string $scope          Requested scope to carry through.
 	 * @return string HTML.
 	 */
 	public function render( string $client_id, string $approve_url, string $code_challenge = '', string $redirect_uri = '', string $state = '', string $scope = '' ): string {
-		$site  = get_bloginfo( 'name' );
-		$admin = wp_get_current_user();
+		$site     = (string) get_bloginfo( 'name' );
+		$admin    = wp_get_current_user();
+		$host     = '' !== $redirect_uri ? (string) wp_parse_url( $redirect_uri, PHP_URL_HOST ) : '';
+		$client   = $this->client_label( $host );
+		$actor_id = \SmartMCP\Mcp\Mcp_Auth::external_actor_user_id( (int) $admin->ID );
+		$actor    = $actor_id ? get_userdata( $actor_id ) : false;
 
 		wp_enqueue_style(
 			'smart-mcp-oauth-consent',
@@ -50,39 +65,79 @@ class OAuth_Consent {
 		$hidden .= '<input type="hidden" name="state" value="' . esc_attr( $state ) . '">';
 		$hidden .= '<input type="hidden" name="scope" value="' . esc_attr( $scope ) . '">';
 
-		$scope_html = '' !== $scope
-			? '<p class="smcp-row"><span class="smcp-row-label">' . esc_html__( 'Requested access:', 'smarto-smart-mcp' ) . '</span> <span class="smcp-chip">' . esc_html( $scope ) . '</span></p>'
-			: '';
+		$rows = '';
+		if ( $admin->exists() ) {
+			$rows .= $this->row(
+				__( 'Approving as', 'smarto-smart-mcp' ),
+				'<span class="smcp-user">' . get_avatar( $admin->ID, 24, '', '', array( 'class' => 'smcp-avatar' ) ) . '<strong>' . esc_html( (string) $admin->display_name ) . '</strong> <span class="smcp-muted">' . esc_html( (string) $admin->user_login ) . '</span></span>'
+			);
+		}
+		if ( $actor ) {
+			$roles = implode( ', ', array_map( 'translate_user_role', array_map( 'ucfirst', (array) $actor->roles ) ) );
+			$rows .= $this->row(
+				__( 'AI works as', 'smarto-smart-mcp' ),
+				'<strong>' . esc_html( (string) $actor->display_name ) . '</strong> <span class="smcp-muted">' . esc_html( $roles ) . '</span>'
+			);
+		}
+		if ( '' !== $host ) {
+			$rows .= $this->row(
+				__( 'Returns to', 'smarto-smart-mcp' ),
+				'<strong>' . esc_html( $host ) . '</strong><span class="smcp-chip">' . esc_html( $redirect_uri ) . '</span>'
+			);
+		}
+		if ( '' !== $scope ) {
+			$rows .= $this->row( __( 'Requested access', 'smarto-smart-mcp' ), '<span class="smcp-chip">' . esc_html( $scope ) . '</span>' );
+		}
+		$rows .= $this->row( __( 'Client ID', 'smarto-smart-mcp' ), '<span class="smcp-chip">' . esc_html( $client_id ) . '</span>' );
 
-		$redirect_html = '' !== $redirect_uri
-			? '<p class="smcp-row"><span class="smcp-row-label">' . esc_html__( 'Redirects to:', 'smarto-smart-mcp' ) . '</span> <span class="smcp-chip">' . esc_html( $redirect_uri ) . '</span></p>'
-			: '';
+		$no_actor = $actor ? '' : '<div class="smcp-alert">' . esc_html__( 'No WordPress account is set up for AI clients yet, so tools will be refused after you approve. Choose one on Smart MCP > Connect > Account used by AI clients.', 'smarto-smart-mcp' ) . '</div>';
 
-		$admin_html = $admin->exists()
-			? '<p class="smcp-row"><span class="smcp-row-label">' . esc_html__( 'Approving as:', 'smarto-smart-mcp' ) . '</span> <strong>' . esc_html( (string) $admin->display_name ) . '</strong> (' . esc_html( (string) $admin->user_login ) . ')</p>'
-			: '';
+		$check = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+		$lock  = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
-		$scope_content = $scope_html . $redirect_html . $admin_html;
+		$allows = '<ul class="smcp-allows">'
+			. '<li>' . $check . esc_html__( 'Use this site\'s MCP tools within that account\'s permissions.', 'smarto-smart-mcp' ) . '</li>'
+			. '<li>' . $check . esc_html__( 'Every action is recorded in the Audit Log.', 'smarto-smart-mcp' ) . '</li>'
+			. '<li>' . $check . esc_html__( 'You can turn off external access at any time on Smart MCP > Connect.', 'smarto-smart-mcp' ) . '</li>'
+			. '</ul>';
+
+		if ( '' !== $client ) {
+			/* translators: 1: client name such as ChatGPT or Claude, 2: site name. */
+			$heading = sprintf( __( 'Connect %1$s to %2$s', 'smarto-smart-mcp' ), $client, $site );
+			/* translators: %s: client name such as ChatGPT or Claude. */
+			$lead = sprintf( __( '%s is asking to use this site\'s MCP tools. Only approve if you started this connection yourself.', 'smarto-smart-mcp' ), $client );
+		} else {
+			/* translators: %s: site name. */
+			$heading = sprintf( __( 'Connect an MCP client to %s', 'smarto-smart-mcp' ), $site );
+			$lead    = __( 'An MCP client is asking to use this site\'s MCP tools. Only approve if you started this connection yourself.', 'smarto-smart-mcp' );
+		}
+
+		$initial = '' !== $client ? strtoupper( substr( $client, 0, 1 ) ) : 'AI';
 
 		return '<!DOCTYPE html>
-<html lang="' . esc_attr( get_locale() ) . '">
+<html lang="' . esc_attr( get_bloginfo( 'language' ) ) . '">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>' . esc_html__( 'Authorize MCP client', 'smarto-smart-mcp' ) . '</title>
+<meta name="robots" content="noindex, nofollow">
+<title>' . esc_html__( 'Authorize MCP client', 'smarto-smart-mcp' ) . ' - ' . esc_html( $site ) . '</title>
 ' . $styles . '
 </head>
-<body>
-<div class="smcp-band"><div class="smcp-band-inner"><span class="smcp-band-mark">SM</span><span class="smcp-band-name">' . esc_html__( 'Smart MCP', 'smarto-smart-mcp' ) . '</span></div></div>
-<div class="smcp-wrap">
+<body class="smcp-consent">
+<main class="smcp-wrap">
+	<div class="smcp-brand"><span class="smcp-brand-mark">SM</span><span>' . esc_html__( 'Smart MCP', 'smarto-smart-mcp' ) . '</span></div>
 	<div class="smcp-card">
-		<h1 class="smcp-step-heading"><span class="smcp-step-badge">1</span>' . esc_html__( 'Authorize MCP client', 'smarto-smart-mcp' ) . '</h1>
-		<p class="smcp-lead">' . esc_html( sprintf( /* translators: %s: site name. */ __( '%s is requesting access to this site\'s MCP tools.', 'smarto-smart-mcp' ), $site ) ) . '</p>
-		<p class="smcp-row"><span class="smcp-row-label">' . esc_html__( 'Site:', 'smarto-smart-mcp' ) . '</span> <strong>' . esc_html( (string) $site ) . '</strong></p>
-		<p class="smcp-row"><span class="smcp-row-label">' . esc_html__( 'Client:', 'smarto-smart-mcp' ) . '</span> <span class="smcp-chip">' . esc_html( $client_id ) . '</span></p>
-		' . $redirect_html . '
-		' . $admin_html . '
-		<div class="smcp-note">' . esc_html__( 'Approving grants the client access to the same tools the AI chat can use, subject to the permission engine and audit log.', 'smarto-smart-mcp' ) . '</div>
+		<div class="smcp-link" aria-hidden="true">
+			<span class="smcp-node smcp-node-client">' . esc_html( $initial ) . '</span>
+			<span class="smcp-link-line"></span>
+			<span class="smcp-node smcp-node-site"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><path d="M7 6.5h.01M10 6.5h.01"/></svg></span>
+		</div>
+		<h1 class="smcp-title">' . esc_html( $heading ) . '</h1>
+		<p class="smcp-lead">' . esc_html( $lead ) . '</p>
+		' . $no_actor . '
+		<dl class="smcp-details">' . $rows . '</dl>
+		<div class="smcp-section-label">' . esc_html__( 'Approving lets it', 'smarto-smart-mcp' ) . '</div>
+		' . $allows . '
 		<form method="post" action="' . esc_url( $approve_url ) . '" class="smcp-actions">
 			' . $hidden . '
 			' . wp_nonce_field( 'smartmcp_oauth_consent', '_wpnonce', true, false ) . '
@@ -90,8 +145,34 @@ class OAuth_Consent {
 			<button type="submit" name="deny" value="1" class="smcp-deny">' . esc_html__( 'Deny', 'smarto-smart-mcp' ) . '</button>
 		</form>
 	</div>
-</div>
+	<p class="smcp-foot">' . $lock . esc_html( sprintf( /* translators: %s: site name. */ __( 'Secured by Smart MCP on %s', 'smarto-smart-mcp' ), $site ) ) . '</p>
+</main>
 </body>
 </html>';
+	}
+
+	/**
+	 * A friendly client name from the redirect host, or '' when unknown.
+	 *
+	 * @param string $host Redirect host.
+	 */
+	private function client_label( string $host ): string {
+		$host = strtolower( $host );
+		foreach ( self::KNOWN_CLIENTS as $suffix => $label ) {
+			if ( $host === $suffix || str_ends_with( $host, '.' . $suffix ) ) {
+				return $label;
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * One detail row. Values are escaped by the caller.
+	 *
+	 * @param string $label Label.
+	 * @param string $value Escaped HTML value.
+	 */
+	private function row( string $label, string $value ): string {
+		return '<div class="smcp-detail"><dt>' . esc_html( $label ) . '</dt><dd>' . $value . '</dd></div>';
 	}
 }

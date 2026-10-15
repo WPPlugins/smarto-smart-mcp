@@ -196,10 +196,10 @@ class Rest_Settings_Controller extends Rest_Base {
 		unset( $settings['mcp_oauth_client_id'] );
 
 		// Never expose the Telegram bot token.
-		$bot_token                     = (string) ( $settings['telegram_bot_token'] ?? '' );
-		$settings['has_telegram_bot']  = '' !== $bot_token;
+		$bot_token                        = (string) ( $settings['telegram_bot_token'] ?? '' );
+		$settings['has_telegram_bot']     = '' !== $bot_token;
 		$settings['telegram_webhook_url'] = '' !== $bot_token ? rest_url( 'smart-mcp/v1/telegram/webhook' ) : '';
-		unset( $settings['telegram_bot_token'] );
+		unset( $settings['telegram_bot_token'], $settings['telegram_webhook_secret'] );
 		// telegram_provider and telegram_model are safe to expose (not secrets).
 
 		return new WP_REST_Response( $settings, 200 );
@@ -237,6 +237,13 @@ class Rest_Settings_Controller extends Rest_Base {
 			}
 		}
 
+		// Remove keys for these providers: { remove_api_keys: [ "openai" ] }.
+		if ( isset( $body['remove_api_keys'] ) && is_array( $body['remove_api_keys'] ) ) {
+			foreach ( $body['remove_api_keys'] as $provider ) {
+				$key_manager->delete_key( sanitize_key( (string) $provider ) );
+			}
+		}
+
 		// Delete a key when explicitly requested.
 		if ( isset( $body['remove_api_key'] ) && ! empty( $body['remove_api_key'] ) ) {
 			$provider = isset( $body['provider'] ) ? sanitize_key( (string) $body['provider'] ) : 'openai';
@@ -263,12 +270,37 @@ class Rest_Settings_Controller extends Rest_Base {
 
 		$provider_id = isset( $body['provider'] ) ? sanitize_key( (string) $body['provider'] ) : 'openai';
 
-		// Allow testing a fresh key without saving it.
+		// Test a typed key without keeping it: the saved key is put back afterwards.
+		$keys     = Api_Key_Manager::get_instance();
+		$previous = null;
 		if ( isset( $body['api_key'] ) && '' !== $body['api_key'] ) {
-			Api_Key_Manager::get_instance()->save_key( $provider_id, sanitize_text_field( (string) $body['api_key'] ) );
+			$previous = $keys->get_key( $provider_id );
+			$keys->save_key( $provider_id, sanitize_text_field( (string) $body['api_key'] ) );
+		}
+		$restore = static function () use ( $keys, $provider_id, $previous ): void {
+			if ( null === $previous ) {
+				return;
+			}
+			if ( '' === $previous ) {
+				$keys->delete_key( $provider_id );
+			} else {
+				$keys->save_key( $provider_id, $previous );
+			}
+		};
+
+		// Base URL for the custom provider can also be tested before saving.
+		if ( 'custom' === $provider_id && ! empty( $body['base_url'] ) ) {
+			$saved_base = (string) Settings::get_instance()->get( 'custom_base_url', '' );
+			Settings::get_instance()->set( 'custom_base_url', esc_url_raw( (string) $body['base_url'] ) );
 		}
 
 		$provider = Provider_Factory::create( $provider_id );
+		$models   = is_wp_error( $provider ) ? array() : $provider->list_models();
+
+		$restore();
+		if ( isset( $saved_base ) ) {
+			Settings::get_instance()->set( 'custom_base_url', $saved_base );
+		}
 
 		if ( is_wp_error( $provider ) ) {
 			return new WP_REST_Response(
@@ -279,8 +311,6 @@ class Rest_Settings_Controller extends Rest_Base {
 				200
 			);
 		}
-
-		$models = $provider->list_models();
 
 		if ( empty( $models ) ) {
 			return new WP_REST_Response(

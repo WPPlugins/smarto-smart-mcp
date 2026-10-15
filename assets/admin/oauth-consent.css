@@ -1,25 +1,330 @@
-* { box-sizing: border-box; }
-body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f6f7f7; margin: 0; color: #1d2327; }
-.smcp-band { background: #000; padding: 18px 22px; }
-.smcp-band-inner { max-width: 560px; margin: 0 auto; display: flex; align-items: center; gap: 12px; color: #fff; }
-.smcp-band-mark { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px; background: #2271b1; color: #fff; font-weight: 800; font-size: 16px; }
-.smcp-band-name { font-size: 17px; font-weight: 700; letter-spacing: .2px; }
-.smcp-wrap { max-width: 560px; margin: 40px auto; padding: 0 16px; }
-.smcp-card { background: #fff; border: 1px solid #c3c4c7; border-radius: 6px; padding: 28px 32px; box-shadow: 0 1px 1px rgba(0, 0, 0, .03); }
-.smcp-step-heading { display: flex; align-items: center; gap: 12px; margin: 0 0 16px; font-size: 18px; font-weight: 600; }
-.smcp-step-badge { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: #1d2327; color: #fff; font-size: 14px; font-weight: 700; flex: 0 0 auto; }
-.smcp-lead { color: #50575e; font-size: 14px; line-height: 1.5; }
-.smcp-row { color: #50575e; font-size: 14px; line-height: 1.6; margin: 10px 0; }
-.smcp-row-label { color: #646970; font-weight: 600; margin-right: 6px; }
-.smcp-chip { background: #f0f6fc; border-radius: 4px; padding: 6px 10px; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; word-break: break-all; display: inline-block; max-width: 100%; }
-.smcp-note { background: #f6f7f7; border-left: 4px solid #c3c4c7; padding: 10px 14px; font-size: 13px; color: #50575e; margin: 18px 0 0; border-radius: 0 4px 4px 0; }
-.smcp-actions { display: flex; gap: 10px; margin-top: 24px; }
-.smcp-approve { flex: 1; padding: 12px 16px; border-radius: 4px; border: 1px solid #2271b1; background: #2271b1; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
-.smcp-approve:hover { background: #135e96; border-color: #135e96; }
-.smcp-deny { flex: 1; padding: 12px 16px; border-radius: 4px; border: 1px solid #dcdcde; background: #fff; color: #1d2327; font-size: 15px; cursor: pointer; }
-.smcp-deny:hover { background: #f6f7f7; }
-@media screen and (max-width: 600px) {
-	.smcp-wrap { margin: 20px auto; }
-	.smcp-card { padding: 20px; }
-	.smcp-actions { flex-direction: column; }
+/* Smart MCP OAuth consent page. Same tokens as the admin design system. */
+
+.smcp-consent {
+	--smcp-primary: #4f46e5;
+	--smcp-primary-hover: #4338ca;
+	--smcp-primary-light: #eef2ff;
+	--smcp-primary-border: #c7d2fe;
+	--smcp-success: #10b981;
+	--smcp-success-light: #ecfdf5;
+	--smcp-bg-page: #f8fafc;
+	--smcp-bg-card: #ffffff;
+	--smcp-text-main: #0f172a;
+	--smcp-text-muted: #64748b;
+	--smcp-border: #e2e8f0;
+	--smcp-border-hover: #cbd5e1;
+	--smcp-radius-md: 10px;
+	--smcp-radius-lg: 16px;
+	--smcp-shadow-md: 0 10px 30px -12px rgba( 15, 23, 42, 0.18 ), 0 2px 6px -2px rgba( 15, 23, 42, 0.06 );
+	--smcp-transition: all 0.2s cubic-bezier( 0.4, 0, 0.2, 1 );
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body.smcp-consent {
+	margin: 0;
+	min-height: 100vh;
+	background:
+		radial-gradient( 1200px 500px at 50% -10%, var( --smcp-primary-light ), transparent 70% ),
+		var( --smcp-bg-page );
+	color: var( --smcp-text-main );
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+	font-size: 14px;
+	line-height: 1.5;
+	-webkit-font-smoothing: antialiased;
+}
+
+.smcp-wrap {
+	max-width: 520px;
+	margin: 0 auto;
+	padding: 48px 16px 32px;
+}
+
+/* Brand */
+.smcp-brand {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	margin-bottom: 24px;
+	font-size: 16px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+
+.smcp-brand-mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border-radius: 10px;
+	background: linear-gradient( 135deg, #6366f1, var( --smcp-primary-hover ) );
+	color: #fff;
+	font-size: 13px;
+	font-weight: 800;
+	box-shadow: 0 4px 12px rgba( 79, 70, 229, 0.3 );
+}
+
+/* Card */
+.smcp-card {
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	padding: 32px;
+	box-shadow: var( --smcp-shadow-md );
+}
+
+/* Client to site visual */
+.smcp-link {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	margin-bottom: 20px;
+}
+
+.smcp-node {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 52px;
+	height: 52px;
+	border-radius: 14px;
+	font-size: 18px;
+	font-weight: 800;
+	flex-shrink: 0;
+}
+
+.smcp-node-client {
+	background: var( --smcp-text-main );
+	color: #fff;
+}
+
+.smcp-node-site {
+	background: var( --smcp-primary-light );
+	border: 1px solid var( --smcp-primary-border );
+	color: var( --smcp-primary );
+}
+
+.smcp-link-line {
+	width: 64px;
+	height: 2px;
+	background-image: linear-gradient( to right, var( --smcp-border-hover ) 50%, transparent 50% );
+	background-size: 8px 2px;
+}
+
+.smcp-title {
+	margin: 0 0 8px;
+	text-align: center;
+	font-size: 21px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	line-height: 1.3;
+}
+
+.smcp-lead {
+	margin: 0 0 24px;
+	text-align: center;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-alert {
+	margin: 0 0 20px;
+	padding: 12px 14px;
+	border-radius: var( --smcp-radius-md );
+	background: #fffbeb;
+	border: 1px solid #fde68a;
+	color: #92400e;
+	font-size: 13px;
+}
+
+/* Details */
+.smcp-details {
+	margin: 0 0 24px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	overflow: hidden;
+}
+
+.smcp-detail {
+	display: grid;
+	grid-template-columns: 130px minmax( 0, 1fr );
+	gap: 12px;
+	padding: 12px 16px;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-detail:first-child {
+	border-top: 0;
+}
+
+.smcp-detail dt {
+	color: var( --smcp-text-muted );
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.smcp-detail dd {
+	margin: 0;
+	min-width: 0;
+	font-size: 13px;
+}
+
+.smcp-user {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.smcp-avatar {
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+}
+
+.smcp-muted {
+	color: var( --smcp-text-muted );
+}
+
+.smcp-chip {
+	display: block;
+	max-width: 100%;
+	margin-top: 4px;
+	padding: 4px 8px;
+	border-radius: 6px;
+	background: var( --smcp-bg-page );
+	border: 1px solid var( --smcp-border );
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+	word-break: break-all;
+}
+
+.smcp-detail dd > .smcp-chip:first-child {
+	margin-top: 0;
+}
+
+/* What approving allows */
+.smcp-section-label {
+	margin-bottom: 10px;
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-allows {
+	display: grid;
+	gap: 8px;
+	margin: 0 0 28px;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-allows li {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	font-size: 13px;
+}
+
+.smcp-allows svg {
+	flex-shrink: 0;
+	margin-top: 1px;
+	padding: 2px;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: var( --smcp-success-light );
+	color: #047857;
+}
+
+/* Actions */
+.smcp-actions {
+	display: flex;
+	gap: 10px;
+}
+
+.smcp-approve,
+.smcp-deny {
+	flex: 1;
+	padding: 12px 18px;
+	border-radius: var( --smcp-radius-md );
+	font: inherit;
+	font-size: 15px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: var( --smcp-transition );
+}
+
+.smcp-approve {
+	border: 1px solid var( --smcp-primary );
+	background: var( --smcp-primary );
+	color: #fff;
+}
+
+.smcp-approve:hover {
+	background: var( --smcp-primary-hover );
+	border-color: var( --smcp-primary-hover );
+	box-shadow: 0 4px 12px rgba( 79, 70, 229, 0.25 );
+}
+
+.smcp-deny {
+	border: 1px solid var( --smcp-border );
+	background: #fff;
+	color: var( --smcp-text-main );
+}
+
+.smcp-deny:hover {
+	background: var( --smcp-bg-page );
+	border-color: var( --smcp-border-hover );
+}
+
+.smcp-approve:focus-visible,
+.smcp-deny:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-foot {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	margin: 20px 0 0;
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+}
+
+@media screen and ( max-width: 560px ) {
+	.smcp-wrap {
+		padding-top: 24px;
+	}
+
+	.smcp-card {
+		padding: 22px 18px;
+	}
+
+	.smcp-detail {
+		grid-template-columns: 1fr;
+		gap: 2px;
+	}
+
+	.smcp-actions {
+		flex-direction: column;
+	}
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	.smcp-approve,
+	.smcp-deny {
+		transition: none;
+	}
 }

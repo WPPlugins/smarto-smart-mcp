@@ -96,6 +96,12 @@ class Rest_Chat_Controller extends Rest_Base {
 
 		$repo = new Conversation_Repository();
 
+		if ( 0 !== $conversation_id && ! $repo->is_owner( $conversation_id, get_current_user_id() ) ) {
+			$this->send_error( __( 'Conversation not found.', 'smarto-smart-mcp' ) );
+
+			return $this->stream_response();
+		}
+
 		// Create a conversation if none provided.
 		if ( 0 === $conversation_id ) {
 			$conversation_id = (int) $repo->create_conversation( (int) wp_get_current_user()->ID, mb_substr( $message, 0, 60 ) );
@@ -129,6 +135,7 @@ class Rest_Chat_Controller extends Rest_Base {
 		}
 
 		$registry  = Tool_Registry::get_instance();
+		$registry->set_channel( 'chat' );
 		$tools     = $registry->to_provider_definitions();
 		$checker   = new Permission_Checker();
 		$approvals = new Approval_Manager();
@@ -201,6 +208,9 @@ class Rest_Chat_Controller extends Rest_Base {
 				$name    = sanitize_key( (string) $call['name'] );
 				$args    = is_array( $call['arguments'] ) ? $call['arguments'] : array();
 				$tool    = $registry->get( $name );
+				if ( $tool && ! $registry->is_available( $tool ) ) {
+					$tool = null; // Turned off for the chat: treated as unknown.
+				}
 
 				if ( ! $tool ) {
 					$tool_results[] = array(
@@ -277,7 +287,7 @@ class Rest_Chat_Controller extends Rest_Base {
 						'content' => wp_json_encode(
 							array(
 								'success'     => false,
-								'error'       => __( 'Waiting for approval.', 'smarto-smart-mcp' ),
+								'error'       => __( 'Waiting for the user: Approve and Deny buttons are shown in the chat for this action. In one short sentence, say what you want to do and that it runs when they click Approve. Do not call the tool again.', 'smarto-smart-mcp' ),
 								'approval_id' => $approval_id,
 							)
 						),
@@ -295,7 +305,7 @@ class Rest_Chat_Controller extends Rest_Base {
 
 				$tracker->step( '▶️', sprintf( /* translators: %s: Tool name. */ __( 'Starting %s', 'smarto-smart-mcp' ), $name ) );
 
-				$result = $tool->execute( $args, $user );
+				$result = \SmartMCP\Tools\Tool_Runner::run( $tool, $args, $user );
 
 				$tracker->step(
 					empty( $result['success'] ) ? '❌' : '✅',
@@ -393,13 +403,13 @@ class Rest_Chat_Controller extends Rest_Base {
 				'You are Smart MCP, an AI assistant embedded in a WordPress site. You can directly perform actions on the site using the tools available to you.',
 				'',
 				'Rules:',
-				'- When the user asks you to DO something, just DO it by calling the relevant tool immediately. Do not say "On it" or "Let me check" — just call the tool and respond with the result.',
+				'- When the user asks you to DO something, just DO it by calling the relevant tool immediately. Do not say "On it" or "Let me check". Just call the tool and respond with the result.',
 				'- Do NOT do dry-run checks before doing the real action. If the user asks you to create a post, call post_create directly. Do not call it twice.',
-				'- If a tool requires approval, call it directly — the approval system handles it automatically. Do not tell the user about pending approvals.',
+				'- If a tool requires approval, call it directly. The approval system handles it automatically. Do not tell the user about pending approvals.',
 				'- After the tool completes, confirm concisely what happened in 1 sentence.',
 				'- Do not narrate your thought process, explain what you are about to do, or say what you are going to check.',
 			)
-		);
+		) . "\n\n" . self::style_rules();
 
 		// Append user context from the Context admin page.
 		$prompt = self::append_user_context( $prompt );
@@ -408,6 +418,29 @@ class Rest_Chat_Controller extends Rest_Base {
 		$prompt = apply_filters( 'smartmcp_chat_context', $prompt );
 
 		return $prompt;
+	}
+
+	/**
+	 * How replies should read, shared by the chat and messaging channels:
+	 * natural conversation instead of formatted AI output, and small steps
+	 * for big jobs so requests finish within typical hosting time limits.
+	 */
+	public static function style_rules(): string {
+		return implode(
+			"\n",
+			array(
+				'How to write:',
+				'- Talk like a helpful colleague in a chat: short, friendly, plain sentences. Usually 1 to 3 sentences.',
+				'- Do not use headings, bold text, tables or long bullet lists. Use a short list only when it is clearly easier to read, for example several items the user asked for.',
+				'- Do not start with filler like "Certainly!", "Great question" or "Here is". Do not use em dashes.',
+				'- When asked what you can do, give a brief natural answer with a few examples and ask what they would like to do.',
+				'',
+				'Big jobs:',
+				'- Each request has a limited time on the server. Some hosts stop requests after 30 to 60 seconds.',
+				'- If a task touches many items (for example editing dozens of posts) or needs many steps (for example building a long page), do it in small batches of a few items per reply, then tell the user what is done and offer to continue.',
+				'- If the user asks for something very large in one go, say briefly that you will work through it in parts so the page does not time out.',
+			)
+		);
 	}
 
 	/**

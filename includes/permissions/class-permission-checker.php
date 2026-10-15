@@ -16,9 +16,8 @@ use WP_User;
  * against the tool's required permission, then applies the configured
  * risk policy:
  *
- * - permissive:   auto-allow everything (medium/high/critical).
- * - full_control: auto-allow everything for admins (same effect as
- *                 permissive, distinct label).
+ * - full_control: auto-allow everything ("permissive" is accepted as an
+ *                 alias; the two were merged).
  * - standard:     auto-allow low + medium, require approval for
  *                 high/critical.
  * - strict:       auto-allow low, require approval for medium, block
@@ -51,7 +50,7 @@ class Permission_Checker {
  * @param array<string, mixed> $args         Tool arguments.
  * @param WP_User              $user         Invoking user.
  * @param string|null          $policy_override Optional policy override
- *                                              (permissive|full_control|standard|strict).
+ *                                              (full_control|standard|strict).
  *                                              null = use global setting.
  * @param bool|null            $critical_override Optional allow_critical override.
  *                                                null = use global setting.

@@ -58,7 +58,7 @@ class Client_Claude_Ai extends Abstract_Client {
 			'steps'     => array(
 				array(
 					'title' => __( 'Add the connector', 'smarto-smart-mcp' ),
-					'body'  => __( 'Click the button above — claude.ai opens with the connector pre-filled. Confirm to add it.', 'smarto-smart-mcp' ),
+					'body'  => __( 'Click the button above. claude.ai opens with the connector pre-filled. Confirm to add it.', 'smarto-smart-mcp' ),
 				),
 				$this->sign_in_step(),
 			),

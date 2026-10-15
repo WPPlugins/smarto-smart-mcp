@@ -134,7 +134,8 @@
 		emptyEl = el( 'div', { class: 'smcp-chat-empty' }, [
 			el( 'div', { class: 'smcp-chat-empty-icon' }, '💬' ),
 			el( 'h2', {}, 'Start a conversation' ),
-			el( 'p', {}, 'Type a message below to begin chatting with your site.' )
+			el( 'p', {}, 'Type a message below to begin chatting with your site.' ),
+			el( 'p', { class: 'smcp-chat-tip' }, 'Tip: ask for one thing at a time. Very large jobs, like editing dozens of posts or building a long page in one go, can time out on some hosting. The assistant works through big tasks in smaller steps.' )
 		] );
 
 		messagesEl = el( 'div', { class: 'smcp-chat-messages' }, [ emptyEl ] );
@@ -147,7 +148,7 @@
 				onkeydown: onInputKeydown
 			} ),
 			el( 'div', { class: 'smcp-chat-composer-actions' }, [
-				el( 'span', { class: 'smcp-chat-hint' }, 'Enter to send · Shift+Enter for a new line' ),
+				el( 'span', { class: 'smcp-chat-hint' }, 'Enter to send · Shift+Enter for a new line · Split big jobs into smaller steps' ),
 				sendBtn = el( 'button', {
 					class: 'smcp-btn smcp-btn-primary',
 					onclick: sendMessage
@@ -186,16 +187,83 @@
 			var item = el( 'li', { class: 'smcp-chat-list-item' + ( conv.id === state.currentId ? ' is-active' : '' ) }, [
 				el( 'button', {
 					class: 'smcp-chat-list-link',
-					onclick: function () { openConversation( conv.id ); }
+					title: conv.title || 'Untitled',
+					onclick: function () { openConversation( conv.id ); },
+					ondblclick: function () { startRename( item, conv ); }
 				}, conv.title || 'Untitled' ),
 				el( 'button', {
-					class: 'smcp-chat-list-delete',
+					class: 'smcp-chat-list-action smcp-chat-list-rename',
+					title: 'Rename conversation',
+					'aria-label': 'Rename conversation',
+					html: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+					onclick: function () { startRename( item, conv ); }
+				} ),
+				el( 'button', {
+					class: 'smcp-chat-list-action smcp-chat-list-delete',
 					title: 'Delete conversation',
+					'aria-label': 'Delete conversation',
 					onclick: function () { deleteConversation( conv.id ); }
 				}, '×' )
 			] );
 			listEl.appendChild( item );
 		} );
+	}
+
+	// Inline rename: Enter or clicking away saves, Escape cancels.
+	function startRename( item, conv ) {
+		if ( item.classList.contains( 'is-renaming' ) ) {
+			return;
+		}
+		var original = conv.title || '';
+		var done = false;
+		var input = el( 'input', {
+			type: 'text',
+			class: 'smcp-chat-list-input',
+			maxlength: '120',
+			'aria-label': 'Conversation name'
+		} );
+		input.value = original;
+
+		function finish( save ) {
+			if ( done ) {
+				return;
+			}
+			done = true;
+			var title = input.value.trim();
+			if ( ! save || ! title || title === original ) {
+				renderConversations();
+				return;
+			}
+			conv.title = title;
+			renderConversations();
+			api( 'POST', 'conversations/' + conv.id, { title: title } ).then( function ( data ) {
+				if ( data && data.title ) {
+					conv.title = data.title;
+					renderConversations();
+				}
+			} ).catch( function () {
+				conv.title = original;
+				renderConversations();
+				window.alert( 'Could not rename the conversation.' );
+			} );
+		}
+
+		input.addEventListener( 'keydown', function ( e ) {
+			if ( e.key === 'Enter' ) {
+				e.preventDefault();
+				finish( true );
+			} else if ( e.key === 'Escape' ) {
+				e.preventDefault();
+				finish( false );
+			}
+		} );
+		input.addEventListener( 'blur', function () { finish( true ); } );
+
+		item.classList.add( 'is-renaming' );
+		item.innerHTML = '';
+		item.appendChild( input );
+		input.focus();
+		input.select();
 	}
 
 	function newConversation() {
@@ -273,44 +341,119 @@
 	}
 
 	function renderContent( content ) {
-		var text = String( content || '' );
 		var container = el( 'div', { class: 'smcp-chat-markdown' } );
-		// Simple line-based rendering with basic inline code and code blocks.
-		var lines = text.split( '\n' );
-		var inCode = false;
-		var codeBuf = [];
-		lines.forEach( function ( line ) {
-			if ( line.trim().indexOf( '```' ) === 0 ) {
-				if ( inCode ) {
-					container.appendChild( el( 'pre', { class: 'smcp-chat-code' }, codeBuf.join( '\n' ) ) );
-					codeBuf = [];
-					inCode = false;
-				} else {
-					inCode = true;
-				}
-				return;
-			}
-			if ( inCode ) {
-				codeBuf.push( line );
-				return;
-			}
-			if ( '' === line.trim() ) {
-				container.appendChild( el( 'div', { class: 'smcp-chat-para' }, '\u00a0' ) );
-				return;
-			}
-			container.appendChild( el( 'div', { class: 'smcp-chat-para', html: inlineMarkup( line ) } ) );
-		} );
-		if ( inCode && codeBuf.length ) {
-			container.appendChild( el( 'pre', { class: 'smcp-chat-code' }, codeBuf.join( '\n' ) ) );
-		}
+		container.appendChild( renderMarkdown( String( content || '' ) ) );
 		return container;
 	}
 
+	/**
+	 * Small, safe Markdown renderer for assistant replies.
+	 *
+	 * Text is HTML-escaped before any formatting is applied, and links are
+	 * only created for http(s) URLs, so model output can never inject markup.
+	 * Supports paragraphs, line breaks, headings (shown as bold lines),
+	 * bullet and numbered lists, code blocks, inline code, bold, italics
+	 * and links.
+	 */
+	function renderMarkdown( text ) {
+		var frag = document.createDocumentFragment();
+		var lines = text.replace( /\r\n?/g, '\n' ).split( '\n' );
+		var para = [];
+		var list = null;
+		var listType = '';
+		var code = null;
+
+		function flushPara() {
+			if ( para.length ) {
+				frag.appendChild( el( 'p', { class: 'smcp-chat-para', html: para.map( inlineMarkup ).join( '<br>' ) } ) );
+				para = [];
+			}
+		}
+		function flushList() {
+			if ( list ) {
+				frag.appendChild( list );
+				list = null;
+				listType = '';
+			}
+		}
+
+		lines.forEach( function ( line ) {
+			if ( /^\s*```/.test( line ) ) {
+				if ( code ) {
+					frag.appendChild( el( 'pre', { class: 'smcp-chat-code' }, code.join( '\n' ) ) );
+					code = null;
+				} else {
+					flushPara();
+					flushList();
+					code = [];
+				}
+				return;
+			}
+			if ( code ) {
+				code.push( line );
+				return;
+			}
+
+			var bullet = line.match( /^\s*[-*•]\s+(.*)$/ );
+			var number = line.match( /^\s*\d+[.)]\s+(.*)$/ );
+			if ( bullet || number ) {
+				var type = bullet ? 'ul' : 'ol';
+				flushPara();
+				if ( listType !== type ) {
+					flushList();
+					list = el( type, { class: 'smcp-chat-list-md' } );
+					listType = type;
+				}
+				list.appendChild( el( 'li', { html: inlineMarkup( ( bullet || number )[ 1 ] ) } ) );
+				return;
+			}
+
+			if ( '' === line.trim() ) {
+				flushPara();
+				flushList();
+				return;
+			}
+
+			var heading = line.match( /^\s*#{1,6}\s+(.*)$/ );
+			if ( heading ) {
+				flushPara();
+				flushList();
+				frag.appendChild( el( 'p', { class: 'smcp-chat-para smcp-chat-heading', html: inlineMarkup( heading[ 1 ].replace( /\*\*/g, '' ) ) } ) );
+				return;
+			}
+
+			flushList();
+			para.push( line );
+		} );
+
+		if ( code ) {
+			frag.appendChild( el( 'pre', { class: 'smcp-chat-code' }, code.join( '\n' ) ) );
+		}
+		flushPara();
+		flushList();
+		return frag;
+	}
+
 	function inlineMarkup( line ) {
-		// Escape first, then wrap `code` spans.
-		var out = esc( line );
-		out = out.replace( /`([^`]+)`/g, '<code>$1</code>' );
-		return out;
+		// Escape first. Code spans are set aside so nothing inside them is formatted.
+		var codes = [];
+		var out = esc( line ).replace( /`([^`]+)`/g, function ( m, inner ) {
+			codes.push( '<code>' + inner + '</code>' );
+			return '\u0000' + ( codes.length - 1 ) + '\u0000';
+		} );
+		out = out
+			.replace( /\*\*([^*]+?)\*\*/g, '<strong>$1</strong>' )
+			.replace( /__([^_]+?)__/g, '<strong>$1</strong>' )
+			.replace( /(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>' )
+			.replace( /(^|[\s(])_([^_\s][^_]*?)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>' )
+			.replace( /\[([^\]]+)\]\((https?:\/\/[^\s)"]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>' );
+		return out.replace( /\u0000(\d+)\u0000/g, function ( m, i ) {
+			return codes[ Number( i ) ];
+		} );
+	}
+
+	function isNearBottom() {
+		return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 120;
 	}
 
 	function scrollToBottom() {
@@ -328,12 +471,14 @@
 		}
 	}
 
-	function sendMessage() {
-		var text = inputEl.value.trim();
+	function sendMessage( preset ) {
+		var text = 'string' === typeof preset ? preset : inputEl.value.trim();
 		if ( ! text || state.streaming ) {
 			return;
 		}
-		inputEl.value = '';
+		if ( 'string' !== typeof preset ) {
+			inputEl.value = '';
+		}
 
 		// Show the user message immediately.
 		state.messages.push( { role: 'user', content: text } );
@@ -343,7 +488,9 @@
 		var assistantEl = el( 'div', { class: 'smcp-chat-msg is-assistant' }, [
 			el( 'div', { class: 'smcp-chat-bubble' }, [
 				el( 'div', { class: 'smcp-chat-bubble-meta' }, 'Smart MCP' ),
-				el( 'div', { class: 'smcp-chat-bubble-content smcp-chat-streaming' }, '…' )
+				el( 'div', { class: 'smcp-chat-bubble-content' }, [
+					el( 'div', { class: 'smcp-chat-thinking' }, 'Thinking…' )
+				] )
 			] )
 		] );
 		messagesEl.appendChild( assistantEl );
@@ -389,12 +536,18 @@
 			if ( err.name === 'AbortError' ) {
 				return;
 			}
-			contentEl.textContent = 'Something went wrong. Please try again.';
+			clearThinking( contentEl );
+			appendError( contentEl, /HTTP 50[24]/.test( String( err.message ) ) ?
+				'The server took too long and stopped the request. This happens on some hosting with big tasks. Try a smaller request, for example a few items at a time.' :
+				'The connection was interrupted. If you asked for a big task, try a smaller request. Otherwise, please try again.' );
 		} ).finally( function () {
 			state.streaming = false;
+			flushFollowups();
 			state.streamAbort = null;
 			setSendDisabled( false );
-			contentEl.classList.remove( 'smcp-chat-streaming' );
+			if ( clearThinking( contentEl ) ) {
+				appendError( contentEl, 'No reply came back. The task may have been too large for the server time limit. Try a smaller request.' );
+			}
 			if ( conversationId && conversationId !== state.currentId ) {
 				state.currentId = conversationId;
 				loadConversations();
@@ -475,29 +628,56 @@
 		}
 	}
 
+	/**
+	 * Remove the "Thinking…" indicator. Returns true if it was still there,
+	 * meaning nothing has been shown for this reply yet.
+	 */
+	function clearThinking( contentEl ) {
+		var thinking = contentEl.querySelector( '.smcp-chat-thinking' );
+		if ( thinking ) {
+			thinking.parentNode.removeChild( thinking );
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * End the current text block, so text after a tool card or progress
+	 * line starts a new block below it.
+	 */
+	function closeTextBlock( contentEl ) {
+		contentEl.smcpText = null;
+	}
+
 	function appendDelta( contentEl, text ) {
-		var streaming = contentEl.querySelector( '.smcp-chat-streaming' );
-		if ( streaming ) {
-			streaming.textContent = '';
-			streaming.classList.remove( 'smcp-chat-streaming' );
+		clearThinking( contentEl );
+		var block = contentEl.smcpText;
+		if ( ! block ) {
+			block = contentEl.smcpText = { el: el( 'div', { class: 'smcp-chat-markdown' } ), raw: '', queued: false };
+			contentEl.appendChild( block.el );
 		}
-		var last = contentEl.querySelector( '.smcp-chat-markdown' );
-		if ( ! last ) {
-			last = el( 'div', { class: 'smcp-chat-markdown' } );
-			contentEl.appendChild( last );
+		block.raw += text;
+		if ( block.queued ) {
+			return;
 		}
-		var para = last.querySelector( '.smcp-chat-para:last-child' );
-		if ( ! para ) {
-			para = el( 'div', { class: 'smcp-chat-para' } );
-			last.appendChild( para );
-		}
-		para.appendChild( document.createTextNode( text ) );
-		scrollToBottom();
+		// Re-render at most once per frame while text streams in.
+		block.queued = true;
+		var follow = isNearBottom();
+		window.requestAnimationFrame( function () {
+			block.queued = false;
+			block.el.innerHTML = '';
+			block.el.appendChild( renderMarkdown( block.raw ) );
+			if ( follow ) {
+				scrollToBottom();
+			}
+		} );
 	}
 
 	function appendToolResult( contentEl, data ) {
+		clearThinking( contentEl );
+		closeTextBlock( contentEl );
 		var card = el( 'div', { class: 'smcp-chat-tool-card' }, [
-			el( 'div', { class: 'smcp-chat-tool-card-title' }, '🔧 ' + esc( data.name || 'Tool' ) ),
+			el( 'div', { class: 'smcp-chat-tool-card-title' }, '🔧 ' + ( data.name || 'Tool' ) ),
 			el( 'pre', { class: 'smcp-chat-tool-card-body' }, JSON.stringify( data.result || data, null, 2 ) )
 		] );
 		contentEl.appendChild( card );
@@ -505,41 +685,93 @@
 	}
 
 	function appendApproval( contentEl, data ) {
+		clearThinking( contentEl );
+		closeTextBlock( contentEl );
+		var actions = el( 'div', { class: 'smcp-chat-approval-actions' } );
 		var card = el( 'div', { class: 'smcp-chat-approval' }, [
-			el( 'div', { class: 'smcp-chat-approval-title' }, '⚠️ Approval required' ),
-			el( 'div', { class: 'smcp-chat-approval-tool' }, 'Tool: ' + esc( data.tool || '' ) ),
-			el( 'pre', { class: 'smcp-chat-approval-params' }, JSON.stringify( data.parameters || {}, null, 2 ) ),
-			el( 'div', { class: 'smcp-chat-approval-actions' }, [
-				el( 'button', {
-					class: 'smcp-btn smcp-btn-approve',
-					onclick: function () { decideApproval( data.id, 'approved' ); }
-				}, 'Approve' ),
-				el( 'button', {
-					class: 'smcp-btn smcp-btn-deny',
-					onclick: function () { decideApproval( data.id, 'rejected' ); }
-				}, 'Deny' )
-			] )
+			el( 'div', { class: 'smcp-chat-approval-title' }, 'Approval needed' ),
+			el( 'div', { class: 'smcp-chat-approval-tool' }, 'The AI wants to run ' ),
+			el( 'details', { class: 'smcp-chat-approval-details' }, [
+				el( 'summary', {}, 'Details' ),
+				el( 'pre', { class: 'smcp-chat-approval-params' }, JSON.stringify( data.parameters || {}, null, 2 ) )
+			] ),
+			actions
 		] );
+		card.querySelector( '.smcp-chat-approval-tool' ).appendChild( el( 'code', {}, data.tool || '' ) );
+		var approve = el( 'button', { class: 'smcp-btn smcp-btn-approve', type: 'button' }, 'Approve and run' );
+		var deny = el( 'button', { class: 'smcp-btn smcp-btn-deny', type: 'button' }, 'Deny' );
+		approve.addEventListener( 'click', function () { decideApproval( data, 'approved', card ); } );
+		deny.addEventListener( 'click', function () { decideApproval( data, 'rejected', card ); } );
+		actions.appendChild( approve );
+		actions.appendChild( deny );
 		contentEl.appendChild( card );
 		scrollToBottom();
 	}
 
+	// Notes for the AI after an approval decision, sent once the current reply ends.
+	var followups = [];
+
+	function flushFollowups() {
+		if ( followups.length && ! state.streaming ) {
+			sendMessage( followups.shift() );
+		}
+	}
+
+	function setApprovalOutcome( card, text, cls ) {
+		var actions = card.querySelector( '.smcp-chat-approval-actions' );
+		actions.innerHTML = '';
+		actions.appendChild( el( 'div', { class: 'smcp-chat-approval-outcome ' + cls }, text ) );
+		card.classList.add( 'is-decided' );
+	}
+
 	function appendProgress( contentEl, data ) {
-		var line = el( 'div', { class: 'smcp-chat-progress' }, ( data.icon || '•' ) + ' ' + esc( data.message || '' ) );
+		clearThinking( contentEl );
+		closeTextBlock( contentEl );
+		var line = el( 'div', { class: 'smcp-chat-progress' }, ( data.icon || '•' ) + ' ' + ( data.message || '' ) );
 		contentEl.appendChild( line );
 		scrollToBottom();
 	}
 
 	function appendError( contentEl, message ) {
-		contentEl.appendChild( el( 'div', { class: 'smcp-chat-error' }, '⚠️ ' + esc( message ) ) );
+		clearThinking( contentEl );
+		closeTextBlock( contentEl );
+		contentEl.appendChild( el( 'div', { class: 'smcp-chat-error' }, '⚠️ ' + message ) );
 		scrollToBottom();
 	}
 
-	function decideApproval( id, decision ) {
-		api( 'POST', 'approvals/' + id + '/decide', { decision: decision } ).then( function () {
-			// The stream continues server-side; nothing else to do here.
-		} ).catch( function () {
-			window.alert( 'Could not submit your decision.' );
+	function decideApproval( data, decision, card ) {
+		card.querySelectorAll( 'button' ).forEach( function ( b ) {
+			b.disabled = true;
+		} );
+		api( 'POST', 'approvals/' + data.id + '/decide', { decision: decision } ).then( function ( res ) {
+			var note;
+			if ( 'rejected' === decision ) {
+				setApprovalOutcome( card, 'Denied. ' + data.tool + ' did not run.', 'is-denied' );
+				note = 'I denied running ' + data.tool + '. Do not run it; tell me what you would do instead, if anything.';
+			} else if ( res.blocked || ( res.result && false === res.result.success ) ) {
+				var why = res.message || ( res.result && ( res.result.error || res.result.message ) ) || 'unknown error';
+				setApprovalOutcome( card, 'Approved, but it failed: ' + why, 'is-error' );
+				note = 'I approved ' + data.tool + ', but it failed: ' + why + '. Please continue.';
+			} else {
+				setApprovalOutcome( card, 'Approved. ' + data.tool + ' ran.', 'is-approved' );
+				var result = JSON.stringify( res.result || {} );
+				if ( result.length > 1500 ) {
+					result = result.slice( 0, 1500 ) + '…';
+				}
+				note = 'I approved ' + data.tool + ' and it ran. Result: ' + result + '. Please continue.';
+			}
+			followups.push( note );
+			flushFollowups();
+		} ).catch( function ( err ) {
+			// Keep the buttons so the decision can be tried again.
+			card.querySelectorAll( 'button' ).forEach( function ( b ) {
+				b.disabled = false;
+			} );
+			var old = card.querySelector( '.smcp-chat-approval-error' );
+			if ( old ) {
+				old.remove();
+			}
+			card.appendChild( el( 'div', { class: 'smcp-chat-approval-error' }, 'Could not submit your decision: ' + ( err.message || '' ) ) );
 		} );
 	}
 

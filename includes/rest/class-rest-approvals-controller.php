@@ -116,9 +116,9 @@ class Rest_Approvals_Controller extends Rest_Base {
 			);
 		}
 
-		$approval = $this->manager->get( $approval_id );
+		$outcome = $this->manager->resolve( $approval_id, $decision, wp_get_current_user() );
 
-		if ( ! $approval || 'pending' !== $approval->status ) {
+		if ( 'not_found' === $outcome['state'] ) {
 			return new WP_REST_Response(
 				array(
 					'success' => false,
@@ -127,8 +127,7 @@ class Rest_Approvals_Controller extends Rest_Base {
 				404
 			);
 		}
-
-		if ( $this->manager->is_expired( $approval_id ) ) {
+		if ( 'expired' === $outcome['state'] ) {
 			return new WP_REST_Response(
 				array(
 					'success' => false,
@@ -138,60 +137,23 @@ class Rest_Approvals_Controller extends Rest_Base {
 			);
 		}
 
-		$user = wp_get_current_user();
-		$ok   = $this->manager->decide( $approval_id, $decision, (int) $user->ID );
-
-		if ( ! $ok ) {
-			return new WP_REST_Response(
-				array(
-					'success' => false,
-					'message' => __( 'Could not update the approval.', 'smarto-smart-mcp' ),
-				),
-				500
-			);
-		}
-
 		$response = array(
 			'success'  => true,
 			'status'   => $decision,
 			'approval' => array(
 				'id'         => $approval_id,
-				'tool'       => $approval->tool,
-				'parameters' => $this->manager->parameters( $approval ),
+				'tool'       => $outcome['tool'],
+				'parameters' => $outcome['parameters'],
 			),
 		);
-
-		// An approved approval re-runs the pending tool call so the AI
-		// actually completes the action. Re-check the permission pipeline
-		// (the deciding user is an admin via the route gate) and execute.
-		if ( 'approved' === $decision ) {
-			$tool = Tool_Registry::get_instance()->get( sanitize_key( (string) $approval->tool ) );
-
-			if ( $tool ) {
-				$args            = $this->manager->parameters( $approval );
-				$checker         = new Permission_Checker();
-				$decision_result = $checker->check( $tool, $args, $user );
-
-				if ( Permission_Checker::ALLOW === $decision_result['status'] ) {
-					$result = $tool->execute( $args, $user );
-
-					( new Audit_Logger() )->log(
-						array(
-							'user_id'    => (int) $user->ID,
-							'provider'   => 'approval',
-							'tool'       => $approval->tool,
-							'parameters' => $args,
-							'result'     => $result,
-							'status'     => $result['success'] ?? false ? 'success' : 'error',
-						)
-					);
-
-					$response['result'] = $result;
-				} else {
-					$response['blocked'] = true;
-					$response['message'] = $decision_result['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' );
-				}
-			}
+		if ( isset( $outcome['result'] ) ) {
+			$response['result'] = $outcome['result'];
+		}
+		if ( 'blocked' === $outcome['state'] ) {
+			$response['blocked'] = true;
+		}
+		if ( isset( $outcome['message'] ) ) {
+			$response['message'] = $outcome['message'];
 		}
 
 		return new WP_REST_Response( $response, 200 );

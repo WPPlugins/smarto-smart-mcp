@@ -31,35 +31,39 @@ class Settings {
 	 */
 	public static function defaults(): array {
 		return array(
-			'provider'                => 'openai',
-			'default_model'           => 'gpt-4o-mini',
-			'permission_policy'       => 'permissive', // permissive | standard | strict | full_control.
-			'allow_critical'          => 0, // Enable critical-risk tools (provided by add-ons).
-			'approval_expiry_hours'   => 24,
-			'mcp_enabled'             => 1,
-			'mcp_api_key'             => '', // Hashed bearer token for external clients.
-			'allow_external_mcp'      => 0,
-			'mcp_oauth_enabled'       => 0, // Enable OAuth 2.0 (authorization-code + PKCE) for MCP clients.
-			'mcp_oauth_client_id'     => '', // Client ID the plugin generates for the MCP OAuth server.
-			'mcp_oauth_client_secret' => '', // Hashed client secret (empty = PKCE-only).
+			'provider'                   => 'openai',
+			'default_model'              => 'gpt-4o-mini',
+			'permission_policy'          => 'full_control', // full_control | standard | strict.
+			'allow_critical'             => 0, // Enable critical-risk tools (provided by add-ons).
+			'approval_expiry_hours'      => 24,
+			'mcp_enabled'                => 1,
+			'mcp_api_key'                => '', // Hashed bearer token for external clients.
+			'allow_external_mcp'         => 0,
+			'mcp_external_user_id'       => 0, // Non-admin account external MCP clients act as (0 = automatic).
+			'mcp_admin_actor_id'         => 0, // Administrator who chose to let AI clients act as their account (0 = off).
+			'mcp_admin_actor_since'      => '', // When that consent was given (GMT, mysql format).
+			'mcp_oauth_enabled'          => 0, // Enable OAuth 2.0 (authorization-code + PKCE) for MCP clients.
+			'mcp_oauth_client_id'        => '', // Client ID the plugin generates for the MCP OAuth server.
+			'mcp_oauth_client_secret'    => '', // Hashed client secret (empty = PKCE-only).
 			// Per-provider default model.
-			'openai_model'            => 'gpt-4o-mini',
-			'anthropic_model'         => 'claude-sonnet-4-5',
-			'openrouter_model'        => 'openai/gpt-4o-mini',
-			'gemini_model'            => 'gemini-2.0-flash',
-			'custom_model'            => '',
+			'openai_model'               => 'gpt-4o-mini',
+			'anthropic_model'            => 'claude-sonnet-4-5',
+			'openrouter_model'           => 'openai/gpt-4o-mini',
+			'gemini_model'               => 'gemini-2.0-flash',
+			'custom_model'               => '',
 			// Custom endpoint base URL (OpenAI-compatible).
-			'custom_base_url'         => '',
+			'custom_base_url'            => '',
 			// Pinned/favorite models: list of {provider, model} objects.
-			'pinned_models'           => array(),
+			'pinned_models'              => array(),
 			// Telegram bot.
-			'telegram_enabled'            => 0,
-			'telegram_bot_token'          => '',
-			'telegram_chat_id'            => '',
-			'telegram_provider'           => '',
-			'telegram_model'              => '',
-			'telegram_permission_policy'  => '',
-			'telegram_allow_critical'     => 0,
+			'telegram_enabled'           => 0,
+			'telegram_bot_token'         => '',
+			'telegram_chat_id'           => '',
+			'telegram_webhook_secret'    => '', // Sent by Telegram with every update; checked by the webhook.
+			'telegram_provider'          => '',
+			'telegram_model'             => '',
+			'telegram_permission_policy' => '',
+			'telegram_allow_critical'    => 0,
 		);
 	}
 
@@ -94,7 +98,23 @@ class Settings {
 			$saved = array();
 		}
 
-		return wp_parse_args( $saved, self::defaults() );
+		return self::normalize( wp_parse_args( $saved, self::defaults() ) );
+	}
+
+	/**
+	 * "Permissive" was merged into "Full control" (they always behaved the
+	 * same); saved values are read as full_control so nothing changes.
+	 *
+	 * @param array<string, mixed> $all Settings.
+	 * @return array<string, mixed>
+	 */
+	private static function normalize( array $all ): array {
+		foreach ( array( 'permission_policy', 'telegram_permission_policy' ) as $key ) {
+			if ( isset( $all[ $key ] ) && 'permissive' === $all[ $key ] ) {
+				$all[ $key ] = 'full_control';
+			}
+		}
+		return $all;
 	}
 
 	/**
@@ -119,6 +139,7 @@ class Settings {
 	public function set( string $key, mixed $value ): void {
 		$all         = $this->get_all();
 		$all[ $key ] = $value;
+		$all         = self::normalize( $all );
 		update_option( self::OPTION_NAME, $all );
 	}
 
@@ -197,7 +218,7 @@ class Settings {
 		}
 
 		if ( isset( $input['permission_policy'] ) && in_array( $input['permission_policy'], array( 'standard', 'strict', 'permissive', 'full_control' ), true ) ) {
-			$current['permission_policy'] = $input['permission_policy'];
+			$current['permission_policy'] = 'permissive' === $input['permission_policy'] ? 'full_control' : $input['permission_policy'];
 		}
 
 		if ( isset( $input['allow_critical'] ) ) {

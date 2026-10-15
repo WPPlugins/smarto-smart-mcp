@@ -144,6 +144,14 @@ class Elementor_Data {
 		$id     = $element['id'] ?? '';
 		$el_type = $element['elType'] ?? '';
 
+		// Only for this plugin's tools; extension tools (Smart MCP Pro custom code) may add HTML widgets.
+		if ( isset( $element['widgetType'] ) && \SmartMCP\Tools\Tool_Runner::is_running_core() && Elementor_Sanitizer::is_blocked_widget( (string) $element['widgetType'] ) ) {
+			return new WP_Error(
+				'smartmcp_elementor_blocked_widget',
+				__( 'HTML and custom code widgets cannot be added by AI tools. Use a text-editor, heading, button or other content widget instead.', 'smarto-smart-mcp' )
+			);
+		}
+
 		if ( '' === $id || ! is_string( $id ) ) {
 			return new WP_Error(
 				'smartmcp_elementor_missing_id',

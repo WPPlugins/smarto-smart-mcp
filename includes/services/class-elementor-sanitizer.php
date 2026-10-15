@@ -1,0 +1,156 @@
+<?php
+/**
+ * Sanitizes Elementor data written by AI tools.
+ *
+ * @package SmartMCP
+ */
+
+namespace SmartMCP\Services;
+
+use SmartMCP\Tools\Tool_Runner;
+
+// Exit if accessed directly.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Smart MCP never stores arbitrary code. Whenever a tool writes Elementor
+ * page data or page settings, this removes HTML and code widgets, custom
+ * CSS, custom JS and custom attributes, filters markup with the post
+ * content rules and drops unsafe link protocols.
+ *
+ * It hooks WordPress's meta sanitizing, so it covers every write path, and
+ * only acts while one of this plugin's own tools is running: changes a
+ * person makes in the Elementor editor, and tools from extensions such as
+ * Smart MCP Pro, are left alone.
+ */
+final class Elementor_Sanitizer {
+
+	/**
+	 * Widgets that output raw markup or code.
+	 */
+	private const BLOCKED_WIDGETS = array( 'html', 'e-html' );
+
+	/**
+	 * Settings that hold code or raw attributes.
+	 */
+	private const BLOCKED_KEYS = array( 'custom_css', 'custom_js', 'custom_attributes', '_attributes', 'scroll_snap_custom_css' );
+
+	/**
+	 * Hook the meta filters.
+	 */
+	public static function register(): void {
+		add_filter( 'sanitize_post_meta__elementor_data', array( self::class, 'filter_data' ) );
+		add_filter( 'sanitize_post_meta__elementor_page_settings', array( self::class, 'filter_settings' ) );
+		add_action( 'wp_loaded', array( self::class, 'register_for_post_types' ) );
+	}
+
+	/**
+	 * Elementor registers its meta per post type, and WordPress then runs only
+	 * the "_for_{post_type}" sanitize filter, so hook those too.
+	 */
+	public static function register_for_post_types(): void {
+		foreach ( get_post_types() as $post_type ) {
+			add_filter( 'sanitize_post_meta__elementor_data_for_' . $post_type, array( self::class, 'filter_data' ) );
+			add_filter( 'sanitize_post_meta__elementor_page_settings_for_' . $post_type, array( self::class, 'filter_settings' ) );
+		}
+	}
+
+	/**
+	 * Whether a widget type outputs raw markup or code.
+	 *
+	 * @param string $widget_type Widget type.
+	 */
+	public static function is_blocked_widget( string $widget_type ): bool {
+		return in_array( strtolower( $widget_type ), self::BLOCKED_WIDGETS, true );
+	}
+
+	/**
+	 * Sanitize `_elementor_data` (a JSON list of elements).
+	 *
+	 * @param mixed $value Meta value.
+	 * @return mixed
+	 */
+	public static function filter_data( $value ) {
+		if ( ! Tool_Runner::is_running_core() ) {
+			return $value;
+		}
+		if ( is_array( $value ) ) {
+			return self::elements( $value );
+		}
+		if ( ! is_string( $value ) || '' === $value ) {
+			return $value;
+		}
+		$decoded = json_decode( $value, true );
+		if ( ! is_array( $decoded ) ) {
+			return $value;
+		}
+		return (string) wp_json_encode( self::elements( $decoded ) );
+	}
+
+	/**
+	 * Sanitize `_elementor_page_settings` (page or kit settings).
+	 *
+	 * @param mixed $value Meta value.
+	 * @return mixed
+	 */
+	public static function filter_settings( $value ) {
+		if ( ! Tool_Runner::is_running_core() || ! is_array( $value ) ) {
+			return $value;
+		}
+		return self::settings( $value );
+	}
+
+	/**
+	 * Sanitize a list of elements recursively.
+	 *
+	 * @param array<int|string, mixed> $elements Elements.
+	 * @return array<int, mixed>
+	 */
+	public static function elements( array $elements ): array {
+		$clean = array();
+		foreach ( $elements as $element ) {
+			if ( ! is_array( $element ) ) {
+				continue;
+			}
+			if ( isset( $element['widgetType'] ) && self::is_blocked_widget( (string) $element['widgetType'] ) ) {
+				continue;
+			}
+			if ( isset( $element['settings'] ) && is_array( $element['settings'] ) ) {
+				$element['settings'] = self::settings( $element['settings'] );
+			}
+			if ( isset( $element['elements'] ) && is_array( $element['elements'] ) ) {
+				$element['elements'] = self::elements( $element['elements'] );
+			}
+			$clean[] = $element;
+		}
+		return $clean;
+	}
+
+	/**
+	 * Sanitize a settings array recursively.
+	 *
+	 * @param array<int|string, mixed> $settings Settings.
+	 * @return array<int|string, mixed>
+	 */
+	public static function settings( array $settings ): array {
+		foreach ( $settings as $key => $value ) {
+			if ( is_string( $key ) && in_array( strtolower( $key ), self::BLOCKED_KEYS, true ) ) {
+				unset( $settings[ $key ] );
+				continue;
+			}
+			if ( is_array( $value ) ) {
+				$settings[ $key ] = self::settings( $value );
+			} elseif ( is_string( $value ) ) {
+				if ( 'url' === $key ) {
+					// Drops javascript: and other unsafe protocols, keeps query strings intact.
+					$settings[ $key ] = '' === $value ? '' : esc_url_raw( $value );
+				} elseif ( false !== strpos( $value, '<' ) ) {
+					$settings[ $key ] = wp_kses_post( $value );
+				}
+			}
+		}
+		return $settings;
+	}
+}

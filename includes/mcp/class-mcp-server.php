@@ -45,6 +45,8 @@ class Mcp_Server {
 		$params = isset( $request['params'] ) && is_array( $request['params'] ) ? $request['params'] : array();
 		$id     = $request['id'] ?? null;
 
+		Tool_Registry::get_instance()->set_channel( 'external' );
+
 		// Notifications have no id and no response.
 		if ( 0 === strpos( $method, 'notifications/' ) ) {
 			return array();
@@ -94,14 +96,14 @@ class Mcp_Server {
 		return array(
 			'protocolVersion' => self::PROTOCOL_VERSION,
 			'capabilities'    => array(
-				'tools'   => array(
+				'tools'     => array(
 					'listChanged' => false,
 				),
 				'resources' => array(
 					'listChanged' => false,
 					'subscribe'   => false,
 				),
-				'prompts' => array(
+				'prompts'   => array(
 					'listChanged' => false,
 				),
 			),
@@ -147,16 +149,43 @@ class Mcp_Server {
 			);
 		}
 
+		if ( ! $registry->is_available( $tool ) ) {
+			$this->audit( $user, $name, $args, null, 'blocked' );
+
+			return array(
+				'error' => array(
+					'code'    => -32000,
+					'message' => __( 'This tool is turned off for AI clients on this site. An administrator can turn it on in Smart MCP > Connect.', 'smarto-smart-mcp' ),
+				),
+			);
+		}
+
+		if ( ! Mcp_Auth::external_tool_allowed( $tool, $user ) ) {
+			$this->audit( $user, $name, $args, null, 'blocked' );
+
+			return array(
+				'error' => array(
+					'code'    => -32000,
+					'message' => self::content_only_hint(),
+				),
+			);
+		}
+
 		$checker  = new Permission_Checker();
 		$decision = $checker->check( $tool, $args, $user );
 
 		if ( Permission_Checker::BLOCK === $decision['status'] ) {
 			$this->audit( $user, $name, $args, null, 'blocked' );
 
+			$message = $decision['reason'] ?? 'Blocked by permission policy.';
+			if ( ! user_can( $user, $tool->get_required_permission() ) ) {
+				$message = self::capability_hint( $user, $tool->get_required_permission() );
+			}
+
 			return array(
 				'error' => array(
 					'code'    => -32000,
-					'message' => $decision['reason'] ?? 'Blocked by permission policy.',
+					'message' => $message,
 				),
 			);
 		}
@@ -168,7 +197,7 @@ class Mcp_Server {
 			return array(
 				'error' => array(
 					'code'    => -32001,
-					'message' => 'Approval required.',
+					'message' => __( 'This action needs approval from an administrator. Tell the user to approve it in Smart MCP > Settings > Waiting for approval. Once approved it runs automatically; do not call the tool again.', 'smarto-smart-mcp' ),
 					'data'    => array( 'approval_id' => $approval_id ),
 				),
 			);
@@ -177,7 +206,7 @@ class Mcp_Server {
 		$tracker = new Progress_Tracker();
 		$tracker->step( '▶️', sprintf( /* translators: %s: Tool name. */ __( 'Starting %s', 'smarto-smart-mcp' ), $name ) );
 
-		$result = $tool->execute( $args, $user );
+		$result = \SmartMCP\Tools\Tool_Runner::run( $tool, $args, $user );
 
 		$tracker->step(
 			empty( $result['success'] ) ? '❌' : '✅',
@@ -226,6 +255,34 @@ class Mcp_Server {
 				'result'     => $result,
 				'status'     => $status,
 			)
+		);
+	}
+
+	/**
+	 * Why an administrator account cannot use a tool from an external client.
+	 */
+	public static function content_only_hint(): string {
+		return __( 'This tool is not available to AI clients. When AI clients use an administrator account they are limited to content: posts, pages, Elementor and block design, media, comments and store content. Plugins, themes, users, settings and site code are managed in wp-admin.', 'smarto-smart-mcp' );
+	}
+
+	/**
+	 * Explain a missing capability in words an AI client can pass on: which
+	 * account it acts as, what is missing, and where an admin can fix it.
+	 *
+	 * @param \WP_User $user       Acting user.
+	 * @param string   $capability Missing capability.
+	 */
+	public static function capability_hint( \WP_User $user, string $capability ): string {
+		$roles = implode( ', ', array_map( 'ucfirst', (array) $user->roles ) );
+		if ( ! $user->exists() ) {
+			return __( 'No WordPress account is available for AI clients. An administrator can create one under Smart MCP > Connect > Account used by AI clients.', 'smarto-smart-mcp' );
+		}
+		return sprintf(
+			/* translators: 1: user display name, 2: role names, 3: capability name. */
+			__( 'Permission denied. AI clients act as the WordPress user "%1$s" (%2$s), who does not have the "%3$s" capability needed for this tool. An administrator can choose an Editor account under Smart MCP > Connect > Account used by AI clients.', 'smarto-smart-mcp' ),
+			$user->display_name,
+			'' !== $roles ? $roles : __( 'no role', 'smarto-smart-mcp' ),
+			$capability
 		);
 	}
 }
