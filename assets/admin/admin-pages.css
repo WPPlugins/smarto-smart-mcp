@@ -1,0 +1,661 @@
+/* SmartMCP admin pages — premium shared styling
+   Design tokens: #000 brand band, #1d2327 ink, #2271b1 accent,
+   #c3c4c7 card borders, 6px radius, 0 1px 1px shadow, 4/8/12/16/24 spacing. */
+
+/* Black brand band */
+.smartmcp-brand-band {
+	background: #000;
+	margin: -1px 0 0 -20px;
+	padding: 18px 20px 18px 22px;
+}
+
+.smartmcp-brand-band-inner {
+	margin: 0 auto;
+	max-width: 1200px;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	color: #fff;
+}
+
+.smartmcp-brand-mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	border-radius: 6px;
+	background: #2271b1;
+	color: #fff;
+	font-weight: 800;
+	font-size: 16px;
+	flex: 0 0 auto;
+}
+
+.smartmcp-brand-name {
+	font-size: 17px;
+	font-weight: 700;
+	letter-spacing: 0.2px;
+}
+
+.smartmcp-brand-tagline {
+	color: #a1a1aa;
+	font-size: 12px;
+	margin-left: 4px;
+}
+
+@media screen and (max-width: 782px) {
+	.smartmcp-brand-band {
+		margin-left: -10px;
+		padding: 14px 10px;
+	}
+	.smartmcp-brand-band-inner {
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.smartmcp-brand-tagline {
+		flex-basis: 100%;
+		margin-left: 44px;
+	}
+}
+
+.smartmcp-page {
+	max-width: 1200px;
+}
+
+/* Cards */
+.smartmcp-card {
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 6px;
+	padding: 20px 24px;
+	margin: 0 0 20px;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
+}
+
+.smartmcp-card h2 {
+	margin-top: 0;
+	font-size: 15px;
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.smartmcp-card .form-table {
+	margin-top: 8px;
+}
+
+/* Step headings with numbered badges */
+.smartmcp-step-heading {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0 0 12px;
+	font-size: 18px;
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.smartmcp-step-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	background: #1d2327;
+	color: #fff;
+	font-size: 14px;
+	font-weight: 700;
+	flex: 0 0 auto;
+}
+
+/* Recommendation badges */
+.smartmcp-badge {
+	font-size: 11px;
+	font-weight: 600;
+	color: #00693e;
+	background: #edfaef;
+	border-radius: 10px;
+	padding: 1px 8px;
+	display: inline-block;
+}
+
+.smartmcp-badge.amber {
+	color: #8a6d1a;
+	background: #fcf3d7;
+}
+
+.smcp-secret-box {
+	margin-top: 8px;
+	padding: 12px 16px;
+	background: #fff8e1;
+	border: 1px solid #f0c040;
+	border-radius: 4px;
+}
+
+/* Step 1 credential picker: segmented tabs + shared panel. */
+.smcp-credential-tabs {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 0;
+	margin: 12px 0 0;
+	border: 1px solid #c3c4c7;
+	border-radius: 6px;
+	overflow: hidden;
+	background: #f6f7f7;
+}
+
+.smcp-credential-tab {
+	border: none;
+	border-right: 1px solid #dcdcde;
+	background: transparent;
+	padding: 8px 16px;
+	font-size: 13px;
+	font-weight: 600;
+	color: #1d2327;
+	cursor: pointer;
+}
+
+.smcp-credential-tab:last-child {
+	border-right: none;
+}
+
+.smcp-credential-tab:hover {
+	background: #fff;
+}
+
+.smcp-credential-tab.is-active {
+	background: var(--wp-admin-theme-color, #2271b1);
+	color: #fff;
+}
+
+.smcp-credential-panel {
+	margin-top: 10px;
+}
+
+.smcp-credential-pane {
+	margin-bottom: 4px;
+}
+
+.smcp-secret-box code,
+.smcp-password-value {
+	font-family: ui-monospace, Consolas, monospace;
+	word-break: break-all;
+	display: inline-block;
+	max-width: 100%;
+	font-size: 15px;
+	letter-spacing: 0.5px;
+	font-weight: 600;
+}
+
+.smcp-status {
+	color: #2271b1;
+	font-weight: 500;
+}
+
+.smcp-status.success {
+	color: #00a32a;
+}
+
+.smcp-status.error {
+	color: #d63638;
+}
+
+.smcp-save-status {
+	margin-left: 8px;
+	font-style: italic;
+}
+
+.smcp-save-status.success {
+	color: #00a32a;
+}
+
+.smcp-save-status.error {
+	color: #d63638;
+}
+
+.smartmcp-copy-btn {
+	margin-left: 6px;
+	vertical-align: middle;
+}
+
+/* Provider grid */
+.smartmcp-provider-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+	gap: 20px;
+}
+
+.smartmcp-provider-card {
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 6px;
+	padding: 20px 24px;
+	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.03);
+}
+
+.smartmcp-provider-card h3 {
+	margin-top: 0;
+	color: #1d2327;
+}
+
+.smcp-key-badge {
+	color: #00a32a;
+	font-weight: 700;
+}
+
+.smcp-provider-actions {
+	margin: 8px 0 0;
+}
+
+.smcp-provider-msg {
+	min-height: 1.2em;
+	font-size: 12px;
+	margin-top: 6px;
+	word-break: break-word;
+}
+
+.smcp-provider-msg.success {
+	color: #00a32a;
+}
+
+.smcp-provider-msg.error {
+	color: #d63638;
+}
+
+/* Connect page */
+.smartmcp-method-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 12px;
+	margin: 8px 0 16px;
+}
+
+.smartmcp-method-card {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 14px 16px;
+	border: 1px solid #dcdcde;
+	border-radius: 6px;
+	background: #fff;
+	cursor: pointer;
+	transition: border-color 0.12s ease, box-shadow 0.12s ease;
+	text-align: left;
+	font-family: inherit;
+	font-size: inherit;
+	width: 100%;
+}
+
+.smartmcp-method-card:hover {
+	border-color: #2271b1;
+}
+
+.smartmcp-method-card.is-active {
+	border-color: #2271b1;
+	box-shadow: 0 0 0 1px #2271b1;
+	background: #f0f6fc;
+}
+
+.smartmcp-method-card input[type="radio"] {
+	margin: 0;
+}
+
+.smartmcp-method-title {
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.smartmcp-method-card .description {
+	margin: 0;
+	font-size: 12px;
+	color: #646970;
+}
+
+.smcp-credential-warning {
+	color: #b32d2e;
+	font-weight: 600;
+	border: 1px solid #facfd2;
+	background: #fcf0f1;
+	padding: 8px 12px;
+	border-radius: 4px;
+}
+
+.smartmcp-client-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 8px 0;
+}
+
+.smartmcp-client-tab {
+	border-radius: 20px;
+	border: 1px solid #c3c4c7;
+	background: #f6f7f7;
+	padding: 5px 14px;
+	font-size: 13px;
+	color: #1d2327;
+	cursor: pointer;
+	transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.smartmcp-client-tab:hover {
+	border-color: #2271b1;
+}
+
+.smartmcp-client-tab.active {
+	background: #2271b1;
+	border-color: #2271b1;
+	color: #fff;
+	font-weight: 600;
+}
+
+.smartmcp-method-card.disabled,
+.smartmcp-method-card[aria-disabled="true"] {
+	opacity: 0.5;
+	cursor: not-allowed;
+	pointer-events: none;
+}
+
+.smartmcp-config-block {
+	position: relative;
+	margin: 12px 0;
+}
+
+.smartmcp-config-block pre {
+	background: #1e1e1e;
+	color: #d4d4d4;
+	padding: 16px;
+	border-radius: 0 4px 0 0;
+	overflow-x: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+	font-family: ui-monospace, Consolas, monospace;
+	font-size: 12.5px;
+	line-height: 1.5;
+	margin: 0;
+}
+
+.smartmcp-config-block .smartmcp-copy-btn {
+	position: absolute;
+	top: 8px;
+	right: 8px;
+	padding: 4px 10px;
+	font-size: 12px;
+	background: #f6f7f7;
+	border-color: #8c8f94;
+	color: #1d2327;
+}
+
+/* OAuth sign-in CTA */
+.smartmcp-signin-cta {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 12px 24px;
+	height: auto;
+	font-size: 15px;
+	font-weight: 600;
+	background: #2271b1;
+	border-color: #2271b1;
+	color: #fff;
+	border-radius: 4px;
+	cursor: pointer;
+}
+
+.smartmcp-signin-cta:hover {
+	background: #135e96;
+	border-color: #135e96;
+	color: #fff;
+}
+
+.smartmcp-signin-note {
+	color: #646970;
+	font-size: 13px;
+	margin-top: 8px;
+}
+
+/* Production-style warning (amber left rule) */
+.smartmcp-amber-warning {
+	background: #fff8e1;
+	border-left: 4px solid #f0c040;
+	padding: 12px 16px;
+	margin: 12px 0 24px;
+}
+
+.smcp-key-masked {
+	font-family: ui-monospace, Consolas, monospace;
+	font-size: 13px;
+	background: #f0f0f1;
+	padding: 4px 8px;
+	border-radius: 3px;
+	border: 1px solid #dcdcde;
+}
+
+.smcp-key-display {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.smcp-key-input-wrap {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+/* Model Picker — searchable dropdown (Chat page style) */
+.smcp-model-picker {
+	position: relative;
+	display: inline-block;
+}
+
+.smcp-model-picker-dropdown {
+	position: absolute;
+	left: 0;
+	top: 100%;
+	margin-top: 2px;
+	z-index: 100;
+	width: 320px;
+	max-height: 360px;
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	border-radius: 6px;
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+	overflow: hidden;
+}
+
+.smcp-model-picker-search {
+	padding: 8px;
+	border-bottom: 1px solid #f0f0f1;
+}
+
+.smcp-model-picker-search input {
+	width: 100%;
+	padding: 6px 10px;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	font-size: 13px;
+	box-sizing: border-box;
+}
+
+.smcp-model-picker-search input:focus {
+	border-color: #2271b1;
+	box-shadow: 0 0 0 1px #2271b1;
+	outline: none;
+}
+
+.smcp-model-picker-list {
+	max-height: 280px;
+	overflow-y: auto;
+}
+
+.smcp-model-picker-item {
+	padding: 8px 12px;
+	font-size: 13px;
+	color: #1d2327;
+	cursor: pointer;
+	border-bottom: 1px solid #f6f7f7;
+	transition: background 0.08s ease;
+}
+
+.smcp-model-picker-item:hover {
+	background: #f0f6fc;
+}
+
+.smcp-model-picker-item.selected {
+	background: #e5f0fa;
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.smcp-model-picker-empty {
+	padding: 12px;
+	color: #646970;
+	font-size: 12px;
+	text-align: center;
+}
+
+.hidden {
+	display: none !important;
+}
+
+/* ============================================================
+   Context Page
+   ============================================================ */
+
+.smartmcp-context-section {
+	margin-top: 20px;
+	max-width: 1100px;
+}
+
+.smartmcp-context-section h2 {
+	margin-bottom: 4px;
+	font-size: 16px;
+	font-weight: 600;
+	color: #1d2327;
+}
+
+.smartmcp-context-section > .description {
+	margin-top: 4px;
+	margin-bottom: 12px;
+}
+
+/* System context box */
+.smartmcp-system-box details {
+	margin-bottom: 8px;
+}
+
+.smartmcp-system-box summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: #1d2327;
+	padding: 4px 0;
+}
+
+.smartmcp-system-preview-wrap {
+	margin-top: 8px;
+}
+
+.smartmcp-system-preview {
+	box-sizing: border-box;
+	width: 100%;
+	max-height: none;
+	overflow: auto;
+	margin: 0;
+	padding: 14px 16px;
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 8px;
+	white-space: pre-wrap;
+	font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+	font-size: 12px;
+	line-height: 1.55;
+}
+
+.smartmcp-system-preview.is-excerpt {
+	margin-top: 8px;
+}
+
+.smartmcp-system-details[open] + .smartmcp-system-preview.is-excerpt {
+	display: none;
+}
+
+/* User context status bar */
+.smartmcp-context-status-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	flex-wrap: wrap;
+}
+
+.smartmcp-context-status-info {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+}
+
+.smartmcp-context-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 12px;
+	border-radius: 999px;
+	font-weight: 600;
+	font-size: 12px;
+}
+
+.smartmcp-context-pill.is-on {
+	background: #edf7ed;
+	color: #0a5c1b;
+}
+
+.smartmcp-context-pill.is-off {
+	background: #fcf0f1;
+	color: #8a2424;
+}
+
+.smartmcp-context-hint {
+	color: #50575e;
+	margin: 6px 0 0;
+	max-width: 680px;
+	flex-basis: 100%;
+	font-size: 13px;
+}
+
+/* Context guidance card */
+.smartmcp-context-guidance p {
+	margin: 4px 0;
+	color: #1d2327;
+}
+
+.smartmcp-context-guidance ul {
+	list-style: disc;
+	margin-left: 20px;
+	max-width: 780px;
+}
+
+.smartmcp-context-guidance li {
+	margin: 4px 0;
+	color: #50575e;
+	font-size: 13px;
+}
+
+/* Context form */
+.smartmcp-context-form {
+	margin-top: 12px;
+}
+
+.smartmcp-context-form textarea {
+	font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+	font-size: 13px;
+	margin-top: 8px;
+}
+
+.smartmcp-context-form .submit {
+	margin-top: 12px;
+}

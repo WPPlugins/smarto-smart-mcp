@@ -1,0 +1,225 @@
+<?php
+/**
+ * Settings framework: defaults, sanitization, retrieval.
+ *
+ * @package SmartMCP
+ */
+
+namespace SmartMCP\Settings;
+
+/**
+ * Stores and retrieves plugin settings from a single option row.
+ */
+class Settings {
+
+	/**
+	 * Option name.
+	 */
+	private const OPTION_NAME = 'smartmcp_settings';
+
+	/**
+	 * Singleton instance.
+	 *
+	 * @var Settings|null
+	 */
+	private static ?Settings $instance = null;
+
+	/**
+	 * Default settings.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public static function defaults(): array {
+		return array(
+			'provider'                => 'openai',
+			'default_model'           => 'gpt-4o-mini',
+			'permission_policy'       => 'permissive', // permissive | standard | strict | full_control.
+			'allow_critical'          => 0, // Enable critical-risk tools (provided by add-ons).
+			'approval_expiry_hours'   => 24,
+			'mcp_enabled'             => 1,
+			'mcp_api_key'             => '', // Hashed bearer token for external clients.
+			'allow_external_mcp'      => 0,
+			'mcp_oauth_enabled'       => 0, // Enable OAuth 2.0 (authorization-code + PKCE) for MCP clients.
+			'mcp_oauth_client_id'     => '', // Client ID the plugin generates for the MCP OAuth server.
+			'mcp_oauth_client_secret' => '', // Hashed client secret (empty = PKCE-only).
+			// Per-provider default model.
+			'openai_model'            => 'gpt-4o-mini',
+			'anthropic_model'         => 'claude-sonnet-4-5',
+			'openrouter_model'        => 'openai/gpt-4o-mini',
+			'gemini_model'            => 'gemini-2.0-flash',
+			'custom_model'            => '',
+			// Custom endpoint base URL (OpenAI-compatible).
+			'custom_base_url'         => '',
+			// Pinned/favorite models: list of {provider, model} objects.
+			'pinned_models'           => array(),
+			// Telegram bot.
+			'telegram_enabled'            => 0,
+			'telegram_bot_token'          => '',
+			'telegram_chat_id'            => '',
+			'telegram_provider'           => '',
+			'telegram_model'              => '',
+			'telegram_permission_policy'  => '',
+			'telegram_allow_critical'     => 0,
+		);
+	}
+
+	/**
+	 * Get the singleton instance.
+	 */
+	public static function get_instance(): Settings {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+
+		return self::$instance;
+	}
+
+	/**
+	 * Install default options (activation).
+	 */
+	public function install_defaults(): void {
+		if ( false === get_option( self::OPTION_NAME, false ) ) {
+			add_option( self::OPTION_NAME, self::defaults() );
+		}
+	}
+
+	/**
+	 * Get all settings merged with defaults.
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function get_all(): array {
+		$saved = get_option( self::OPTION_NAME, array() );
+		if ( ! is_array( $saved ) ) {
+			$saved = array();
+		}
+
+		return wp_parse_args( $saved, self::defaults() );
+	}
+
+	/**
+	 * Get a single setting.
+	 *
+	 * @param string $key     Setting key.
+	 * @param mixed  $default Fallback default.
+	 * @return mixed
+	 */
+	public function get( string $key, mixed $default = null ): mixed {
+		$all = $this->get_all();
+
+		return $all[ $key ] ?? $default;
+	}
+
+	/**
+	 * Update a single setting.
+	 *
+	 * @param string $key   Setting key.
+	 * @param mixed  $value New value.
+	 */
+	public function set( string $key, mixed $value ): void {
+		$all         = $this->get_all();
+		$all[ $key ] = $value;
+		update_option( self::OPTION_NAME, $all );
+	}
+
+	/**
+	 * Bulk-update settings from raw (unsanitized) input.
+	 *
+	 * @param array<string, mixed> $input Raw input.
+	 */
+	public function update_from_array( array $input ): void {
+		$current = $this->get_all();
+
+		if ( isset( $input['provider'] ) ) {
+			$current['provider'] = sanitize_key( (string) $input['provider'] );
+		}
+
+		if ( isset( $input['default_model'] ) ) {
+			$current['default_model'] = sanitize_text_field( (string) $input['default_model'] );
+		}
+
+		// Per-provider default models.
+		$model_keys = array( 'openai_model', 'anthropic_model', 'openrouter_model', 'gemini_model', 'custom_model' );
+		foreach ( $model_keys as $key ) {
+			if ( isset( $input[ $key ] ) ) {
+				$current[ $key ] = sanitize_text_field( (string) $input[ $key ] );
+			}
+		}
+
+		if ( isset( $input['custom_base_url'] ) ) {
+			$current['custom_base_url'] = esc_url_raw( (string) $input['custom_base_url'] );
+		}
+
+		if ( isset( $input['pinned_models'] ) && is_array( $input['pinned_models'] ) ) {
+			$pinned = array();
+
+			foreach ( $input['pinned_models'] as $item ) {
+				if ( ! is_array( $item ) || empty( $item['provider'] ) || empty( $item['model'] ) ) {
+					continue;
+				}
+
+				$pinned[] = array(
+					'provider' => sanitize_key( (string) $item['provider'] ),
+					'model'    => sanitize_text_field( (string) $item['model'] ),
+				);
+			}
+
+			$current['pinned_models'] = array_slice( $pinned, 0, 20 );
+		}
+
+		// Telegram settings.
+		if ( isset( $input['telegram_enabled'] ) ) {
+			$current['telegram_enabled'] = empty( $input['telegram_enabled'] ) ? 0 : 1;
+		}
+
+		if ( isset( $input['telegram_bot_token'] ) ) {
+			$current['telegram_bot_token'] = sanitize_text_field( (string) $input['telegram_bot_token'] );
+		}
+
+		if ( isset( $input['telegram_chat_id'] ) ) {
+			$current['telegram_chat_id'] = sanitize_text_field( (string) $input['telegram_chat_id'] );
+		}
+
+		if ( isset( $input['telegram_provider'] ) ) {
+			$current['telegram_provider'] = sanitize_key( (string) $input['telegram_provider'] );
+		}
+
+		if ( isset( $input['telegram_model'] ) ) {
+			$current['telegram_model'] = sanitize_text_field( (string) $input['telegram_model'] );
+		}
+
+		if ( isset( $input['telegram_permission_policy'] ) ) {
+			$current['telegram_permission_policy'] = sanitize_key( (string) $input['telegram_permission_policy'] );
+		}
+
+		if ( isset( $input['telegram_allow_critical'] ) ) {
+			$current['telegram_allow_critical'] = empty( $input['telegram_allow_critical'] ) ? 0 : 1;
+		}
+
+		if ( isset( $input['permission_policy'] ) && in_array( $input['permission_policy'], array( 'standard', 'strict', 'permissive', 'full_control' ), true ) ) {
+			$current['permission_policy'] = $input['permission_policy'];
+		}
+
+		if ( isset( $input['allow_critical'] ) ) {
+			$current['allow_critical'] = empty( $input['allow_critical'] ) ? 0 : 1;
+		}
+
+		if ( isset( $input['approval_expiry_hours'] ) ) {
+			$current['approval_expiry_hours'] = max( 1, min( 720, (int) $input['approval_expiry_hours'] ) );
+		}
+
+		if ( isset( $input['mcp_enabled'] ) ) {
+			$current['mcp_enabled'] = empty( $input['mcp_enabled'] ) ? 0 : 1;
+		}
+
+		if ( isset( $input['allow_external_mcp'] ) ) {
+			$current['allow_external_mcp'] = empty( $input['allow_external_mcp'] ) ? 0 : 1;
+		}
+
+		if ( isset( $input['mcp_oauth_enabled'] ) ) {
+			$current['mcp_oauth_enabled'] = empty( $input['mcp_oauth_enabled'] ) ? 0 : 1;
+		}
+
+		update_option( self::OPTION_NAME, $current );
+	}
+}

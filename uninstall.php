@@ -1,0 +1,30 @@
+<?php
+/**
+ * Uninstall routine: removes tables and options.
+ *
+ * @package SmartMCP
+ */
+
+if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+	exit;
+}
+
+global $wpdb;
+
+// Drop custom tables.
+$smartmcp_tables = array(
+	$wpdb->prefix . 'smartmcp_conversations',
+	$wpdb->prefix . 'smartmcp_messages',
+	$wpdb->prefix . 'smartmcp_audit_log',
+	$wpdb->prefix . 'smartmcp_approvals',
+);
+
+foreach ( $smartmcp_tables as $smartmcp_table ) {
+	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Table names cannot be prepared placeholders; uninstall drops only this plugin's own tables.
+	$wpdb->query( "DROP TABLE IF EXISTS {$smartmcp_table}" );
+}
+
+// Remove options.
+delete_option( 'smartmcp_settings' );
+delete_option( 'smartmcp_api_keys' );
+delete_option( 'smartmcp_db_version' );

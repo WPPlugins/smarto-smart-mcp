@@ -1,0 +1,448 @@
+<?php
+/**
+ * Core plugin class.
+ *
+ * @package SmartMCP
+ */
+
+namespace SmartMCP;
+
+use SmartMCP\Tools\Comment_Moderate_Tool;
+use SmartMCP\Tools\Elementor_Page_Tool;
+use SmartMCP\Tools\Elementor_Page_Settings_Tool;
+use SmartMCP\Tools\Elementor_Query_Tool;
+use SmartMCP\Tools\Elementor_Element_Tool;
+use SmartMCP\Tools\Elementor_Widget_Tool;
+use SmartMCP\Tools\Elementor_Template_Tool;
+use SmartMCP\Tools\Elementor_Global_Tool;
+use SmartMCP\Tools\Media_Delete_Tool;
+use SmartMCP\Tools\Media_Read_Tool;
+use SmartMCP\Tools\Media_Upload_Tool;
+use SmartMCP\Tools\Menu_Manage_Tool;
+use SmartMCP\Tools\Plugin_Abandoned_Tool;
+use SmartMCP\Tools\Plugin_Compatibility_Tool;
+use SmartMCP\Tools\Plugin_Read_Info_Tool;
+use SmartMCP\Tools\Plugin_Search_Installed_Tool;
+use SmartMCP\Tools\Plugin_Search_Wp_Tool;
+use SmartMCP\Tools\Post_Create_Tool;
+use SmartMCP\Tools\Post_Edit_Tool;
+use SmartMCP\Tools\Post_Read_Tool;
+use SmartMCP\Tools\Post_Trash_Tool;
+use SmartMCP\Tools\Settings_Read_Tool;
+use SmartMCP\Tools\Site_Health_Tool;
+use SmartMCP\Tools\Site_Info_Tool;
+use SmartMCP\Tools\Taxonomy_Manage_Tool;
+use SmartMCP\Tools\Taxonomy_Read_Tool;
+use SmartMCP\Tools\Theme_Read_Info_Tool;
+use SmartMCP\Tools\Theme_Read_Templates_Tool;
+use SmartMCP\Tools\Theme_Search_Installed_Tool;
+use SmartMCP\Tools\Tool_Registry;
+use SmartMCP\Tools\User_Read_Tool;
+use SmartMCP\Tools\Widget_Manage_Tool;
+use SmartMCP\Tools\Elementor_Schema_Tool;
+use SmartMCP\Tools\Elementor_Section_Tool;
+use SmartMCP\Tools\Elementor_Page_Build_Tool;
+use SmartMCP\Tools\Elementor_Style_Kit_Tool;
+use SmartMCP\Tools\Elementor_Component_Tool;
+use SmartMCP\Tools\Elementor_Advanced_Tool;
+use SmartMCP\Tools\Agent_Context_Tool;
+use SmartMCP\Tools\Upload_Link_Tool;
+use SmartMCP\Tools\WooCommerce_Helper;
+use SmartMCP\Tools\WooCommerce_Product_Tool;
+use SmartMCP\Tools\WooCommerce_Order_Tool;
+use SmartMCP\Tools\WooCommerce_Customer_Tool;
+use SmartMCP\Tools\WooCommerce_Coupon_Tool;
+use SmartMCP\Tools\WooCommerce_Report_Tool;
+use SmartMCP\Tools\WooCommerce_Taxonomy_Tool;
+use SmartMCP\Tools\WooCommerce_Shipping_Tool;
+use SmartMCP\Tools\WooCommerce_Tax_Tool;
+use SmartMCP\Tools\WooCommerce_Store_Tool;
+use SmartMCP\Tools\WooCommerce_Review_Tool;
+use SmartMCP\Channels\Channel_Registry;
+use SmartMCP\Channels\Telegram_Channel;
+
+/**
+ * Main plugin class. Registers hooks and wires subsystems together.
+ */
+final class Core {
+
+	/**
+	 * Singleton instance.
+	 *
+	 * @var Core|null
+	 */
+	private static ?Core $instance = null;
+
+	/**
+	 * Get the singleton instance.
+	 */
+	public static function get_instance(): Core {
+		if ( null === self::$instance ) {
+			self::$instance = new self();
+		}
+
+		return self::$instance;
+	}
+
+	/**
+	 * Constructor. Hooks everything into WordPress.
+	 */
+	private function __construct() {
+		$this->register_hooks();
+	}
+
+	/**
+	 * Register shared hooks.
+	 */
+	private function register_hooks(): void {
+		// Deactivation. (Activation is registered in the main plugin file.)
+		register_deactivation_hook( SMART_MCP_PLUGIN_FILE, array( $this, 'deactivate' ) );
+
+		// Schedule cleanup of old conversations (every 24 hours).
+		add_action( 'smartmcp_cleanup_old_conversations', array( $this, 'cleanup_old_conversations' ) );
+		if ( ! wp_next_scheduled( 'smartmcp_cleanup_old_conversations' ) ) {
+			wp_schedule_event( time(), 'daily', 'smartmcp_cleanup_old_conversations' );
+		}
+
+		// REST API.
+		add_action( 'rest_api_init', array( $this, 'register_rest_routes' ) );
+
+		// Serve OAuth well-known metadata on init at priority 0 so it runs
+		// MCP clients discover SmartMCP's OAuth endpoints, not another plugin's.
+		add_action( 'init', array( $this, 'serve_well_known_oauth' ), 0 );
+
+		// Serve the MCP discovery file at the site root (/.well-known/mcp.json)
+		// where MCP clients look by default, in addition to the REST route,
+		// and handle the front-end OAuth consent route (auth_redirect-based,
+		// avoiding the REST login loop).
+		add_action( 'template_redirect', array( $this, 'serve_well_known_mcp' ) );
+		add_action( 'template_redirect', array( $this, 'route_oauth_consent' ) );
+
+		// Tool registry.
+		add_action( 'init', array( $this, 'register_tools' ) );
+
+		// Channels.
+		add_action( 'init', array( $this, 'register_channels' ), 20 );
+
+		// Early identity resolution for external MCP routes (Bearer API key).
+		// Runs before plugins that globally intercept Bearer headers, so
+		// Smart MCP's own credentials authenticate on its routes.
+		( new Auth\Auth_Shim() )->register_hooks();
+
+		// Admin UI.
+		if ( is_admin() ) {
+			( new Admin\Smart_MCP_Admin() )->register_hooks();
+			( new Admin\Audit_Log_Page() )->register_hooks();
+
+			// Informational links to Smart MCP Pro, hidden once Pro is active.
+			( new Admin\Pro_Promo() )->register_hooks();
+
+			// Generic override: lets Smart MCP take over a configured admin
+			// page (via SMART_MCP_OVERRIDE_ADMIN_PAGE or the
+			// smartmcp_override_admin_page filter). Disabled by default.
+			( new Admin\Admin_Page_Override() )->register_hooks();
+
+			// Conflict detector removed — the heuristic scan was unreliable
+			// (false positives from scanning its own source files) and the
+			// notice was confusing. The auth-shim handles the interception
+			// pattern at priority 25, which is sufficient.
+
+			// Ensure schema is present even if activation hook missed it.
+			add_action( 'admin_init', array( Db\Schema::get_instance(), 'maybe_upgrade' ) );
+		}
+	}
+
+	/**
+	 * Plugin deactivation: clean up scheduled events.
+	 */
+	public function deactivate(): void {
+		$timestamp = wp_next_scheduled( 'smartmcp_cleanup_old_conversations' );
+		if ( $timestamp ) {
+			wp_unschedule_event( $timestamp, 'smartmcp_cleanup_old_conversations' );
+		}
+	}
+
+	/**
+	 * Clean up conversations and messages older than 24 hours.
+	 */
+	public function cleanup_old_conversations(): void {
+		global $wpdb;
+
+		$cutoff = gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->prefix}smartmcp_messages WHERE created_at < %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$cutoff
+			)
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->prefix}smartmcp_conversations WHERE updated_at < %s", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$cutoff
+			)
+		);
+	}
+
+	/**
+	 * Serve OAuth well-known metadata at the site root on init (priority 0)
+	 * MCP clients that only check root-level well-known paths will discover
+	 * SmartMCP's OAuth endpoints, not another plugin's.
+	 *
+	 * - /.well-known/oauth-authorization-server
+	 * - /.well-known/oauth-protected-resource
+	 * - /.well-known/oauth-protected-resource/<path>
+	 */
+	public function serve_well_known_oauth(): void {
+		$request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$path        = wp_parse_url( $request_uri, PHP_URL_PATH );
+		$path        = $path ? untrailingslashit( $path ) : '';
+
+		// Only act on OAuth well-known paths.
+		$is_oauth_well_known = '/.well-known/oauth-authorization-server' === $path
+			|| '/.well-known/oauth-protected-resource' === $path
+			|| 0 === strpos( $path, '/.well-known/oauth-protected-resource/' );
+
+		if ( ! $is_oauth_well_known ) {
+			return;
+		}
+
+		$settings = \SmartMCP\Settings\Settings::get_instance();
+		$mcp_on   = 1 === (int) $settings->get( 'mcp_enabled', 1 ) && 1 === (int) $settings->get( 'allow_external_mcp', 0 );
+
+		if ( ! $mcp_on || ! ( new \SmartMCP\OAuth\OAuth_Metadata() )->is_enabled() ) {
+			return;
+		}
+
+		if ( '/.well-known/oauth-protected-resource' === $path || 0 === strpos( $path, '/.well-known/oauth-protected-resource/' ) ) {
+			$this->serve_json(
+				( new \SmartMCP\OAuth\OAuth_Metadata() )->protected_resource( esc_url_raw( rest_url( 'smart-mcp/v1/mcp' ) ) )
+			);
+
+			return;
+		}
+
+		if ( '/.well-known/oauth-authorization-server' === $path ) {
+			$this->serve_json( ( new \SmartMCP\OAuth\OAuth_Metadata() )->authorization_server() );
+
+			return;
+		}
+	}
+
+	/**
+	 * Serve the MCP discovery file and OAuth fallback redirects at the site
+	 * root so MCP clients that fall back to origin + /authorize + /token
+	 * can still connect:
+	 *
+	 * - /.well-known/mcp.json
+	 * - /authorize  (fallback → REST authorize)
+	 * - /token      (fallback → REST token)
+	 */
+	public function serve_well_known_mcp(): void {
+		$request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		$path = wp_parse_url( $request_uri, PHP_URL_PATH );
+		$path = $path ? untrailingslashit( $path ) : '';
+
+		$settings = \SmartMCP\Settings\Settings::get_instance();
+		$mcp_on   = 1 === (int) $settings->get( 'mcp_enabled', 1 ) && 1 === (int) $settings->get( 'allow_external_mcp', 0 );
+
+		// OAuth fallback redirects (only when OAuth is enabled).
+		if ( $mcp_on && ( new \SmartMCP\OAuth\OAuth_Metadata() )->is_enabled() ) {
+			// Claude's origin fallback: /authorize and /token.
+			if ( '/authorize' === $path ) {
+				// Forward the original query, URL-encoding each value so
+				// add_query_arg() builds a valid, safe query string.
+				$forward = array();
+				foreach ( $_GET as $key => $value ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+					if ( is_string( $value ) ) {
+						$forward[ $key ] = rawurlencode( $value );
+					}
+				}
+
+				wp_safe_redirect( add_query_arg( $forward, rest_url( 'smart-mcp/v1/oauth/authorize' ) ) );
+				exit;
+			}
+
+			if ( '/token' === $path ) {
+				wp_safe_redirect( rest_url( 'smart-mcp/v1/oauth/token' ) );
+				exit;
+			}
+		}
+
+		// Root-level MCP discovery file.
+		if ( '/.well-known/mcp.json' === $path ) {
+			if ( ! $mcp_on ) {
+				status_header( 404 );
+				nocache_headers();
+				exit;
+			}
+
+			$this->serve_json( ( new Rest\Rest_Discovery_Controller() )->discovery_payload() );
+
+			return;
+		}
+	}
+
+	/**
+	 * Emit a JSON document with the right headers and stop.
+	 *
+	 * @param array<string, mixed> $payload JSON-serializable payload.
+	 */
+	private function serve_json( array $payload ): void {
+		status_header( 200 );
+		nocache_headers();
+		header( 'Content-Type: application/json' );
+		echo wp_json_encode( $payload ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		exit;
+	}
+
+	/**
+	 * Dispatch the front-end OAuth consent route when requested.
+	 */
+	public function route_oauth_consent(): void {
+		$consent = new \SmartMCP\OAuth\OAuth_Consent_Controller();
+
+		if ( $consent->is_consent_request() ) {
+			$consent->handle();
+		}
+	}
+
+	/**
+	 * Register built-in tools into the registry.
+	 */
+	public function register_tools(): void {
+		$registry = Tool_Registry::get_instance();
+
+		$tools = array(
+			// Core content tools.
+			new Site_Info_Tool(),
+			new Post_Read_Tool(),
+			new Post_Create_Tool(),
+			new Post_Edit_Tool(),
+			new Post_Trash_Tool(),
+			new Comment_Moderate_Tool(),
+			new Tools\Comment_Read_Tool(),
+			new Tools\Comment_Write_Tool(),
+			// Content depth: search, types, revisions, custom fields, previews.
+			new Tools\Content_Search_Tool(),
+			new Tools\Post_Types_Read_Tool(),
+			new Tools\Revision_Read_Tool(),
+			new Tools\Revision_Restore_Tool(),
+			new Tools\Meta_Read_Tool(),
+			new Tools\Meta_Manage_Tool(),
+			new Tools\Post_Preview_Link_Tool(),
+			new Tools\Post_Find_Replace_Tool(),
+			// Block editor and Site Editor.
+			new Tools\Block_Read_Tool(),
+			new Tools\Block_Edit_Tool(),
+			new Tools\Site_Editor_Read_Tool(),
+			new Tools\Site_Editor_Edit_Tool(),
+			new Media_Read_Tool(),
+			new Media_Upload_Tool(),
+			new Tools\Media_Edit_Tool(),
+			new Media_Delete_Tool(),
+			new User_Read_Tool(),
+			new Elementor_Page_Tool(),
+			// Plugin read/query tools.
+			new Plugin_Search_Installed_Tool(),
+			new Plugin_Search_Wp_Tool(),
+			new Plugin_Read_Info_Tool(),
+			new Plugin_Compatibility_Tool(),
+			new Plugin_Abandoned_Tool(),
+			// Theme read/query tools.
+			new Theme_Search_Installed_Tool(),
+			new Theme_Read_Info_Tool(),
+			new Theme_Read_Templates_Tool(),
+			// Settings & site health (read-only).
+			new Settings_Read_Tool(),
+			new Site_Health_Tool(),
+			// Taxonomies, menus, widgets.
+			new Taxonomy_Read_Tool(),
+			new Taxonomy_Manage_Tool(),
+			new Menu_Manage_Tool(),
+			new Widget_Manage_Tool(),
+			// Elementor native tools.
+			new Elementor_Schema_Tool(),
+			new Elementor_Section_Tool(),
+			new Elementor_Page_Build_Tool(),
+			new Elementor_Page_Settings_Tool(),
+			new Elementor_Style_Kit_Tool(),
+			new Elementor_Query_Tool(),
+			new Elementor_Element_Tool(),
+			new Elementor_Widget_Tool(),
+			new Elementor_Template_Tool(),
+			new Elementor_Global_Tool(),
+			new Elementor_Component_Tool(),
+			new Elementor_Advanced_Tool(),
+			// Agent context & uploads.
+			new Agent_Context_Tool(),
+			new Upload_Link_Tool(),
+			// WooCommerce (detected at runtime — safe to register always).
+			new WooCommerce_Product_Tool(),
+			new WooCommerce_Order_Tool(),
+			new WooCommerce_Customer_Tool(),
+			new WooCommerce_Coupon_Tool(),
+			new WooCommerce_Report_Tool(),
+			new WooCommerce_Taxonomy_Tool(),
+			new WooCommerce_Shipping_Tool(),
+			new WooCommerce_Tax_Tool(),
+			new WooCommerce_Store_Tool(),
+			new WooCommerce_Review_Tool(),
+		);
+
+		foreach ( $tools as $tool ) {
+			$registry->register_tool( $tool );
+		}
+
+		/**
+		 * Extension point for third-party plugins to register their own
+		 * MCP tools.
+		 *
+		 * @param Tool_Registry $registry The tool registry.
+		 */
+		do_action( 'smartmcp_tools_register', $registry );
+	}
+
+	/**
+	 * Register channels (messaging platforms).
+	 */
+	public function register_channels(): void {
+		$registry = Channel_Registry::get_instance();
+		$registry->register( new Telegram_Channel() );
+
+		/**
+		 * Extension point for third-party plugins to register their own
+		 * messaging channels.
+		 *
+		 * @param Channel_Registry $registry The channel registry.
+		 */
+		do_action( 'smartmcp_channels_register', $registry );
+	}
+
+	/**
+	 * Register REST routes for all controllers.
+	 */
+	public function register_rest_routes(): void {
+		$controllers = array(
+			Rest\Rest_Settings_Controller::class,
+			Rest\Rest_Approvals_Controller::class,
+			Rest\Rest_Audit_Controller::class,
+			Rest\Rest_Conversations_Controller::class,
+			Rest\Rest_Chat_Controller::class,
+			Rest\Rest_Mcp_Controller::class,
+			Rest\Rest_Discovery_Controller::class,
+			Rest\Rest_OAuth_Controller::class,
+			Rest\Rest_Telegram_Controller::class,
+			Rest\Rest_Upload_Controller::class,
+		);
+
+		foreach ( $controllers as $controller_class ) {
+			$controller = new $controller_class();
+			$controller->register_routes();
+		}
+	}
+}

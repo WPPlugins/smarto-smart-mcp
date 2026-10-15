@@ -1,0 +1,305 @@
+<?php
+/**
+ * REST controller for plugin settings.
+ *
+ * @package SmartMCP
+ */
+
+namespace SmartMCP\Rest;
+
+use SmartMCP\Ai\Provider_Factory;
+use SmartMCP\Mcp\Mcp_Auth;
+use SmartMCP\OAuth\OAuth_Manager;
+use SmartMCP\Settings\Api_Key_Manager;
+use SmartMCP\Settings\Settings;
+use WP_Error;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+
+/**
+ * Handles GET/POST for settings plus a provider test-connection endpoint.
+ */
+class Rest_Settings_Controller extends Rest_Base {
+
+	/**
+	 * Register the settings routes.
+	 */
+	public function register_routes(): void {
+		$this->register_route(
+			'/settings',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'get_settings' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+		$this->register_route(
+			'/settings',
+			array(
+				'methods'             => WP_REST_Server::EDITABLE,
+				'callback'            => array( $this, 'update_settings' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+		$this->register_route(
+			'/settings/test-connection',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'test_connection' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+		$this->register_route(
+			'/settings/generate-mcp-key',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'generate_mcp_key' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+		$this->register_route(
+			'/settings/generate-oauth-client',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'generate_oauth_client' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+		$this->register_route(
+			'/settings/models',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'list_models' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+		$this->register_route(
+			'/settings/complete-onboarding',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'complete_onboarding' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+	}
+
+	/**
+	 * GET /settings/models — list models for the current provider (cached).
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function list_models( WP_REST_Request $request ): WP_REST_Response {
+		$provider_id = $request->get_param( 'provider' );
+		$provider_id = is_string( $provider_id ) ? sanitize_key( $provider_id ) : (string) Settings::get_instance()->get( 'provider', 'openai' );
+
+		$refresh = ! empty( $request->get_param( 'refresh' ) );
+
+		$models = \SmartMCP\Services\Model_Cache::get_models( $provider_id, $refresh );
+
+		return new WP_REST_Response(
+			array(
+				'provider' => $provider_id,
+				'models'   => $models,
+			),
+			200
+		);
+	}
+
+	/**
+	 * POST /settings/complete-onboarding — mark setup as complete.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function complete_onboarding( WP_REST_Request $request ): WP_REST_Response {
+		update_option( 'smartmcp_onboarding_completed', 1, false );
+
+		return new WP_REST_Response( array( 'success' => true ), 200 );
+	}
+
+	/**
+	 * POST /settings/generate-mcp-key — create a fresh external MCP key.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function generate_mcp_key( WP_REST_Request $request ): WP_REST_Response {
+		$plain = ( new Mcp_Auth() )->generate_key();
+
+		return new WP_REST_Response(
+			array(
+				'success' => true,
+				'api_key' => $plain,
+			),
+			200
+		);
+	}
+
+	/**
+	 * POST /settings/generate-oauth-client — create OAuth client
+	 * credentials for the MCP OAuth server.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function generate_oauth_client( WP_REST_Request $request ): WP_REST_Response {
+		$credentials = ( new OAuth_Manager() )->generate_client_credentials();
+
+		return new WP_REST_Response(
+			array(
+				'success'       => true,
+				'client_id'     => $credentials['client_id'],
+				'client_secret' => $credentials['client_secret'],
+			),
+			200
+		);
+	}
+
+	/**
+	 * GET /settings — return settings, never the plaintext API key.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function get_settings( WP_REST_Request $request ): WP_REST_Response {
+		$settings = Settings::get_instance()->get_all();
+		$keys     = Api_Key_Manager::get_instance();
+
+		// Per-provider key status (never the keys themselves).
+		$providers  = Provider_Factory::available_providers();
+		$key_status = array();
+
+		foreach ( array_keys( $providers ) as $provider_id ) {
+			$key_status[ $provider_id ] = $keys->has_key( $provider_id );
+		}
+
+		$settings['providers']  = $providers;
+		$settings['key_status'] = $key_status;
+
+		// Cached model lists per provider, so admin pages can render model
+		// dropdowns without a live API call on every page load.
+		$settings['models'] = array();
+		foreach ( array_keys( $providers ) as $provider_id ) {
+			$settings['models'][ $provider_id ] = \SmartMCP\Services\Model_Cache::get_models( $provider_id );
+		}
+
+		// Never expose the MCP bearer token; only whether one exists.
+		$mcp_key                 = (string) $settings['mcp_api_key'];
+		$settings['has_mcp_key'] = '' !== $mcp_key;
+		unset( $settings['mcp_api_key'] );
+
+		// Never expose the OAuth client secret; only whether a client id exists.
+		$settings['has_mcp_oauth_client_id'] = '' !== (string) ( $settings['mcp_oauth_client_id'] ?? '' );
+		unset( $settings['mcp_oauth_client_secret'] );
+		unset( $settings['mcp_oauth_client_id'] );
+
+		// Never expose the Telegram bot token.
+		$bot_token                     = (string) ( $settings['telegram_bot_token'] ?? '' );
+		$settings['has_telegram_bot']  = '' !== $bot_token;
+		$settings['telegram_webhook_url'] = '' !== $bot_token ? rest_url( 'smart-mcp/v1/telegram/webhook' ) : '';
+		unset( $settings['telegram_bot_token'] );
+		// telegram_provider and telegram_model are safe to expose (not secrets).
+
+		return new WP_REST_Response( $settings, 200 );
+	}
+
+	/**
+	 * POST /settings — update settings and optionally save an API key.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function update_settings( WP_REST_Request $request ): WP_REST_Response {
+		$body = $this->json_body( $request );
+
+		Settings::get_instance()->update_from_array( $body );
+
+		$key_manager = Api_Key_Manager::get_instance();
+
+		// Save a provider API key if provided (write-only).
+		if ( isset( $body['api_key'] ) && '' !== $body['api_key'] ) {
+			$provider = isset( $body['provider'] ) ? sanitize_key( (string) $body['provider'] ) : 'openai';
+			$key_manager->save_key( $provider, (string) $body['api_key'] );
+		}
+
+		// Per-provider keys: { api_keys: { provider: "key" } }.
+		if ( isset( $body['api_keys'] ) && is_array( $body['api_keys'] ) ) {
+			foreach ( $body['api_keys'] as $provider => $key ) {
+				$provider = sanitize_key( (string) $provider );
+
+				if ( '' === $key ) {
+					continue;
+				}
+
+				$key_manager->save_key( $provider, sanitize_text_field( (string) $key ) );
+			}
+		}
+
+		// Delete a key when explicitly requested.
+		if ( isset( $body['remove_api_key'] ) && ! empty( $body['remove_api_key'] ) ) {
+			$provider = isset( $body['provider'] ) ? sanitize_key( (string) $body['provider'] ) : 'openai';
+			$key_manager->delete_key( $provider );
+		}
+
+		return new WP_REST_Response(
+			array(
+				'success'  => true,
+				'settings' => $this->get_settings( $request )->get_data(),
+			),
+			200
+		);
+	}
+
+	/**
+	 * POST /settings/test-connection — verify the provider API key works.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function test_connection( WP_REST_Request $request ): WP_REST_Response {
+		$body = $this->json_body( $request );
+
+		$provider_id = isset( $body['provider'] ) ? sanitize_key( (string) $body['provider'] ) : 'openai';
+
+		// Allow testing a fresh key without saving it.
+		if ( isset( $body['api_key'] ) && '' !== $body['api_key'] ) {
+			Api_Key_Manager::get_instance()->save_key( $provider_id, sanitize_text_field( (string) $body['api_key'] ) );
+		}
+
+		$provider = Provider_Factory::create( $provider_id );
+
+		if ( is_wp_error( $provider ) ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'message' => $provider->get_error_message(),
+				),
+				200
+			);
+		}
+
+		$models = $provider->list_models();
+
+		if ( empty( $models ) ) {
+			return new WP_REST_Response(
+				array(
+					'success' => false,
+					'message' => __( 'Could not reach the provider. Check the API key.', 'smarto-smart-mcp' ),
+					'models'  => array(),
+				),
+				200
+			);
+		}
+
+		return new WP_REST_Response(
+			array(
+				'success' => true,
+				'message' => __( 'Connection successful.', 'smarto-smart-mcp' ),
+				'models'  => $models,
+			),
+			200
+		);
+	}
+}

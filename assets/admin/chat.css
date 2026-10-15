@@ -1,0 +1,450 @@
+/* SmartMCP Chat — vanilla JS chat workspace styles.
+ *
+ * Uses the shared design tokens from design-system.css (--smcp-* variables)
+ * so the chat matches the rest of the admin pages.
+ */
+
+.smcp-chat {
+	--smcp-primary: #4f46e5;
+	--smcp-primary-hover: #4338ca;
+	--smcp-primary-light: #eef2ff;
+	--smcp-primary-border: #c7d2fe;
+	--smcp-bg-page: #f8fafc;
+	--smcp-bg-card: #ffffff;
+	--smcp-text-main: #0f172a;
+	--smcp-text-muted: #64748b;
+	--smcp-border: #e2e8f0;
+	--smcp-radius-md: 10px;
+	--smcp-radius-lg: 16px;
+	--smcp-shadow-sm: 0 1px 2px 0 rgba( 0, 0, 0, 0.05 );
+	--smcp-shadow-md: 0 4px 6px -1px rgba( 0, 0, 0, 0.07 ), 0 2px 4px -2px rgba( 0, 0, 0, 0.05 );
+
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	max-width: 1100px;
+	margin: 12px auto 0;
+	color: var( --smcp-text-main );
+}
+
+/* Header */
+.smcp-chat-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 20px;
+	padding-bottom: 16px;
+	border-bottom: 1px solid var( --smcp-border );
+}
+
+.smcp-chat-title h1 {
+	font-size: 24px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	margin: 0;
+}
+
+.smcp-chat-title p {
+	font-size: 14px;
+	color: var( --smcp-text-muted );
+	margin: 4px 0 0;
+}
+
+/* Buttons */
+.smcp-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 10px 18px;
+	border-radius: 8px;
+	border: 1px solid var( --smcp-border );
+	background: var( --smcp-bg-card );
+	color: var( --smcp-text-main );
+	font-size: 14px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: all 0.2s cubic-bezier( 0.4, 0, 0.2, 1 );
+}
+
+.smcp-btn:hover {
+	border-color: #cbd5e1;
+	box-shadow: var( --smcp-shadow-sm );
+}
+
+.smcp-btn-primary {
+	background: var( --smcp-primary );
+	border-color: var( --smcp-primary );
+	color: #ffffff;
+}
+
+.smcp-btn-primary:hover {
+	background: var( --smcp-primary-hover );
+	border-color: var( --smcp-primary-hover );
+}
+
+.smcp-btn-primary:disabled {
+	opacity: 0.6;
+	cursor: not-allowed;
+}
+
+.smcp-btn-approve {
+	background: #10b981;
+	border-color: #10b981;
+	color: #ffffff;
+}
+
+.smcp-btn-deny {
+	background: #ffffff;
+	border-color: #e2e8f0;
+	color: #ef4444;
+}
+
+/* Body: sidebar + main */
+.smcp-chat-body {
+	display: flex;
+	gap: 16px;
+	align-items: stretch;
+}
+
+/* Sidebar */
+.smcp-chat-sidebar {
+	width: 260px;
+	flex: 0 0 260px;
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	box-shadow: var( --smcp-shadow-sm );
+	overflow-y: auto;
+	padding: 16px;
+}
+
+.smcp-chat-sidebar-title {
+	font-size: 13px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+	color: var( --smcp-text-muted );
+	margin-bottom: 12px;
+}
+
+.smcp-chat-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.smcp-chat-list-empty {
+	color: var( --smcp-text-muted );
+	font-size: 13px;
+	padding: 12px;
+}
+
+.smcp-chat-list-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	margin-bottom: 4px;
+}
+
+.smcp-chat-list-item.is-active {
+	background: var( --smcp-primary-light );
+}
+
+.smcp-chat-list-link {
+	flex: 1;
+	text-align: left;
+	background: transparent;
+	border: none;
+	color: var( --smcp-text-main );
+	font-size: 13px;
+	padding: 6px 8px;
+	cursor: pointer;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.smcp-chat-list-link:hover {
+	color: var( --smcp-primary );
+}
+
+.smcp-chat-list-delete {
+	background: transparent;
+	border: none;
+	color: #94a3b8;
+	font-size: 16px;
+	line-height: 1;
+	cursor: pointer;
+	padding: 2px 6px;
+}
+
+.smcp-chat-list-delete:hover {
+	color: #ef4444;
+}
+
+/* Main chat area */
+.smcp-chat-main {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	box-shadow: var( --smcp-shadow-sm );
+	min-height: 480px;
+	overflow-x: hidden;
+}
+
+.smcp-chat-messages {
+	flex: 1;
+	overflow-y: auto;
+	padding: 20px 24px;
+}
+
+/* Empty state */
+.smcp-chat-empty {
+	text-align: center;
+	padding: 60px 20px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-chat-empty-icon {
+	font-size: 44px;
+	margin-bottom: 12px;
+}
+
+.smcp-chat-empty h2 {
+	font-size: 18px;
+	font-weight: 700;
+	color: var( --smcp-text-main );
+	margin: 0 0 8px;
+}
+
+.smcp-chat-empty p {
+	font-size: 14px;
+	margin: 0;
+}
+
+/* Messages */
+.smcp-chat-msg {
+	display: flex;
+	margin-bottom: 16px;
+}
+
+.smcp-chat-msg.is-user {
+	justify-content: flex-end;
+}
+
+.smcp-chat-msg.is-assistant {
+	justify-content: flex-start;
+}
+
+.smcp-chat-bubble {
+	max-width: 82%;
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	padding: 12px 16px;
+	box-shadow: var( --smcp-shadow-sm );
+}
+
+.smcp-chat-msg.is-user .smcp-chat-bubble {
+	background: var( --smcp-primary-light );
+	border-color: var( --smcp-primary-border );
+}
+
+.smcp-chat-bubble-meta {
+	font-size: 12px;
+	font-weight: 700;
+	color: var( --smcp-text-muted );
+	margin-bottom: 6px;
+}
+
+.smcp-chat-bubble-content {
+	font-size: 14px;
+	line-height: 1.6;
+	word-wrap: break-word;
+}
+
+.smcp-chat-streaming {
+	color: var( --smcp-text-muted );
+	font-style: italic;
+}
+
+/* Markdown-ish content */
+.smcp-chat-markdown .smcp-chat-para {
+	margin: 0 0 8px;
+}
+
+.smcp-chat-markdown code {
+	background: #f1f5f9;
+	border: 1px solid #e2e8f0;
+	border-radius: 4px;
+	padding: 1px 5px;
+	font-size: 12.5px;
+	font-family: ui-monospace, Consolas, monospace;
+}
+
+.smcp-chat-code {
+	background: #0f172a;
+	color: #e2e8f0;
+	border-radius: 8px;
+	padding: 12px 14px;
+	overflow-x: auto;
+	font-size: 12.5px;
+	font-family: ui-monospace, Consolas, monospace;
+	line-height: 1.5;
+}
+
+/* Tool result cards */
+.smcp-chat-tool-card {
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	padding: 10px 14px;
+	margin: 8px 0;
+	box-shadow: var( --smcp-shadow-sm );
+	display:none;
+}
+
+.smcp-chat-tool-card-title {
+	font-size: 13px;
+	font-weight: 700;
+	color: var( --smcp-text-main );
+	margin-bottom: 6px;
+}
+
+.smcp-chat-tool-card-body {
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 6px;
+	padding: 8px 10px;
+	overflow-x: auto;
+	font-size: 12px;
+	font-family: ui-monospace, Consolas, monospace;
+	max-height: 200px;
+	overflow-y: auto;
+}
+
+/* Approval cards */
+.smcp-chat-approval {
+	background: #fff7ed;
+	border: 1px solid #fdba74;
+	border-radius: var( --smcp-radius-md );
+	padding: 14px 16px;
+	margin: 8px 0;
+}
+
+.smcp-chat-approval-title {
+	font-size: 14px;
+	font-weight: 700;
+	color: #b45309;
+	margin-bottom: 8px;
+}
+
+.smcp-chat-approval-tool {
+	font-size: 13px;
+	color: var( --smcp-text-main );
+	margin-bottom: 6px;
+}
+
+.smcp-chat-approval-params {
+	background: #f8fafc;
+	border: 1px solid #e2e8f0;
+	border-radius: 6px;
+	padding: 8px 10px;
+	overflow-x: auto;
+	font-size: 12px;
+	font-family: ui-monospace, Consolas, monospace;
+	max-height: 160px;
+	overflow-y: auto;
+	margin-bottom: 10px;
+}
+
+.smcp-chat-approval-actions {
+	display: flex;
+	gap: 10px;
+}
+
+/* Progress + error */
+.smcp-chat-progress {
+	display: none;
+	font-size: 13px;
+	color: var( --smcp-text-muted );
+	padding: 4px 0;
+}
+
+.smcp-chat-error {
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	border-radius: 8px;
+	padding: 10px 14px;
+	color: #b91c1c;
+	font-size: 14px;
+	margin: 8px 0;
+}
+
+/* Composer */
+.smcp-chat-composer {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 14px 16px;
+	border-top: 1px solid var( --smcp-border );
+	background: var( --smcp-bg-card );
+}
+
+.smcp-chat-input {
+	width: 100%;
+	min-height: 56px;
+	resize: vertical;
+	padding: 12px 14px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	font-size: 14px;
+	font-family: inherit;
+	line-height: 1.5;
+	background: var( --smcp-bg-card );
+	color: var( --smcp-text-main );
+}
+
+.smcp-chat-input:focus {
+	outline: none;
+	border-color: var( --smcp-primary );
+	box-shadow: 0 0 0 3px rgba( 79, 70, 229, 0.15 );
+}
+
+.smcp-chat-composer-actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 12px;
+}
+
+.smcp-chat-hint {
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	.smcp-chat *,
+	.smcp-chat *::before,
+	.smcp-chat *::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}
+
+@media ( max-width: 782px ) {
+	.smcp-chat-body {
+		flex-direction: column;
+	}
+	.smcp-chat-sidebar {
+		width: 100%;
+		flex: none;
+		max-height: 200px;
+	}
+}

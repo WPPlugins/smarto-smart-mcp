@@ -1,0 +1,175 @@
+<?php
+/**
+ * Shared helpers for content tools: object-level permission checks,
+ * HTML sanitizing and a small line diff.
+ *
+ * @package SmartMCP
+ */
+
+namespace SmartMCP\Tools;
+
+use WP_Post;
+use WP_User;
+
+// Exit if accessed directly.
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+/**
+ * Static helpers used by several tools.
+ */
+final class Content_Access {
+
+	/**
+	 * Load a post the user may edit.
+	 *
+	 * The tool-level capability is only a first gate; this checks the
+	 * specific post with WordPress's meta capability mapping.
+	 *
+	 * @param int     $post_id Post ID.
+	 * @param WP_User $user    Invoking user.
+	 * @return WP_Post|string The post, or an error message.
+	 */
+	public static function editable_post( int $post_id, WP_User $user ) {
+		$post = $post_id > 0 ? get_post( $post_id ) : null;
+		if ( ! $post instanceof WP_Post ) {
+			return __( 'Post not found.', 'smarto-smart-mcp' );
+		}
+		if ( ! user_can( $user, 'edit_post', $post->ID ) ) {
+			return __( 'You are not allowed to edit this item.', 'smarto-smart-mcp' );
+		}
+		return $post;
+	}
+
+	/**
+	 * Whether a post uses the Elementor builder, so block tools leave it alone.
+	 *
+	 * @param WP_Post $post Post.
+	 */
+	public static function is_elementor_post( WP_Post $post ): bool {
+		return 'builder' === get_post_meta( $post->ID, '_elementor_edit_mode', true );
+	}
+
+	/**
+	 * Sanitize HTML with the same rules WordPress uses for post content.
+	 * Scripts, styles, iframes and event handlers are removed for every user,
+	 * so no tool can be used to insert arbitrary code.
+	 *
+	 * @param string $html HTML.
+	 */
+	public static function clean_html( string $html ): string {
+		return wp_kses_post( $html );
+	}
+
+	/**
+	 * Recursively sanitize a value made of scalars and arrays. Strings are
+	 * filtered like post content; objects and resources are dropped.
+	 *
+	 * @param mixed $value Value.
+	 * @param int   $depth Current depth.
+	 * @return mixed
+	 */
+	public static function clean_value( $value, int $depth = 0 ) {
+		if ( $depth > 10 ) {
+			return null;
+		}
+		if ( is_array( $value ) ) {
+			$out = array();
+			foreach ( $value as $key => $item ) {
+				$clean_key         = is_int( $key ) ? $key : sanitize_text_field( (string) $key );
+				$out[ $clean_key ] = self::clean_value( $item, $depth + 1 );
+			}
+			return $out;
+		}
+		if ( is_string( $value ) ) {
+			return self::clean_html( $value );
+		}
+		if ( is_int( $value ) || is_float( $value ) || is_bool( $value ) || null === $value ) {
+			return $value;
+		}
+		return null;
+	}
+
+	/**
+	 * Shorten long text for tool results.
+	 *
+	 * @param string $text  Text.
+	 * @param int    $limit Maximum characters.
+	 */
+	public static function truncate( string $text, int $limit = 20000 ): string {
+		if ( function_exists( 'mb_strlen' ) && mb_strlen( $text ) > $limit ) {
+			return mb_substr( $text, 0, $limit ) . "\n[truncated]";
+		}
+		return strlen( $text ) > $limit ? substr( $text, 0, $limit ) . "\n[truncated]" : $text;
+	}
+
+	/**
+	 * Line diff between two texts ("- " removed, "+ " added, "  " unchanged),
+	 * with unchanged runs collapsed. Good enough to show an AI what changed.
+	 *
+	 * @param string $from Old text.
+	 * @param string $to   New text.
+	 */
+	public static function line_diff( string $from, string $to ): string {
+		$a = explode( "\n", str_replace( "\r\n", "\n", $from ) );
+		$b = explode( "\n", str_replace( "\r\n", "\n", $to ) );
+
+		// Longest common subsequence is quadratic; keep it bounded.
+		if ( count( $a ) * count( $b ) > 4000000 ) {
+			return __( 'The texts are too long to compare line by line.', 'smarto-smart-mcp' );
+		}
+
+		$n   = count( $a );
+		$m   = count( $b );
+		$lcs = array_fill( 0, $n + 1, array_fill( 0, $m + 1, 0 ) );
+		for ( $i = $n - 1; $i >= 0; $i-- ) {
+			for ( $j = $m - 1; $j >= 0; $j-- ) {
+				$lcs[ $i ][ $j ] = $a[ $i ] === $b[ $j ] ? $lcs[ $i + 1 ][ $j + 1 ] + 1 : max( $lcs[ $i + 1 ][ $j ], $lcs[ $i ][ $j + 1 ] );
+			}
+		}
+
+		$lines = array();
+		$i     = 0;
+		$j     = 0;
+		while ( $i < $n || $j < $m ) {
+			if ( $i < $n && $j < $m && $a[ $i ] === $b[ $j ] ) {
+				$lines[] = '  ' . $a[ $i ];
+				++$i;
+				++$j;
+			} elseif ( $j < $m && ( $i >= $n || $lcs[ $i ][ $j + 1 ] >= $lcs[ $i + 1 ][ $j ] ) ) {
+				$lines[] = '+ ' . $b[ $j ];
+				++$j;
+			} else {
+				$lines[] = '- ' . $a[ $i ];
+				++$i;
+			}
+		}
+
+		// Keep two lines of context around changes.
+		$keep  = array();
+		$total = count( $lines );
+		foreach ( $lines as $k => $line ) {
+			if ( '  ' !== substr( $line, 0, 2 ) ) {
+				$last = min( $total - 1, $k + 2 );
+				for ( $c = max( 0, $k - 2 ); $c <= $last; $c++ ) {
+					$keep[ $c ] = true;
+				}
+			}
+		}
+		if ( ! $keep ) {
+			return __( 'No differences.', 'smarto-smart-mcp' );
+		}
+
+		$out  = array();
+		$prev = -2;
+		foreach ( array_keys( $keep ) as $k ) {
+			if ( $k !== $prev + 1 ) {
+				$out[] = '@@';
+			}
+			$out[] = $lines[ $k ];
+			$prev  = $k;
+		}
+		return self::truncate( implode( "\n", $out ), 30000 );
+	}
+}

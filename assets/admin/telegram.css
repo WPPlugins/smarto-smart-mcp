@@ -1,0 +1,486 @@
+/* SmartMCP Telegram settings — modern design system. */
+
+.smcp-telegram-page {
+	--smcp-primary: #4f46e5;
+	--smcp-primary-hover: #4338ca;
+	--smcp-primary-light: #eef2ff;
+	--smcp-success: #10b981;
+	--smcp-success-light: #ecfdf5;
+	--smcp-success-border: #a7f3d0;
+	--smcp-warning: #f59e0b;
+	--smcp-bg-page: #f8fafc;
+	--smcp-bg-card: #ffffff;
+	--smcp-text-main: #0f172a;
+	--smcp-text-muted: #64748b;
+	--smcp-border: #e2e8f0;
+	--smcp-border-hover: #cbd5e1;
+	--smcp-radius-sm: 6px;
+	--smcp-radius-md: 10px;
+	--smcp-radius-lg: 16px;
+	--smcp-shadow-sm: 0 1px 2px 0 rgba( 0, 0, 0, 0.05 );
+	--smcp-shadow-md: 0 4px 6px -1px rgba( 0, 0, 0, 0.07 ), 0 2px 4px -2px rgba( 0, 0, 0, 0.05 );
+	--smcp-transition: all 0.2s cubic-bezier( 0.4, 0, 0.2, 1 );
+
+	max-width: 880px;
+	margin-top: 12px;
+	color: var( --smcp-text-main );
+}
+
+/* Header */
+.smcp-telegram-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 20px;
+	margin-bottom: 24px;
+	padding-bottom: 18px;
+	border-bottom: 1px solid var( --smcp-border );
+}
+
+.smcp-telegram-title-group h1 {
+	font-size: 26px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+	color: var( --smcp-text-main );
+	margin: 0;
+	padding: 0;
+}
+
+.smcp-telegram-title-group p {
+	font-size: 14px;
+	color: var( --smcp-text-muted );
+	margin: 4px 0 0;
+}
+
+.smcp-status-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 14px;
+	border-radius: 9999px;
+	font-size: 13px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.smcp-status-badge.is-active {
+	background: var( --smcp-success-light );
+	border: 1px solid var( --smcp-success-border );
+	color: #047857;
+}
+
+.smcp-status-badge.is-off {
+	background: #fff7ed;
+	border: 1px solid #fed7aa;
+	color: #9a3412;
+}
+
+.smcp-status-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	display: inline-block;
+}
+
+.smcp-status-badge.is-active .smcp-status-dot {
+	background: var( --smcp-success );
+	box-shadow: 0 0 0 2px rgba( 16, 185, 129, 0.2 );
+	animation: smcpPulse 2s infinite;
+}
+
+.smcp-status-badge.is-off .smcp-status-dot {
+	background: var( --smcp-warning );
+}
+
+@keyframes smcpPulse {
+	0% { transform: scale( 0.95 ); box-shadow: 0 0 0 0 rgba( 16, 185, 129, 0.4 ); }
+	70% { transform: scale( 1 ); box-shadow: 0 0 0 6px rgba( 16, 185, 129, 0 ); }
+	100% { transform: scale( 0.95 ); box-shadow: 0 0 0 0 rgba( 16, 185, 129, 0 ); }
+}
+
+/* Step cards */
+.smcp-telegram-step-card {
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	padding: 28px;
+	margin-bottom: 24px;
+	box-shadow: var( --smcp-shadow-sm );
+	transition: var( --smcp-transition );
+}
+
+.smcp-telegram-step-card:hover {
+	box-shadow: var( --smcp-shadow-md );
+	border-color: #cbd5e1;
+}
+
+.smcp-step-header {
+	display: flex;
+	align-items: flex-start;
+	gap: 16px;
+	margin-bottom: 24px;
+}
+
+.smcp-step-number {
+	width: 36px;
+	height: 36px;
+	border-radius: 50%;
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+	font-weight: 700;
+	font-size: 16px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	border: 1px solid var( --smcp-primary-light );
+}
+
+.smcp-step-title-area h2 {
+	font-size: 18px;
+	font-weight: 600;
+	color: var( --smcp-text-main );
+	margin: 0;
+	padding: 0;
+}
+
+.smcp-step-title-area p {
+	font-size: 14px;
+	color: var( --smcp-text-muted );
+	margin: 2px 0 0;
+}
+
+/* Toggle switches */
+.smcp-toggle-group {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	max-width: 640px;
+	margin: 16px 0;
+}
+
+.smcp-toggle-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px 16px;
+	background: var( --smcp-bg-page );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+}
+
+.smcp-toggle-info {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.smcp-toggle-label {
+	font-size: 14px;
+	font-weight: 600;
+	color: var( --smcp-text-main );
+}
+
+.smcp-toggle-sub {
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-switch {
+	position: relative;
+	display: inline-block;
+	width: 44px;
+	height: 24px;
+	flex-shrink: 0;
+}
+
+.smcp-switch input {
+	opacity: 0;
+	width: 0;
+	height: 0;
+}
+
+.smcp-slider {
+	position: absolute;
+	cursor: pointer;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	background-color: #cbd5e1;
+	transition: 0.3s;
+	border-radius: 24px;
+}
+
+.smcp-slider:before {
+	position: absolute;
+	content: '';
+	height: 18px;
+	width: 18px;
+	left: 3px;
+	bottom: 3px;
+	background-color: #fff;
+	transition: 0.3s;
+	border-radius: 50%;
+	box-shadow: 0 1px 3px rgba( 0, 0, 0, 0.2 );
+}
+
+.smcp-switch input:checked + .smcp-slider {
+	background-color: var( --smcp-primary );
+}
+
+.smcp-switch input:checked + .smcp-slider:before {
+	transform: translateX( 20px );
+}
+
+/* Buttons */
+.smcp-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 10px 18px;
+	border-radius: var( --smcp-radius-md );
+	font-size: 14px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: var( --smcp-transition );
+	border: 1px solid transparent;
+	line-height: 1.4;
+	text-decoration: none;
+}
+
+.smcp-btn-primary {
+	background: var( --smcp-primary );
+	color: #fff;
+}
+
+.smcp-btn-primary:hover {
+	background: var( --smcp-primary-hover );
+	color: #fff;
+	box-shadow: 0 4px 12px rgba( 79, 70, 229, 0.25 );
+}
+
+.smcp-btn-secondary {
+	background: #fff;
+	border-color: var( --smcp-border );
+	color: var( --smcp-text-main );
+}
+
+.smcp-btn-secondary:hover {
+	background: var( --smcp-bg-page );
+	border-color: var( --smcp-border-hover );
+	color: var( --smcp-text-main );
+}
+
+/* Fields */
+.smcp-telegram-field {
+	margin: 16px 0;
+	max-width: 640px;
+}
+
+.smcp-telegram-field label {
+	display: block;
+	margin-bottom: 4px;
+	font-weight: 600;
+	color: var( --smcp-text-main );
+}
+
+.smcp-telegram-field .regular-text,
+.smcp-telegram-field select {
+	width: 100%;
+	max-width: 480px;
+}
+
+.smcp-telegram-field .description {
+	margin: 6px 0 0;
+}
+
+.smcp-telegram-field code {
+	background: var( --smcp-bg-page );
+	border: 1px solid var( --smcp-border );
+	border-radius: 4px;
+	padding: 1px 6px;
+}
+
+/* Advanced accordion */
+.smcp-telegram-advanced {
+	margin: 20px 0 0;
+	border-top: 1px solid var( --smcp-border );
+	padding-top: 12px;
+}
+
+.smcp-telegram-advanced summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: var( --smcp-primary );
+}
+
+.smcp-telegram-advanced-body {
+	margin-top: 8px;
+}
+
+/* Save / action rows */
+.smcp-telegram-save-row {
+	margin-top: 24px;
+	padding-top: 16px;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-telegram-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+	margin-bottom: 20px;
+}
+
+/* URL rows */
+.smcp-url-row-group {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-url-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	background: var( --smcp-bg-page );
+	padding: 8px 14px;
+	border-radius: var( --smcp-radius-md );
+	border: 1px solid var( --smcp-border );
+}
+
+.smcp-url-meta {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	overflow: hidden;
+	min-width: 0;
+}
+
+.smcp-url-label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var( --smcp-text-muted );
+	min-width: 100px;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	flex-shrink: 0;
+}
+
+.smcp-url-text {
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+	font-size: 12px;
+	color: var( --smcp-text-main );
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.smcp-copy-sm {
+	padding: 4px 10px;
+	font-size: 11px;
+	background: #fff;
+	border: 1px solid var( --smcp-border );
+	color: var( --smcp-text-main );
+	border-radius: var( --smcp-radius-sm );
+	cursor: pointer;
+	font-weight: 500;
+	transition: var( --smcp-transition );
+	flex-shrink: 0;
+}
+
+.smcp-copy-sm:hover {
+	border-color: var( --smcp-primary );
+	color: var( --smcp-primary );
+	background: var( --smcp-primary-light );
+}
+
+/* Connection status */
+.smcp-telegram-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 14px;
+	border-radius: 9999px;
+	font-size: 13px;
+	font-weight: 600;
+	margin-top: 16px;
+}
+
+.smcp-telegram-status.is-connected {
+	background: var( --smcp-success-light );
+	border: 1px solid var( --smcp-success-border );
+	color: #047857;
+}
+
+.smcp-telegram-status.is-connected .smcp-status-dot {
+	background: var( --smcp-success );
+}
+
+.smcp-telegram-status.is-warning {
+	background: #fff7ed;
+	border: 1px solid #fed7aa;
+	color: #9a3412;
+}
+
+.smcp-telegram-status.is-warning .smcp-status-dot {
+	background: var( --smcp-warning );
+}
+
+.smcp-telegram-status.is-error {
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	color: #b91c1c;
+}
+
+.smcp-telegram-status.is-error .smcp-status-dot {
+	background: #dc2626;
+}
+
+/* Model picker trigger */
+.smcp-telegram-page .smcp-model-picker-btn {
+	min-width: 220px;
+}
+
+@media ( max-width: 640px ) {
+	.smcp-telegram-header {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+
+	.smcp-telegram-step-card {
+		padding: 18px;
+	}
+
+	.smcp-toggle-row,
+	.smcp-url-row {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+
+	.smcp-url-meta {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
+	}
+
+	.smcp-telegram-actions {
+		flex-direction: column;
+		align-items: stretch;
+	}
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	.smcp-telegram-page *,
+	.smcp-telegram-page *::before,
+	.smcp-telegram-page *::after {
+		animation: none !important;
+		transition: none !important;
+	}
+}

@@ -1,0 +1,251 @@
+<?php
+/**
+ * REST proxy for the MCP server.
+ *
+ * @package SmartMCP
+ */
+
+namespace SmartMCP\Rest;
+
+use SmartMCP\Mcp\Mcp_Auth;
+use SmartMCP\Mcp\Mcp_Server;
+use SmartMCP\OAuth\OAuth_Metadata;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+use WP_User;
+
+/**
+ * Exposes the JSON-RPC MCP endpoint at /smart-mcp/v1/mcp.
+ * Same-site admin requests authenticate via nonce; external clients
+ * via a Bearer API key.
+ */
+class Rest_Mcp_Controller extends Rest_Base {
+
+	/**
+	 * Register the MCP route (POST for JSON-RPC, GET for a validation
+	 * probe so external clients and browsers get a JSON-RPC response
+	 * instead of a REST 404).
+	 */
+	public function register_routes(): void {
+		$this->register_route(
+			'/mcp',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'handle' ),
+				'permission_callback' => '__return_true',
+			)
+		);
+		$this->register_route(
+			'/mcp',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'probe' ),
+				'permission_callback' => '__return_true',
+			)
+		);
+		$this->register_route(
+			'/mcp/.well-known/oauth-protected-resource',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'protected_resource_metadata' ),
+				'permission_callback' => '__return_true',
+			)
+		);
+	}
+
+	/**
+	 * GET /mcp — validation probe. Returns a JSON-RPC initialize-style
+	 * payload when authenticated, so connection UIs don't see a 404.
+	 * The 401 includes a WWW-Authenticate header pointing at the OAuth
+	 * protected-resource metadata, which is how Claude discovers the
+	 * authorization server.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function probe( WP_REST_Request $request ): WP_REST_Response {
+		$auth = new Mcp_Auth();
+
+		if ( ! $auth->is_enabled() || false === $auth->authenticate() ) {
+			$response = new WP_REST_Response(
+				array(
+					'jsonrpc' => '2.0',
+					'error'   => array(
+						'code'    => -32000,
+						'message' => 'Unauthorized',
+					),
+				),
+				401
+			);
+
+			$this->add_auth_challenge_header( $response );
+
+			return $response;
+		}
+
+		return new WP_REST_Response(
+			array(
+				'jsonrpc' => '2.0',
+				'id'      => 1,
+				'result'  => array(
+					'protocolVersion' => ( new Mcp_Server() )->protocol_version(),
+					'capabilities'    => array(
+						'tools'     => array(
+							'listChanged' => false,
+						),
+						'resources' => array(
+							'listChanged' => false,
+							'subscribe'   => false,
+						),
+						'prompts'   => array(
+							'listChanged' => false,
+						),
+					),
+					'serverInfo'      => array(
+						'name'    => 'smart-mcp',
+						'version' => SMART_MCP_VERSION,
+					),
+				),
+			),
+			200
+		);
+	}
+
+	/**
+	 * GET /mcp/.well-known/oauth-protected-resource — serves the RFC 9728
+	 * protected-resource metadata at the exact URL advertised in the 401
+	 * WWW-Authenticate header. Without this route, clients like ChatGPT
+	 * that follow the header verbatim get a 404 and fail OAuth discovery.
+	 *
+	 * @return WP_REST_Response
+	 */
+	public function protected_resource_metadata(): WP_REST_Response {
+		$metadata = new OAuth_Metadata();
+
+		if ( ! $metadata->is_enabled() ) {
+			return new WP_REST_Response( array( 'error' => 'OAuth is disabled.' ), 404 );
+		}
+
+		return new WP_REST_Response(
+			$metadata->protected_resource( esc_url_raw( rest_url( 'smart-mcp/v1/mcp' ) ) ),
+			200
+		);
+	}
+
+	/**
+	 * Handle JSON-RPC requests.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function handle( WP_REST_Request $request ): WP_REST_Response {
+		$auth = new Mcp_Auth();
+
+		if ( ! $auth->is_enabled() || false === $auth->authenticate() ) {
+			$response = new WP_REST_Response(
+				array(
+					'jsonrpc' => '2.0',
+					'error'   => array(
+						'code'    => -32000,
+						'message' => 'Unauthorized',
+					),
+				),
+				401
+			);
+
+			$this->add_auth_challenge_header( $response );
+
+			return $response;
+		}
+
+		$user = $this->resolve_actor( $auth );
+
+		$body = $request->get_json_params();
+
+		// Fallback: read the raw request body when get_json_params() fails
+		// (some external MCP clients send JSON without a proper Content-Type).
+		// The raw body is sanitized before use.
+		if ( ! is_array( $body ) ) {
+			$body = $this->raw_json_body();
+		}
+
+		if ( ! is_array( $body ) ) {
+			return new WP_REST_Response(
+				array(
+					'jsonrpc' => '2.0',
+					'error'   => array(
+						'code'    => -32700,
+						'message' => 'Parse error',
+					),
+				),
+				400
+			);
+		}
+
+		// Notifications return 202 Accepted with no body.
+		$method = isset( $body['method'] ) ? (string) $body['method'] : '';
+		if ( 0 === strpos( $method, 'notifications/' ) ) {
+			( new Mcp_Server() )->handle( $body, $user );
+
+			return new WP_REST_Response( null, 202 );
+		}
+
+		$response = ( new Mcp_Server() )->handle( $body, $user );
+
+		if ( empty( $response ) ) {
+			return new WP_REST_Response( null, 204 );
+		}
+
+		return new WP_REST_Response( $response, 200 );
+	}
+
+	/**
+	 * Resolve the WordPress actor for the authenticated request.
+	 *
+	 * Same-site requests keep the current user. External requests are capped
+	 * to a non-administrative user by the free plugin (Pro can override the
+	 * actor through the `smartmcp_mcp_external_user_id` filter).
+	 *
+	 * @param Mcp_Auth $auth Authentication result.
+	 * @return WP_User
+	 */
+	private function resolve_actor( Mcp_Auth $auth ): WP_User {
+		if ( ! $auth->is_external() ) {
+			return wp_get_current_user();
+		}
+
+		$user_id = Mcp_Auth::external_actor_user_id( $auth->authenticated_user_id() );
+
+		if ( $user_id > 0 ) {
+			$user = get_user_by( 'ID', $user_id );
+			if ( $user ) {
+				return $user;
+			}
+		}
+
+		return new WP_User( 0 );
+	}
+
+	/**
+	 * Attach a WWW-Authenticate header pointing at the OAuth
+	 * protected-resource metadata so Claude can discover the
+	 * authorization server. Only added when OAuth is enabled.
+	 *
+	 * @param WP_REST_Response $response Response to decorate.
+	 */
+	private function add_auth_challenge_header( WP_REST_Response $response ): void {
+		$metadata = new OAuth_Metadata();
+
+		if ( ! $metadata->is_enabled() ) {
+			return;
+		}
+
+		$mcp_url = esc_url_raw( rest_url( 'smart-mcp/v1/mcp' ) );
+
+		$response->header(
+			'WWW-Authenticate',
+			'Bearer resource_metadata="' . $mcp_url . '/.well-known/oauth-protected-resource"'
+		);
+	}
+}

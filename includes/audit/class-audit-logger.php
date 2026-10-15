@@ -1,0 +1,134 @@
+<?php
+/**
+ * Audit logging.
+ *
+ * @package SmartMCP
+ */
+
+namespace SmartMCP\Audit;
+
+/**
+ * Records AI turns and tool calls for accountability and export.
+ */
+class Audit_Logger {
+
+	/**
+	 * Table name (with prefix).
+	 */
+	private string $table;
+
+	/**
+	 * Constructor.
+	 */
+	public function __construct() {
+		global $wpdb;
+		$this->table = $wpdb->prefix . 'smartmcp_audit_log';
+	}
+
+	/**
+	 * Log an event.
+	 *
+	 * @param array<string, mixed> $data Event data.
+	 * @return int|false Log id.
+	 */
+	public function log( array $data ): int|false {
+		global $wpdb;
+
+		$row = array(
+			'user_id'    => isset( $data['user_id'] ) ? (int) $data['user_id'] : get_current_user_id(),
+			'provider'   => isset( $data['provider'] ) ? sanitize_text_field( (string) $data['provider'] ) : null,
+			'model'      => isset( $data['model'] ) ? sanitize_text_field( (string) $data['model'] ) : null,
+			'prompt'     => isset( $data['prompt'] ) ? (string) $data['prompt'] : null,
+			'tool'       => isset( $data['tool'] ) ? sanitize_text_field( (string) $data['tool'] ) : null,
+			'parameters' => isset( $data['parameters'] ) ? wp_json_encode( $data['parameters'] ) : null,
+			'result'     => isset( $data['result'] ) ? wp_json_encode( $data['result'] ) : null,
+			'status'     => isset( $data['status'] ) ? sanitize_key( (string) $data['status'] ) : 'success',
+			'created_at' => current_time( 'mysql' ),
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Custom plugin table; no WP object layer exists for it.
+		$result = $wpdb->insert( $this->table, $row );
+
+		return $result ? (int) $wpdb->insert_id : false;
+	}
+
+	/**
+	 * Placeholder values for the WHERE clause used by query() and count().
+	 * Each filter switches itself off when empty ("%s = '' OR ..."), so the
+	 * SQL is a fixed string and every value is a placeholder.
+	 *
+	 * @param array<string, mixed> $filters tool, status, user_id, type (chat|tool).
+	 * @return array<int, mixed>
+	 */
+	private function where_values( array $filters ): array {
+		$tool   = isset( $filters['tool'] ) ? sanitize_text_field( (string) $filters['tool'] ) : '';
+		$status = isset( $filters['status'] ) ? sanitize_key( (string) $filters['status'] ) : '';
+		$user   = isset( $filters['user_id'] ) ? (int) $filters['user_id'] : 0;
+		$type   = isset( $filters['type'] ) && in_array( $filters['type'], array( 'chat', 'tool' ), true ) ? (string) $filters['type'] : '';
+
+		return array( $tool, $tool, $status, $status, $user, $user, $type, $type, $type );
+	}
+
+	/**
+	 * Query the log with filters.
+	 *
+	 * @param array<string, mixed> $filters tool, status, user_id, type, limit, offset.
+	 * @return array<int, object>
+	 */
+	public function query( array $filters = array() ): array {
+		global $wpdb;
+
+		$limit  = isset( $filters['limit'] ) ? min( 200, max( 1, (int) $filters['limit'] ) ) : 50;
+		$offset = max( 0, (int) ( $filters['offset'] ?? 0 ) );
+		$values = array_merge( array( $this->table ), $this->where_values( $filters ), array( $limit, $offset ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Custom plugin table with no WordPress API; the SQL is a fixed string and all values are placeholders.
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM %i WHERE ( %s = '' OR tool = %s ) AND ( %s = '' OR status = %s ) AND ( %d = 0 OR user_id = %d ) AND ( %s = '' OR ( %s = 'chat' AND ( tool IS NULL OR tool = '' ) ) OR ( %s = 'tool' AND tool IS NOT NULL AND tool <> '' ) ) ORDER BY id DESC LIMIT %d OFFSET %d", $values ) );
+
+		return is_array( $rows ) ? $rows : array();
+	}
+
+	/**
+	 * Number of entries matching the filters.
+	 *
+	 * @param array<string, mixed> $filters tool, status, user_id, type.
+	 */
+	public function count( array $filters = array() ): int {
+		global $wpdb;
+
+		$values = array_merge( array( $this->table ), $this->where_values( $filters ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Custom plugin table with no WordPress API; the SQL is a fixed string and all values are placeholders.
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM %i WHERE ( %s = '' OR tool = %s ) AND ( %s = '' OR status = %s ) AND ( %d = 0 OR user_id = %d ) AND ( %s = '' OR ( %s = 'chat' AND ( tool IS NULL OR tool = '' ) ) OR ( %s = 'tool' AND tool IS NOT NULL AND tool <> '' ) )", $values ) );
+	}
+
+	/**
+	 * Delete every entry. Used by the explicit "Clear log" action only.
+	 *
+	 * @return int Number of deleted entries.
+	 */
+	public function clear(): int {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table with no WordPress API.
+		$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $this->table ) );
+
+		return (int) $deleted;
+	}
+
+	/**
+	 * Distinct tool names present in the log (for filters).
+	 *
+	 * @return array<int, string>
+	 */
+	public function tool_names(): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table with no WordPress API; the result changes with every logged call, so it is not cached.
+		$rows = $wpdb->get_col(
+			$wpdb->prepare( "SELECT DISTINCT tool FROM %i WHERE tool IS NOT NULL AND tool <> '' ORDER BY tool ASC", $this->table )
+		);
+
+		return is_array( $rows ) ? array_map( 'strval', $rows ) : array();
+	}
+}

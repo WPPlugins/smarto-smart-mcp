@@ -1,0 +1,585 @@
+/* SmartMCP onboarding wizard — modern design system. */
+
+.smcp-onboarding {
+	--smcp-primary: #4f46e5;
+	--smcp-primary-hover: #4338ca;
+	--smcp-primary-light: #eef2ff;
+	--smcp-primary-border: #c7d2fe;
+	--smcp-success: #10b981;
+	--smcp-bg-page: #f8fafc;
+	--smcp-bg-card: #ffffff;
+	--smcp-text-main: #0f172a;
+	--smcp-text-muted: #64748b;
+	--smcp-border: #e2e8f0;
+	--smcp-border-hover: #cbd5e1;
+	--smcp-radius-md: 10px;
+	--smcp-radius-lg: 16px;
+	--smcp-shadow-sm: 0 1px 2px 0 rgba( 0, 0, 0, 0.05 );
+	--smcp-shadow-md: 0 4px 6px -1px rgba( 0, 0, 0, 0.07 ), 0 2px 4px -2px rgba( 0, 0, 0, 0.05 );
+	--smcp-transition: all 0.2s cubic-bezier( 0.4, 0, 0.2, 1 );
+
+	max-width: 880px;
+	color: var( --smcp-text-main );
+}
+
+/* Progress stepper */
+.smcp-onboarding-progress {
+	margin: 24px 0 28px;
+}
+
+.smcp-onboarding-steps {
+	display: flex;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	position: relative;
+}
+
+.smcp-onboarding-steps::before {
+	content: '';
+	position: absolute;
+	left: 6%;
+	right: 6%;
+	top: 16px;
+	height: 2px;
+	background: var( --smcp-border );
+	z-index: 0;
+}
+
+.smcp-onboarding-step-item {
+	flex: 1 1 0;
+	text-align: center;
+	position: relative;
+	z-index: 1;
+}
+
+.smcp-onboarding-step-dot {
+	width: 34px;
+	height: 34px;
+	border-radius: 50%;
+	border: 2px solid var( --smcp-border-hover );
+	background: #fff;
+	color: var( --smcp-text-muted );
+	font-weight: 700;
+	font-size: 14px;
+	cursor: pointer;
+	transition: var( --smcp-transition );
+}
+
+.smcp-onboarding-step-dot:hover {
+	border-color: var( --smcp-primary );
+	color: var( --smcp-primary );
+}
+
+.smcp-onboarding-step-item.is-active .smcp-onboarding-step-dot {
+	border-color: var( --smcp-primary );
+	color: var( --smcp-primary );
+	box-shadow: 0 0 0 4px rgba( 79, 70, 229, 0.12 );
+}
+
+.smcp-onboarding-step-item.is-done .smcp-onboarding-step-dot {
+	background: var( --smcp-primary );
+	border-color: var( --smcp-primary );
+	color: #fff;
+}
+
+.smcp-onboarding-step-label {
+	display: block;
+	margin-top: 8px;
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+	font-weight: 500;
+}
+
+.smcp-onboarding-step-item.is-active .smcp-onboarding-step-label {
+	color: var( --smcp-text-main );
+	font-weight: 600;
+}
+
+/* Step panes */
+.smcp-onboarding-step {
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	padding: 28px 32px;
+	box-shadow: var( --smcp-shadow-sm );
+	animation: smcpStepIn 0.28s ease both;
+}
+
+.smcp-onboarding-step[hidden] {
+	display: none;
+}
+
+@keyframes smcpStepIn {
+	from {
+		opacity: 0;
+		transform: translateY( 8px );
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.smcp-onboarding-step-heading h2,
+.smcp-onboarding-hero h2 {
+	margin: 0 0 6px;
+	font-size: 20px;
+	font-weight: 700;
+	color: var( --smcp-text-main );
+}
+
+.smcp-onboarding-hero p {
+	margin: 6px 0;
+	max-width: 640px;
+	color: var( --smcp-text-muted );
+	font-size: 14px;
+	line-height: 1.6;
+}
+
+/* Choice cards */
+.smcp-choice-grid {
+	display: grid;
+	grid-template-columns: repeat( auto-fill, minmax( 220px, 1fr ) );
+	gap: 12px;
+	margin: 16px 0;
+}
+
+.smcp-choice-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 16px;
+	border: 2px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #fff;
+	cursor: pointer;
+	text-align: left;
+	font-family: inherit;
+	font-size: inherit;
+	width: 100%;
+	transition: var( --smcp-transition );
+}
+
+.smcp-choice-card:hover {
+	border-color: var( --smcp-border-hover );
+	transform: translateY( -1px );
+	box-shadow: var( --smcp-shadow-md );
+}
+
+.smcp-choice-card.is-selected {
+	border-color: var( --smcp-primary );
+	box-shadow: 0 0 0 1px var( --smcp-primary );
+	background: rgba( 79, 70, 229, 0.02 );
+}
+
+.smcp-choice-title {
+	font-weight: 700;
+	color: var( --smcp-text-main );
+}
+
+.smcp-choice-desc {
+	color: var( --smcp-text-muted );
+	font-size: 12.5px;
+	line-height: 1.45;
+}
+
+.smcp-choice-check {
+	position: absolute;
+	top: 14px;
+	right: 14px;
+	width: 18px;
+	height: 18px;
+	border: 2px solid var( --smcp-border-hover );
+	border-radius: 50%;
+	transition: var( --smcp-transition );
+}
+
+.smcp-choice-card.is-selected .smcp-choice-check {
+	background: var( --smcp-primary );
+	border-color: var( --smcp-primary );
+}
+
+.smcp-choice-card.is-selected .smcp-choice-check::after {
+	content: '';
+	position: absolute;
+	left: 5px;
+	top: 1px;
+	width: 4px;
+	height: 9px;
+	border: solid #fff;
+	border-width: 0 2px 2px 0;
+	transform: rotate( 45deg );
+}
+
+/* Risk meter */
+.smcp-risk-meter {
+	height: 6px;
+	margin-top: 2px;
+	border-radius: 999px;
+	background: #f0f0f1;
+	overflow: hidden;
+}
+
+.smcp-risk-fill {
+	display: block;
+	height: 100%;
+	border-radius: 999px;
+}
+
+.smcp-risk-fill[data-risk='1'] {
+	width: 25%;
+	background: #10b981;
+}
+
+.smcp-risk-fill[data-risk='2'] {
+	width: 50%;
+	background: #dba617;
+}
+
+.smcp-risk-fill[data-risk='3'] {
+	width: 75%;
+	background: #e8942e;
+}
+
+.smcp-risk-fill[data-risk='4'] {
+	width: 100%;
+	background: #d63638;
+}
+
+/* Fields and switch toggles */
+.smcp-onboarding-field {
+	margin: 16px 0;
+}
+
+.smcp-onboarding-field label {
+	display: block;
+	margin-bottom: 4px;
+	font-weight: 600;
+	color: var( --smcp-text-main );
+}
+
+.smcp-onboarding-field .regular-text,
+.smcp-onboarding-field select {
+	width: 100%;
+	max-width: 480px;
+}
+
+.smcp-toggle-group {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	max-width: 640px;
+	margin: 16px 0;
+}
+
+.smcp-toggle-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px 16px;
+	background: var( --smcp-bg-page );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+}
+
+.smcp-toggle-info {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.smcp-toggle-label {
+	font-size: 14px;
+	font-weight: 600;
+	color: var( --smcp-text-main );
+}
+
+.smcp-toggle-sub {
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-switch {
+	position: relative;
+	display: inline-block;
+	width: 44px;
+	height: 24px;
+	flex-shrink: 0;
+}
+
+.smcp-switch input {
+	opacity: 0;
+	width: 0;
+	height: 0;
+}
+
+.smcp-slider {
+	position: absolute;
+	cursor: pointer;
+	top: 0;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	background-color: #cbd5e1;
+	transition: 0.3s;
+	border-radius: 24px;
+}
+
+.smcp-slider:before {
+	position: absolute;
+	content: '';
+	height: 18px;
+	width: 18px;
+	left: 3px;
+	bottom: 3px;
+	background-color: #fff;
+	transition: 0.3s;
+	border-radius: 50%;
+	box-shadow: 0 1px 3px rgba( 0, 0, 0, 0.2 );
+}
+
+.smcp-switch input:checked + .smcp-slider {
+	background-color: var( --smcp-primary );
+}
+
+.smcp-switch input:checked + .smcp-slider:before {
+	transform: translateX( 20px );
+}
+
+.smcp-onboarding-advanced {
+	margin: 20px 0 0;
+	border-top: 1px solid var( --smcp-border );
+	padding-top: 12px;
+}
+
+.smcp-onboarding-advanced summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: var( --smcp-primary );
+}
+
+.smcp-onboarding-advanced-body {
+	margin-top: 8px;
+}
+
+/* Buttons */
+.smcp-onboarding .button-primary {
+	background: var( --smcp-primary );
+	border-color: var( --smcp-primary );
+	color: #fff;
+	border-radius: var( --smcp-radius-md );
+	padding: 10px 18px;
+	font-weight: 600;
+	transition: var( --smcp-transition );
+}
+
+.smcp-onboarding .button-primary:hover {
+	background: var( --smcp-primary-hover );
+	border-color: var( --smcp-primary-hover );
+	color: #fff;
+}
+
+.smcp-onboarding .button {
+	border-radius: var( --smcp-radius-md );
+	font-weight: 600;
+}
+
+.smcp-onboarding .button-link {
+	color: var( --smcp-primary );
+	font-weight: 600;
+}
+
+/* Model picker */
+.smcp-onboarding .smcp-model-picker {
+	display: block;
+}
+
+.smcp-onboarding .smcp-model-picker-toggle {
+	min-width: 240px;
+	border-radius: var( --smcp-radius-md );
+}
+
+/* Credential tabs & secret boxes (external access step) */
+.smcp-onboarding .smcp-credential-tabs {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 20px 0;
+	background: var( --smcp-bg-page );
+	padding: 4px;
+	border-radius: var( --smcp-radius-md );
+	border: 1px solid var( --smcp-border );
+}
+
+.smcp-onboarding .smcp-credential-tab {
+	padding: 8px 16px;
+	border: none;
+	background: transparent;
+	font-size: 13px;
+	font-weight: 500;
+	color: var( --smcp-text-muted );
+	border-radius: 6px;
+	cursor: pointer;
+	transition: var( --smcp-transition );
+}
+
+.smcp-onboarding .smcp-credential-tab:hover {
+	color: var( --smcp-text-main );
+}
+
+.smcp-onboarding .smcp-credential-tab.is-active {
+	background: var( --smcp-bg-card );
+	color: var( --smcp-primary );
+	font-weight: 600;
+	box-shadow: var( --smcp-shadow-sm );
+}
+
+.smcp-onboarding .smcp-secret-box {
+	margin-top: 12px;
+	padding: 14px 16px;
+	background: #fff7ed;
+	border: 1px solid #fed7aa;
+	border-radius: var( --smcp-radius-md );
+	color: var( --smcp-text-main );
+}
+
+.smcp-onboarding .smcp-secret-box code {
+	font-family: ui-monospace, Consolas, monospace;
+	word-break: break-all;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+/* Navigation */
+.smcp-onboarding-nav {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-top: 20px;
+	padding-top: 16px;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-onboarding-nav > div {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+/* Review summary */
+.smcp-onboarding-summary {
+	list-style: none;
+	margin: 16px 0 0;
+	padding: 0;
+}
+
+.smcp-onboarding-summary-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 10px 0;
+	border-bottom: 1px solid var( --smcp-border );
+}
+
+.smcp-onboarding-summary-label {
+	color: var( --smcp-text-muted );
+	font-weight: 600;
+}
+
+.smcp-onboarding-summary-value {
+	color: var( --smcp-text-main );
+	font-weight: 500;
+	text-align: right;
+}
+
+/* Success state */
+.smcp-onboarding-success {
+	text-align: center;
+	padding: 24px 0 8px;
+}
+
+.smcp-onboarding-check {
+	display: inline-flex;
+	width: 64px;
+	height: 64px;
+	border-radius: 50%;
+	background: var( --smcp-success );
+	position: relative;
+	animation: smcpPop 0.35s cubic-bezier( 0.68, -0.55, 0.27, 1.55 ) both;
+}
+
+.smcp-onboarding-check::after {
+	content: '';
+	position: absolute;
+	left: 22px;
+	top: 14px;
+	width: 14px;
+	height: 28px;
+	border: solid #fff;
+	border-width: 0 5px 5px 0;
+	transform: rotate( 45deg );
+}
+
+@keyframes smcpPop {
+	from {
+		transform: scale( 0.4 );
+		opacity: 0;
+	}
+	to {
+		transform: scale( 1 );
+		opacity: 1;
+	}
+}
+
+.smcp-onboarding-success h3 {
+	margin: 16px 0 4px;
+	font-size: 20px;
+}
+
+.smcp-onboarding-success p {
+	color: var( --smcp-text-muted );
+	margin: 0 0 20px;
+}
+
+@media ( max-width: 782px ) {
+	.smcp-onboarding-step {
+		padding: 20px;
+	}
+
+	.smcp-onboarding-step-label {
+		display: none;
+	}
+
+	.smcp-onboarding-steps::before {
+		left: 8%;
+		right: 8%;
+	}
+
+	.smcp-onboarding-nav {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.smcp-onboarding-nav > div {
+		justify-content: space-between;
+	}
+
+	.smcp-toggle-row {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 10px;
+	}
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	.smcp-onboarding-step,
+	.smcp-onboarding-check,
+	.smcp-choice-card,
+	.smcp-switch .smcp-slider {
+		animation: none !important;
+		transition: none !important;
+	}
+}

@@ -1,0 +1,557 @@
+<?php
+/**
+ * REST controller for streaming chat.
+ *
+ * @package SmartMCP
+ */
+
+namespace SmartMCP\Rest;
+
+use SmartMCP\Ai\Provider_Factory;
+use SmartMCP\Ai\Provider_Interface;
+use SmartMCP\Audit\Audit_Logger;
+use SmartMCP\Conversations\Conversation_Repository;
+use SmartMCP\Permissions\Approval_Manager;
+use SmartMCP\Permissions\Permission_Checker;
+use SmartMCP\Services\Progress_Tracker;
+use SmartMCP\Settings\Settings;
+use SmartMCP\Tools\Tool_Registry;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_REST_Server;
+
+/**
+ * Handles POST /chat — streams an AI response as server-sent events.
+ *
+ * WP's REST server normally serializes the callback's return value as
+ * JSON. For streaming we bypass that: the callback writes SSE directly
+ * and returns a WP_REST_Response carrying the text/event-stream content
+ * type as a response header (so WP's send_headers() emits it), and the
+ * rest_pre_serve_request filter tells WP the request was already served.
+ */
+class Rest_Chat_Controller extends Rest_Base {
+
+	/**
+	 * Maximum assistant turns (tool-call rounds) per request.
+	 * Set high enough to allow complex multi-step workflows like
+	 * ChatGPT or Copilot without artificial interruption.
+	 */
+	private const MAX_TURNS = 100;
+
+	/**
+	 * Whether the SSE stream has started.
+	 *
+	 * @var bool
+	 */
+	private bool $stream_started = false;
+
+	/**
+	 * Whether the response content type has been declared.
+	 *
+	 * @var bool
+	 */
+	private bool $content_type_declared = false;
+
+	/**
+	 * Register the chat route.
+	 */
+	public function register_routes(): void {
+		$this->register_route(
+			'/chat',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'chat' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+	}
+
+	/**
+	 * POST /chat — stream a chat completion as SSE.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function chat( WP_REST_Request $request ): WP_REST_Response {
+		// Tell WP's REST server the response was served manually, so it
+		// does not serialize our SSE output as JSON.
+		add_filter( 'rest_pre_serve_request', array( $this, 'pre_serve' ), 10, 4 );
+
+		$body = $this->json_body( $request );
+
+		$conversation_id = (int) ( $body['conversation_id'] ?? 0 );
+		$message         = isset( $body['message'] ) ? sanitize_textarea_field( (string) $body['message'] ) : '';
+		$model           = isset( $body['model'] ) ? sanitize_text_field( (string) $body['model'] ) : '';
+		$provider_id     = isset( $body['provider'] ) ? sanitize_key( (string) $body['provider'] ) : '';
+
+		if ( '' === $provider_id ) {
+			$provider_id = (string) Settings::get_instance()->get( 'provider', 'openai' );
+		}
+
+		if ( '' === $message ) {
+			$this->send_error( __( 'Message is empty.', 'smarto-smart-mcp' ) );
+
+			return $this->stream_response();
+		}
+
+		$repo = new Conversation_Repository();
+
+		// Create a conversation if none provided.
+		if ( 0 === $conversation_id ) {
+			$conversation_id = (int) $repo->create_conversation( (int) wp_get_current_user()->ID, mb_substr( $message, 0, 60 ) );
+
+			// Announce the new conversation id.
+			$this->sse_start();
+			$this->sse_send(
+				'conversation',
+				array( 'id' => $conversation_id )
+			);
+		}
+
+		$repo->add_message( $conversation_id, 'user', $message );
+
+		$messages = $this->build_messages( $repo, $conversation_id );
+
+		$provider = Provider_Factory::create( $provider_id, $model );
+
+		if ( is_wp_error( $provider ) ) {
+			$this->send_error( $provider->get_error_message() );
+
+			return $this->stream_response();
+		}
+
+		// Resolve the actual model id (provider default when not given).
+		if ( '' === $model ) {
+			$model = (string) Settings::get_instance()->get( $provider_id . '_model', '' );
+			if ( '' === $model ) {
+				$model = (string) Settings::get_instance()->get( 'default_model', '' );
+			}
+		}
+
+		$registry  = Tool_Registry::get_instance();
+		$tools     = $registry->to_provider_definitions();
+		$checker   = new Permission_Checker();
+		$approvals = new Approval_Manager();
+		$audit     = new Audit_Logger();
+		$user      = wp_get_current_user();
+
+		$this->sse_start();
+
+		for ( $turn = 0; $turn < self::MAX_TURNS; $turn++ ) {
+			$assistant_content = '';
+			$pending_calls     = array();
+			$tool_results      = array();
+
+			foreach ( $provider->stream_chat( $messages, $tools, array( 'model' => $model ) ) as $event ) {
+				$type = $event['type'] ?? '';
+
+				if ( Provider_Interface::EVENT_ERROR === $type ) {
+					$this->sse_send( 'error', array( 'message' => $event['message'] ?? '' ) );
+
+					return $this->stream_response();
+				}
+
+				if ( Provider_Interface::EVENT_DELTA === $type ) {
+					$assistant_content .= $event['content'] ?? '';
+					$this->sse_send( 'delta', array( 'content' => $event['content'] ?? '' ) );
+				}
+
+				if ( Provider_Interface::EVENT_TOOL_CALL === $type && isset( $event['tool_call'] ) ) {
+					$pending_calls[] = $event['tool_call'];
+				}
+			}
+
+			$repo->add_message( $conversation_id, 'assistant', $assistant_content, $model );
+
+			// No tool calls — done.
+			if ( empty( $pending_calls ) ) {
+				$audit->log(
+					array(
+						'user_id'  => (int) $user->ID,
+						'provider' => $provider->get_id(),
+						'model'    => $model,
+						'prompt'   => $message,
+						'result'   => $assistant_content,
+						'status'   => 'success',
+					)
+				);
+
+				$this->sse_send( 'done', array() );
+
+				return $this->stream_response();
+			}
+
+			// Deduplicate tool calls: same name + same arguments = one call.
+			$seen = array();
+			$unique_calls = array();
+			foreach ( $pending_calls as $call ) {
+				$name = sanitize_key( (string) ( $call['name'] ?? '' ) );
+				$args = is_array( $call['arguments'] ) ? $call['arguments'] : array();
+				$key  = $name . ':' . md5( (string) wp_json_encode( $args ) );
+				if ( ! isset( $seen[ $key ] ) ) {
+					$seen[ $key ] = true;
+					$unique_calls[] = $call;
+				}
+			}
+			$pending_calls = $unique_calls;
+
+			// Process tool calls through the permission pipeline.
+			foreach ( $pending_calls as $call ) {
+				$call_id = (string) ( $call['id'] ?? '' );
+				$name    = sanitize_key( (string) $call['name'] );
+				$args    = is_array( $call['arguments'] ) ? $call['arguments'] : array();
+				$tool    = $registry->get( $name );
+
+				if ( ! $tool ) {
+					$tool_results[] = array(
+						'id'      => $call_id,
+						'name'    => $name,
+						'content' => wp_json_encode(
+							array(
+								'success' => false,
+								'error'   => __( 'Unknown tool.', 'smarto-smart-mcp' ),
+							)
+						),
+					);
+					$this->sse_send(
+						'tool_result',
+						array(
+							'name'    => $name,
+							'blocked' => true,
+						)
+					);
+
+					continue;
+				}
+
+				$decision = $checker->check( $tool, $args, $user );
+
+				if ( Permission_Checker::BLOCK === $decision['status'] ) {
+					$tool_results[] = array(
+						'id'      => $call_id,
+						'name'    => $name,
+						'content' => wp_json_encode(
+							array(
+								'success' => false,
+								'error'   => $decision['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' ),
+							)
+						),
+					);
+					$this->sse_send(
+						'tool_result',
+						array(
+							'name'    => $name,
+							'blocked' => true,
+						)
+					);
+
+					$audit->log(
+						array(
+							'user_id'    => (int) $user->ID,
+							'provider'   => $provider->get_id(),
+							'model'      => $model,
+							'tool'       => $name,
+							'parameters' => $args,
+							'status'     => 'blocked',
+						)
+					);
+
+					continue;
+				}
+
+				if ( Permission_Checker::REQUIRES_APPROVAL === $decision['status'] ) {
+					$approval_id = $approvals->create( (int) $user->ID, $name, $args );
+
+					$this->sse_send(
+						'approval',
+						array(
+							'id'         => $approval_id,
+							'tool'       => $name,
+							'parameters' => $args,
+						)
+					);
+
+					$tool_results[] = array(
+						'id'      => $call_id,
+						'name'    => $name,
+						'content' => wp_json_encode(
+							array(
+								'success'     => false,
+								'error'       => __( 'Waiting for approval.', 'smarto-smart-mcp' ),
+								'approval_id' => $approval_id,
+							)
+						),
+					);
+
+					continue;
+				}
+
+				// Allowed — execute with live progress events.
+				$tracker = new Progress_Tracker(
+					function ( array $step ): void {
+						$this->sse_send( 'progress', $step );
+					}
+				);
+
+				$tracker->step( '▶️', sprintf( /* translators: %s: Tool name. */ __( 'Starting %s', 'smarto-smart-mcp' ), $name ) );
+
+				$result = $tool->execute( $args, $user );
+
+				$tracker->step(
+					empty( $result['success'] ) ? '❌' : '✅',
+					empty( $result['success'] ) ? sprintf( /* translators: %s: Tool name. */ __( '%s failed', 'smarto-smart-mcp' ), $name ) : sprintf( /* translators: %s: Tool name. */ __( '%s completed', 'smarto-smart-mcp' ), $name ),
+					empty( $result['success'] ) ? Progress_Tracker::STATUS_ERROR : Progress_Tracker::STATUS_DONE
+				);
+
+				$audit->log(
+					array(
+						'user_id'    => (int) $user->ID,
+						'provider'   => $provider->get_id(),
+						'model'      => $model,
+						'tool'       => $name,
+						'parameters' => $args,
+						'result'     => $result,
+						'status'     => $result['success'] ?? false ? 'success' : 'error',
+					)
+				);
+
+				$this->sse_send(
+					'tool_result',
+					array(
+						'name'   => $name,
+						'result' => $result,
+					)
+				);
+
+				$tool_results[] = array(
+					'id'      => $call_id,
+					'name'    => $name,
+					'content' => wp_json_encode( $result ),
+				);
+			}
+
+			// Feed results back to the model.
+			$messages[] = array(
+				'role'       => 'assistant',
+				'content'    => $assistant_content,
+				'tool_calls' => $this->tool_calls_for_messages( $pending_calls ),
+			);
+
+			foreach ( $tool_results as $result ) {
+				$messages[] = array(
+					'role'         => 'tool',
+					'tool_call_id' => $result['id'] ?? '',
+					'content'      => $result['content'],
+				);
+			}
+		}
+
+		$this->sse_send(
+			'error',
+			array( 'message' => __( 'Maximum tool-call turns reached. Try breaking your request into smaller steps.', 'smarto-smart-mcp' ) )
+		);
+
+		return $this->stream_response();
+	}
+
+	/**
+	 * Build the message history for the provider.
+	 *
+	 * @param Conversation_Repository $repo            Repository.
+	 * @param int                     $conversation_id Conversation id.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function build_messages( Conversation_Repository $repo, int $conversation_id ): array {
+		$messages = array(
+			array(
+				'role'    => 'system',
+				'content' => $this->system_prompt(),
+			),
+		);
+
+		foreach ( $repo->get_messages( $conversation_id ) as $message ) {
+			$messages[] = array(
+				'role'    => $message->role,
+				'content' => (string) $message->content,
+			);
+		}
+
+		return $messages;
+	}
+
+	/**
+	 * The system prompt. Tells the model to actually execute tasks
+	 * through the available tools instead of only explaining them.
+	 * Includes user context and the skills catalog when available
+	 * (the skills catalog is provided by Smart MCP Pro via the
+	 * smartmcp_chat_context filter).
+	 */
+	private function system_prompt(): string {
+		$prompt = implode(
+			"\n",
+			array(
+				'You are Smart MCP, an AI assistant embedded in a WordPress site. You can directly perform actions on the site using the tools available to you.',
+				'',
+				'Rules:',
+				'- When the user asks you to DO something, just DO it by calling the relevant tool immediately. Do not say "On it" or "Let me check" — just call the tool and respond with the result.',
+				'- Do NOT do dry-run checks before doing the real action. If the user asks you to create a post, call post_create directly. Do not call it twice.',
+				'- If a tool requires approval, call it directly — the approval system handles it automatically. Do not tell the user about pending approvals.',
+				'- After the tool completes, confirm concisely what happened in 1 sentence.',
+				'- Do not narrate your thought process, explain what you are about to do, or say what you are going to check.',
+			)
+		);
+
+		// Append user context from the Context admin page.
+		$prompt = self::append_user_context( $prompt );
+
+		// Append the skills catalog via the smartmcp_chat_context filter.
+		$prompt = apply_filters( 'smartmcp_chat_context', $prompt );
+
+		return $prompt;
+	}
+
+	/**
+	 * Append user-site context instructions if enabled.
+	 *
+	 * @param string $prompt The base system prompt.
+	 * @return string
+	 */
+	public static function append_user_context( string $prompt ): string {
+		if ( ! \SmartMCP\Admin\Context_Page::is_user_context_enabled() ) {
+			return $prompt;
+		}
+
+		$content = \SmartMCP\Admin\Context_Page::get_user_context();
+
+		if ( '' === trim( $content ) ) {
+			return $prompt;
+		}
+
+		return $prompt . "\n\n### Site-specific instructions\n\n" . $content;
+	}
+
+	/**
+	 * Format pending calls for the provider's message history.
+	 *
+	 * @param array<int, array<string, mixed>> $calls Tool calls.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function tool_calls_for_messages( array $calls ): array {
+		$formatted = array();
+
+		foreach ( $calls as $call ) {
+			$formatted[] = array(
+				'id'       => (string) ( $call['id'] ?? '' ),
+				'type'     => 'function',
+				'function' => array(
+					'name'      => (string) ( $call['name'] ?? '' ),
+					'arguments' => wp_json_encode( $call['arguments'] ?? array() ),
+				),
+			);
+		}
+
+		return $formatted;
+	}
+
+	/**
+	 * Start an SSE response (once).
+	 */
+	private function sse_start(): void {
+		if ( $this->stream_started ) {
+			return;
+		}
+
+		$this->stream_started = true;
+
+		$this->declare_content_type();
+
+		// Send the SSE preamble and flush so the client receives headers
+		// and the retry line before the first AI chunk arrives.
+		echo 'retry: 1000' . "\n\n";
+
+		if ( ob_get_level() ) {
+			ob_end_flush();
+		}
+
+		flush();
+	}
+
+	/**
+	 * Send a single SSE event.
+	 *
+	 * @param string               $event Event name.
+	 * @param array<string, mixed> $data  Event data.
+	 */
+	private function sse_send( string $event, array $data ): void {
+		$this->declare_content_type();
+
+		// The event name is a fixed internal token (not user data) and must
+		// not be escaped — it is part of the SSE wire framing.
+		echo 'event: ' . $event . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		echo 'data: ' . wp_json_encode( $data ) . "\n\n";
+		flush();
+	}
+
+	/**
+	 * Send an error event and stop.
+	 *
+	 * @param string $message Error message.
+	 */
+	private function send_error( string $message ): void {
+		$this->sse_start();
+		$this->sse_send( 'error', array( 'message' => $message ) );
+	}
+
+	/**
+	 * Declare the streaming content type on the real HTTP response once.
+	 *
+	 * WP's REST server will re-emit headers from the WP_REST_Response we
+	 * return, so both the raw header() and the response object must agree.
+	 */
+	private function declare_content_type(): void {
+		if ( $this->content_type_declared ) {
+			return;
+		}
+
+		$this->content_type_declared = true;
+
+		if ( ! headers_sent() ) {
+			header( 'Content-Type: text/event-stream; charset=' . get_option( 'blog_charset' ) );
+			header( 'Cache-Control: no-cache' );
+			header( 'X-Accel-Buffering: no' );
+		}
+	}
+
+	/**
+	 * Build the WP_REST_Response for a streamed request.
+	 *
+	 * The response body is intentionally empty; the SSE bytes were
+	 * written directly. The content-type header ensures WP's
+	 * send_headers() keeps text/event-stream instead of application/json.
+	 *
+	 * @return WP_REST_Response
+	 */
+	private function stream_response(): WP_REST_Response {
+		$response = new WP_REST_Response( null, 200 );
+
+		$response->header( 'Content-Type', 'text/event-stream; charset=' . get_option( 'blog_charset' ) );
+		$response->header( 'Cache-Control', 'no-cache' );
+		$response->header( 'X-Accel-Buffering', 'no' );
+
+		return $response;
+	}
+
+	/**
+	 * Callback for rest_pre_serve_request — the SSE body was written by
+	 * the controller, so WP should not serialize anything more.
+	 *
+	 * @param mixed $served  Whether the request has already been served.
+	 * @param mixed $result  REST response.
+	 * @param mixed $request REST request.
+	 * @param mixed $server  REST server.
+	 * @return true
+	 */
+	public function pre_serve( mixed $served, mixed $result, mixed $request, mixed $server ): bool {
+		return true;
+	}
+}
