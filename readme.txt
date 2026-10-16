@@ -1,10 +1,10 @@
-=== Smart MCP ===
+=== Smart MCP – AI Chat for WordPress, Connect Claude, ChatGPT & AI Agents ===
 Contributors: sshahadatgsm
 Tags: ai, chat, mcp, assistant, claude
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -15,6 +15,16 @@ Turn your WordPress site into an AI workspace. Chat with your site, or connect C
 Smart MCP turns your WordPress site into an AI workspace. It gives you a native AI chat right inside wp-admin, and it turns your site into a Model Context Protocol (MCP) server so external AI clients can work with your content and media, and read information about your plugins and themes.
 
 The AI works through a permission-based tool registry. Every action it can take requires the appropriate WordPress capability, and actions that require approval pause until you approve them.
+
+= Watch it in action =
+
+Smart MCP: AI Chat for WordPress + MCP Server for Claude, ChatGPT & Cursor
+
+https://www.youtube.com/watch?v=8PnRToqJPYk
+
+How to Connect a Telegram Bot to WordPress: Chat with Your Site’s AI (Smart MCP, Free)
+
+https://youtu.be/pWnBJ_nltuM
 
 = What you can do =
 
