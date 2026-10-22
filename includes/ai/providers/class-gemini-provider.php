@@ -8,6 +8,7 @@
 namespace SmartMCP\Ai\Providers;
 
 use Generator;
+use SmartMCP\Ai\Provider_Error;
 use SmartMCP\Ai\Provider_Interface;
 use SmartMCP\Settings\Api_Key_Manager;
 use SmartMCP\Settings\Settings;
@@ -73,14 +74,14 @@ class Gemini_Provider implements Provider_Interface {
 			array(
 				'headers' => array( 'Content-Type' => 'application/json' ),
 				'body'    => wp_json_encode( $body ),
-				'timeout' => 120,
+				'timeout' => (int) apply_filters( 'smartmcp_provider_timeout', 120, $this->get_id() ),
 			)
 		);
 
 		if ( is_wp_error( $response ) ) {
 			yield array(
 				'type'    => Provider_Interface::EVENT_ERROR,
-				'message' => $response->get_error_message(),
+				'message' => Provider_Error::message( $response ),
 			);
 
 			return;

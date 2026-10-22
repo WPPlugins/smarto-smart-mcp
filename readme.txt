@@ -4,7 +4,7 @@ Tags: ai, chat, mcp, assistant, claude
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -68,9 +68,6 @@ The free plugin is complete on its own. Smart MCP Pro is an optional add-on, sol
 4. Click **Test connection**, then save.
 5. Open the **Smart MCP** chat and start asking.
 
-== Source ==
-
-All JavaScript and CSS in this plugin is shipped as readable, un-minified source code. The chat workspace is implemented in `assets/admin/chat.js` and `assets/admin/chat.css`, and the admin pages use the readable files under `assets/admin/`. There are no compiled or minified assets in the plugin.
 
 == Frequently Asked Questions ==
 

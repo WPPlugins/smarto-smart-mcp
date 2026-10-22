@@ -132,10 +132,15 @@
 		] );
 
 		emptyEl = el( 'div', { class: 'smcp-chat-empty' }, [
-			el( 'div', { class: 'smcp-chat-empty-icon' }, '💬' ),
+			// Inline SVG, not an emoji, so it looks the same everywhere and never swaps fonts on load.
+			el( 'div', {
+				class: 'smcp-chat-empty-icon',
+				'aria-hidden': 'true',
+				html: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12Z"/><path d="M12 8.2l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9.9-2Z" fill="currentColor" stroke="none"/></svg>'
+			} ),
 			el( 'h2', {}, 'Start a conversation' ),
 			el( 'p', {}, 'Type a message below to begin chatting with your site.' ),
-			el( 'p', { class: 'smcp-chat-tip' }, 'Tip: ask for one thing at a time. Very large jobs, like editing dozens of posts or building a long page in one go, can time out on some hosting. The assistant works through big tasks in smaller steps.' )
+			el( 'p', { class: 'smcp-chat-tip' }, 'Tip: this chat is best for everyday tasks, one thing at a time. Very large jobs, like editing dozens of posts or building a long page in one go, can hit the time limit for requests from your site. For long jobs, connect Claude, ChatGPT or another AI app on the Smart MCP > Connect page; those apps do not have this limit.' )
 		] );
 
 		messagesEl = el( 'div', { class: 'smcp-chat-messages' }, [ emptyEl ] );
@@ -326,6 +331,10 @@
 			return;
 		}
 		state.messages.forEach( function ( msg ) {
+			// Turns that only called tools are saved with no text; skip them.
+			if ( 'user' !== msg.role && '' === String( msg.content || '' ).trim() ) {
+				return;
+			}
 			messagesEl.appendChild( renderMessage( msg.role, msg.content ) );
 		} );
 		scrollToBottom();
@@ -480,9 +489,13 @@
 			inputEl.value = '';
 		}
 
-		// Show the user message immediately.
+		// Show the user message immediately. Append instead of re-rendering,
+		// so earlier streamed replies, tool cards and approvals stay on screen.
+		if ( ! state.messages.length && emptyEl.parentNode ) {
+			emptyEl.parentNode.removeChild( emptyEl );
+		}
 		state.messages.push( { role: 'user', content: text } );
-		renderMessages();
+		messagesEl.appendChild( renderMessage( 'user', text ) );
 
 		// Assistant placeholder.
 		var assistantEl = el( 'div', { class: 'smcp-chat-msg is-assistant' }, [
@@ -528,6 +541,9 @@
 		} ).then( function ( reader ) {
 			var buffer = '';
 			return pump( reader, buffer, contentEl, function ( event, data ) {
+				if ( event === 'delta' ) {
+					full += data.content || '';
+				}
 				return handleEvent( event, data, contentEl, function ( newId ) {
 					conversationId = newId;
 				} );
@@ -541,6 +557,9 @@
 				'The server took too long and stopped the request. This happens on some hosting with big tasks. Try a smaller request, for example a few items at a time.' :
 				'The connection was interrupted. If you asked for a big task, try a smaller request. Otherwise, please try again.' );
 		} ).finally( function () {
+			if ( full ) {
+				state.messages.push( { role: 'assistant', content: full } );
+			}
 			state.streaming = false;
 			flushFollowups();
 			state.streamAbort = null;
@@ -598,6 +617,17 @@
 	}
 
 	function handleEvent( event, data, contentEl, setConversationId ) {
+		renderEvent( event, data, contentEl, setConversationId );
+		// Until the reply ends, keep a pulse line under the newest output so
+		// the wait while the AI or a tool works never looks frozen.
+		if ( event !== 'done' && event !== 'error' ) {
+			showWorking( contentEl );
+		} else {
+			clearThinking( contentEl );
+		}
+	}
+
+	function renderEvent( event, data, contentEl, setConversationId ) {
 		if ( event === 'conversation' && data.id ) {
 			setConversationId( data.id );
 			return;
@@ -629,16 +659,28 @@
 	}
 
 	/**
-	 * Remove the "Thinking…" indicator. Returns true if it was still there,
-	 * meaning nothing has been shown for this reply yet.
+	 * Remove the "Thinking…" / "Working…" indicator. Returns true when the
+	 * reply has nothing else in it yet.
 	 */
 	function clearThinking( contentEl ) {
 		var thinking = contentEl.querySelector( '.smcp-chat-thinking' );
 		if ( thinking ) {
 			thinking.parentNode.removeChild( thinking );
-			return true;
 		}
-		return false;
+		// Streamed text is drawn on the next frame, so also check the flag.
+		return ! contentEl.smcpHasText && '' === contentEl.textContent.trim();
+	}
+
+	/**
+	 * Move the indicator to the end of the reply. It reads "Thinking…"
+	 * before any output and "Working…" after it.
+	 */
+	function showWorking( contentEl ) {
+		var empty = clearThinking( contentEl );
+		contentEl.appendChild( el( 'div', { class: 'smcp-chat-thinking' }, empty ? 'Thinking…' : 'Working…' ) );
+		if ( isNearBottom() ) {
+			scrollToBottom();
+		}
 	}
 
 	/**
@@ -657,6 +699,9 @@
 			contentEl.appendChild( block.el );
 		}
 		block.raw += text;
+		if ( '' !== text.trim() ) {
+			contentEl.smcpHasText = true;
+		}
 		if ( block.queued ) {
 			return;
 		}

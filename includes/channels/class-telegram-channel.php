@@ -9,6 +9,7 @@ namespace SmartMCP\Channels;
 
 use SmartMCP\Permissions\Approval_Manager;
 use SmartMCP\Settings\Settings;
+use WP_User;
 
 /**
  * Telegram bot implementation using the shared channel pipeline.
@@ -166,23 +167,7 @@ class Telegram_Channel extends Abstract_Channel {
 			);
 		}
 
-		// Send typing indicator.
-		$this->send_typing( $chat_id );
-
-		// Restore the active conversation for this chat, if any.
-		$conversation_id = $this->get_active_conversation( $chat_id );
-
-		// Process through AI with conversation continuity. The "Got it!" acknowledgment
-		// is sent by on_task_started() only when the AI actually starts a task.
-		$result = $this->process_message( $text, $wp_user, $conversation_id, $chat_id );
-
-		// Persist the conversation id for follow-up messages.
-		if ( ! empty( $result['conversation_id'] ) ) {
-			$this->set_active_conversation( $chat_id, (int) $result['conversation_id'] );
-		}
-
-		// Send the response.
-		$this->send_message( $chat_id, $result['response'] );
+		$this->dispatch( $chat_id, $text, $wp_user );
 
 		return array(
 			'ok'      => true,
@@ -191,12 +176,44 @@ class Telegram_Channel extends Abstract_Channel {
 	}
 
 	/**
+	 * Hand a message to the AI and send the reply.
+	 *
+	 * Extensions can take over with the `smartmcp_telegram_dispatch` filter,
+	 * for example to run long jobs in the background. Return true from the
+	 * filter when the message was handled.
+	 *
+	 * @param string  $chat_id Telegram chat ID.
+	 * @param string  $text    Message for the AI.
+	 * @param WP_User $wp_user User the AI acts as.
+	 */
+	private function dispatch( string $chat_id, string $text, WP_User $wp_user ): void {
+		if ( apply_filters( 'smartmcp_telegram_dispatch', false, $this, $chat_id, $text, $wp_user ) ) {
+			return;
+		}
+
+		// Send typing indicator.
+		$this->send_typing( $chat_id );
+
+		// Process through AI with conversation continuity. The "Got it!" acknowledgment
+		// is sent by on_task_started() only when the AI actually starts a task.
+		$result = $this->process_message( $text, $wp_user, $this->get_active_conversation( $chat_id ), $chat_id );
+
+		// Persist the conversation id for follow-up messages.
+		if ( ! empty( $result['conversation_id'] ) ) {
+			$this->set_active_conversation( $chat_id, (int) $result['conversation_id'] );
+		}
+
+		// Send the response.
+		$this->send_message( $chat_id, $result['response'] );
+	}
+
+	/**
 	 * Get the active conversation ID for a Telegram chat.
 	 *
 	 * @param string $chat_id Telegram chat ID.
 	 * @return int 0 if none.
 	 */
-	private function get_active_conversation( string $chat_id ): int {
+	public function get_active_conversation( string $chat_id ): int {
 		return (int) get_option( 'smartmcp_telegram_conversation_' . $chat_id, 0 );
 	}
 
@@ -206,7 +223,7 @@ class Telegram_Channel extends Abstract_Channel {
 	 * @param string $chat_id Telegram chat ID.
 	 * @param int    $conversation_id Conversation ID.
 	 */
-	private function set_active_conversation( string $chat_id, int $conversation_id ): void {
+	public function set_active_conversation( string $chat_id, int $conversation_id ): void {
 		update_option( 'smartmcp_telegram_conversation_' . $chat_id, $conversation_id, false );
 	}
 
@@ -219,6 +236,63 @@ class Telegram_Channel extends Abstract_Channel {
 	 */
 	public function send_message( string $chat_id, string $text, bool $blocking = true ): void {
 		$this->send( $chat_id, $text, $blocking );
+	}
+
+	/**
+	 * Send a plain text message and return its id, so it can be edited later
+	 * (for example a status line that shows progress).
+	 *
+	 * @param string $chat_id Chat ID.
+	 * @param string $text    Plain text.
+	 * @return int Message id, or 0 when sending failed.
+	 */
+	public function post_message( string $chat_id, string $text ): int {
+		$token = $this->token();
+		if ( '' === $token || '' === $chat_id ) {
+			return 0;
+		}
+
+		$response = wp_remote_post(
+			self::API_BASE . $token . '/sendMessage',
+			array(
+				'headers' => array( 'Content-Type' => 'application/json' ),
+				'body'    => wp_json_encode(
+					array(
+						'chat_id' => $chat_id,
+						'text'    => $text,
+					)
+				),
+				'timeout' => 15,
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return 0;
+		}
+
+		$data = json_decode( wp_remote_retrieve_body( $response ), true );
+
+		return (int) ( $data['result']['message_id'] ?? 0 );
+	}
+
+	/**
+	 * Replace the text of a message sent with post_message().
+	 *
+	 * @param string $chat_id    Chat ID.
+	 * @param int    $message_id Message id.
+	 * @param string $text       Plain text.
+	 */
+	public function edit_message( string $chat_id, int $message_id, string $text ): void {
+		if ( $message_id <= 0 ) {
+			return;
+		}
+		$this->api(
+			'editMessageText',
+			array(
+				'chat_id'    => $chat_id,
+				'message_id' => $message_id,
+				'text'       => $text,
+			)
+		);
 	}
 
 	/**
@@ -404,12 +478,7 @@ class Telegram_Channel extends Abstract_Channel {
 		}
 
 		// Let the AI pick up where it left off.
-		$this->send_typing( $chat_id );
-		$result = $this->process_message( Approval_Manager::note_for_ai( $outcome ), $wp_user, $this->get_active_conversation( $chat_id ), $chat_id );
-		if ( ! empty( $result['conversation_id'] ) ) {
-			$this->set_active_conversation( $chat_id, (int) $result['conversation_id'] );
-		}
-		$this->send_message( $chat_id, $result['response'] );
+		$this->dispatch( $chat_id, Approval_Manager::note_for_ai( $outcome ), $wp_user );
 
 		return array(
 			'ok'      => true,

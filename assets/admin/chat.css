@@ -261,8 +261,20 @@
 }
 
 .smcp-chat-empty-icon {
-	font-size: 44px;
-	margin-bottom: 12px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 56px;
+	height: 56px;
+	margin-bottom: 14px;
+	border-radius: 16px;
+	color: #fff;
+	background: linear-gradient( 135deg, var( --smcp-primary ), #7c3aed );
+	box-shadow: 0 8px 20px -6px rgba( 79, 70, 229, 0.45 );
+}
+
+.smcp-chat-empty-icon svg {
+	display: block;
 }
 
 .smcp-chat-empty h2 {
@@ -274,7 +286,7 @@
 
 .smcp-chat-empty p {
 	font-size: 14px;
-	margin: 0;
+	margin: 30px auto;
 }
 
 /* Messages */

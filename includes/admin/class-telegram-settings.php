@@ -116,6 +116,20 @@ class Telegram_Settings {
 		echo '<div class="smcp-telegram-title-group">';
 		echo '<h1>' . esc_html__( 'Telegram Bot', 'smarto-smart-mcp' ) . '</h1>';
 		echo '<p>' . esc_html__( 'Chat with your site from Telegram. Only the chat you link can use the bot.', 'smarto-smart-mcp' ) . '</p>';
+		// Extensions that run long jobs in the background report it here.
+		if ( ! apply_filters( 'smartmcp_telegram_runs_in_background', false ) ) {
+			echo '<p class="description">' . esc_html__( 'Best for everyday tasks, one thing at a time. Very large jobs can hit the time limit for requests from your site. For long jobs, connect Claude, ChatGPT or another AI app on the Smart MCP > Connect page.', 'smarto-smart-mcp' ) . '</p>';
+			if ( ! Pro_Promo::is_pro_active() ) {
+				echo '<p class="description">' . wp_kses(
+					sprintf(
+						/* translators: %s: link to the Smart MCP Pro page. */
+						__( 'Running long Telegram jobs in the background, step by step, is part of %s.', 'smarto-smart-mcp' ),
+						'<a href="' . esc_url( Pro_Promo::page_url() ) . '">' . esc_html__( 'Smart MCP Pro', 'smarto-smart-mcp' ) . '</a>'
+					),
+					array( 'a' => array( 'href' => array() ) )
+				) . '</p>';
+			}
+		}
 		echo '</div>';
 		echo '<div class="smcp-status-badge ' . ( $ready ? 'is-active' : 'is-off' ) . '"><span class="smcp-status-dot"></span><span>' . esc_html( $ready ? __( 'Bot ready', 'smarto-smart-mcp' ) : __( 'Setup needed', 'smarto-smart-mcp' ) ) . '</span></div>';
 		echo '</header>';
@@ -125,6 +139,11 @@ class Telegram_Settings {
 		$this->render_connection_card( $token_ok, $webhook, $hook_ok );
 		$this->render_chat_card( $steps['bot'], $chat_id, $chat_ok, $username );
 		$this->render_behavior_card( $settings );
+
+		/**
+		 * Extra sections at the end of the Telegram Bot page.
+		 */
+		do_action( 'smartmcp_telegram_page_sections' );
 
 		echo '</div>';
 		echo '</div>';

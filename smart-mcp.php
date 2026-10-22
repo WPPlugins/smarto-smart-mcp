@@ -3,7 +3,7 @@
  * Plugin Name:       Smart MCP – AI Chat for WordPress, Connect Claude, ChatGPT & AI Agents
  * Plugin URI:        https://wpsmarto.com/smart-mcp/
  * Description:       Chat with your WordPress site, or connect Claude, ChatGPT and other AI clients over MCP. Manage content and media, and inspect plugins and themes, with approvals and audit logs.
- * Version:           1.0.2
+ * Version:           1.0.3
  * Requires at least: 6.4
  * Requires PHP:      8.0
  * Author:            WP Smarto
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SMART_MCP_VERSION', '1.0.2' );
+define( 'SMART_MCP_VERSION', '1.0.3' );
 define( 'SMART_MCP_PLUGIN_FILE', __FILE__ );
 define( 'SMART_MCP_PLUGIN_PATH', plugin_dir_path( __FILE__ ) );
 define( 'SMART_MCP_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

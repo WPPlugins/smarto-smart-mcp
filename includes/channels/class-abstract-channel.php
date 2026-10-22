@@ -61,14 +61,39 @@ abstract class Abstract_Channel implements Channel_Interface {
 	}
 
 	/**
-	 * Process a message through the AI provider.
+	 * Process a message through the AI provider, all turns in this request.
 	 *
 	 * @param string  $text            Message text.
 	 * @param WP_User $wp_user         WordPress user.
 	 * @param int     $conversation_id Existing conversation ID to reuse (0 = create new).
+	 * @param string  $recipient_id    Channel recipient.
 	 * @return array<string, mixed> { response: string, conversation_id?: int }.
 	 */
 	protected function process_message( string $text, WP_User $wp_user, int $conversation_id = 0, string $recipient_id = '' ): array {
+		$job = $this->start_job( $text, $wp_user, $conversation_id, $recipient_id );
+		if ( isset( $job['error'] ) ) {
+			return array( 'response' => $job['error'] );
+		}
+
+		do {
+			$result = $this->run_turn( $job );
+		} while ( null === $result );
+
+		return $result;
+	}
+
+	/**
+	 * Prepare a job: pick the provider, save the user message and build the
+	 * history. The job is plain data, so an extension can store it and run
+	 * its turns one at a time in separate requests (see run_turn()).
+	 *
+	 * @param string  $text            Message text.
+	 * @param WP_User $wp_user         WordPress user.
+	 * @param int     $conversation_id Existing conversation ID to reuse (0 = create new).
+	 * @param string  $recipient_id    Channel recipient.
+	 * @return array<string, mixed> The job, or { error: string }.
+	 */
+	public function start_job( string $text, WP_User $wp_user, int $conversation_id = 0, string $recipient_id = '' ): array {
 		$settings    = Settings::get_instance();
 		$provider_id = $this->get_provider_override();
 		if ( '' === $provider_id ) {
@@ -85,15 +110,10 @@ abstract class Abstract_Channel implements Channel_Interface {
 
 		$provider = Provider_Factory::create( $provider_id, $model );
 		if ( is_wp_error( $provider ) ) {
-			return array( 'response' => $provider->get_error_message() );
+			return array( 'error' => $provider->get_error_message() );
 		}
 
-		$repo     = new Conversation_Repository();
-		$audit    = new Audit_Logger();
-		$registry = Tool_Registry::get_instance();
-		$registry->set_channel( $this->get_id() );
-		$checker = new Permission_Checker();
-		$tools   = $registry->to_provider_definitions();
+		$repo = new Conversation_Repository();
 
 		// Reuse existing conversation or create a new one.
 		if ( $conversation_id > 0 ) {
@@ -120,188 +140,246 @@ abstract class Abstract_Channel implements Channel_Interface {
 			);
 		}
 
-		$assistant_content = '';
-		$task_acknowledged = false;
+		return array(
+			'user_id'         => (int) $wp_user->ID,
+			'conversation_id' => $conversation_id,
+			'recipient_id'    => $recipient_id,
+			'prompt'          => $text,
+			'provider_id'     => $provider_id,
+			'model'           => $model,
+			'messages'        => $messages,
+			'turn'            => 0,
+			'content'         => '',
+			'acknowledged'    => false,
+			'last_tools'      => array(),
+		);
+	}
 
-		for ( $turn = 0; $turn < static::MAX_TURNS; $turn++ ) {
-			$turn_content  = '';
-			$pending_calls = array();
-			$tool_results  = array();
+	/**
+	 * Run one AI turn of a job: one provider request, then the tools it
+	 * asked for. Updates the job in place.
+	 *
+	 * @param array<string, mixed> $job Job from start_job().
+	 * @return array<string, mixed>|null The final { response, conversation_id }, or null when more turns are needed.
+	 */
+	public function run_turn( array &$job ): ?array {
+		$conversation_id = (int) $job['conversation_id'];
+		$recipient_id    = (string) $job['recipient_id'];
+		$provider_id     = (string) $job['provider_id'];
+		$model           = (string) $job['model'];
+		$text            = (string) $job['prompt'];
 
-			foreach ( $provider->stream_chat( $messages, $tools, array( 'model' => $model ) ) as $event ) {
-				$type = $event['type'] ?? '';
+		if ( (int) $job['turn'] >= static::MAX_TURNS ) {
+			return array(
+				'response'        => __( 'Maximum tool-call turns reached. Try a simpler request.', 'smarto-smart-mcp' ),
+				'conversation_id' => $conversation_id,
+			);
+		}
+		++$job['turn'];
+		$job['last_tools'] = array();
 
-				if ( Provider_Interface::EVENT_ERROR === $type ) {
-					return array( 'response' => $event['message'] ?? 'Unknown error.' );
-				}
+		$wp_user = get_user_by( 'ID', (int) $job['user_id'] );
+		if ( ! $wp_user ) {
+			return array(
+				'response'        => __( 'No user with content permissions (for example an Editor) was found on this site.', 'smarto-smart-mcp' ),
+				'conversation_id' => $conversation_id,
+			);
+		}
 
-				if ( Provider_Interface::EVENT_DELTA === $type ) {
-					$turn_content .= $event['content'] ?? '';
-				}
+		$provider = Provider_Factory::create( $provider_id, $model );
+		if ( is_wp_error( $provider ) ) {
+			return array(
+				'response'        => $provider->get_error_message(),
+				'conversation_id' => $conversation_id,
+			);
+		}
 
-				if ( Provider_Interface::EVENT_TOOL_CALL === $type && isset( $event['tool_call'] ) ) {
-					$pending_calls[] = $event['tool_call'];
-				}
-			}
+		$repo     = new Conversation_Repository();
+		$audit    = new Audit_Logger();
+		$registry = Tool_Registry::get_instance();
+		$registry->set_channel( $this->get_id() );
+		$checker = new Permission_Checker();
+		$tools   = $registry->to_provider_definitions();
 
-			$assistant_content .= $turn_content;
-			$repo->add_message( $conversation_id, 'assistant', $turn_content, $model );
+		$turn_content  = '';
+		$pending_calls = array();
+		$tool_results  = array();
 
-			if ( empty( $pending_calls ) ) {
-				$audit->log(
-					array(
-						'user_id'  => (int) $wp_user->ID,
-						'provider' => $provider->get_id(),
-						'model'    => $model,
-						'prompt'   => $text,
-						'result'   => $assistant_content,
-						'status'   => 'success',
-					)
-				);
+		foreach ( $provider->stream_chat( $job['messages'], $tools, array( 'model' => $model ) ) as $event ) {
+			$type = $event['type'] ?? '';
 
-				$response = $assistant_content;
-				if ( mb_strlen( $response ) > $this->max_response_length ) {
-					$response = mb_substr( $response, 0, $this->max_response_length ) . "\n\n... (truncated)";
-				}
-
+			if ( Provider_Interface::EVENT_ERROR === $type ) {
 				return array(
-					'response'        => $response,
+					'response'        => $event['message'] ?? 'Unknown error.',
 					'conversation_id' => $conversation_id,
 				);
 			}
 
-			// Notify the channel once the AI actually starts a task.
-			if ( ! $task_acknowledged && '' !== $recipient_id ) {
-				$this->on_task_started( $recipient_id );
-				$task_acknowledged = true;
+			if ( Provider_Interface::EVENT_DELTA === $type ) {
+				$turn_content .= $event['content'] ?? '';
 			}
 
-			// Process tool calls.
-			foreach ( $pending_calls as $call ) {
-				$call_id = (string) ( $call['id'] ?? '' );
-				$name    = sanitize_key( (string) $call['name'] );
-				$args    = is_array( $call['arguments'] ) ? $call['arguments'] : array();
-				$tool    = $registry->get( $name );
-				if ( $tool && ! $registry->is_available( $tool ) ) {
-					$tool = null; // Turned off for this channel: treated as unknown.
-				}
-
-				if ( ! $tool ) {
-					$tool_results[] = array(
-						'id'      => $call_id,
-						'name'    => $name,
-						'content' => wp_json_encode(
-							array(
-								'success' => false,
-								'error'   => __( 'Unknown tool.', 'smarto-smart-mcp' ),
-							)
-						),
-					);
-					continue;
-				}
-
-				$decision = $checker->check(
-					$tool,
-					$args,
-					$wp_user,
-					$this->get_permission_policy_override(),
-					$this->get_allow_critical_override()
-				);
-
-				// Same content-only limit as MCP clients when an administrator account is used.
-				if ( ! \SmartMCP\Mcp\Mcp_Auth::external_tool_allowed( $tool, $wp_user ) ) {
-					$decision = array(
-						'status' => Permission_Checker::BLOCK,
-						'reason' => \SmartMCP\Mcp\Mcp_Server::content_only_hint(),
-					);
-				}
-
-				if ( Permission_Checker::BLOCK === $decision['status'] ) {
-					$tool_results[] = array(
-						'id'      => $call_id,
-						'name'    => $name,
-						'content' => wp_json_encode(
-							array(
-								'success' => false,
-								'error'   => $decision['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' ),
-							)
-						),
-					);
-					$audit->log(
-						array(
-							'user_id'    => (int) $wp_user->ID,
-							'provider'   => $provider->get_id(),
-							'model'      => $model,
-							'tool'       => $name,
-							'parameters' => $args,
-							'status'     => 'blocked',
-						)
-					);
-					continue;
-				}
-
-				if ( Permission_Checker::REQUIRES_APPROVAL === $decision['status'] ) {
-					$approvals      = new Approval_Manager();
-					$approval_id    = $approvals->create( (int) $wp_user->ID, $name, $args );
-					$asked          = $approval_id && $this->on_approval_requested( $recipient_id, (int) $approval_id, $name, $args );
-					$tool_results[] = array(
-						'id'      => $call_id,
-						'name'    => $name,
-						'content' => wp_json_encode(
-							array(
-								'success'     => false,
-								'error'       => $asked
-									? __( 'Waiting for the user: they were sent Approve and Deny buttons for this action. In one short sentence, say what you want to do and that it runs when they tap Approve. Do not call the tool again.', 'smarto-smart-mcp' )
-									: __( 'This action needs approval from an administrator in Smart MCP > Settings > Waiting for approval. Once approved it runs automatically; tell the user and do not try again.', 'smarto-smart-mcp' ),
-								'approval_id' => $approval_id,
-							)
-						),
-					);
-					continue;
-				}
-
-				// Execute.
-				$result = \SmartMCP\Tools\Tool_Runner::run( $tool, $args, $wp_user );
-
-				$audit->log(
-					array(
-						'user_id'    => (int) $wp_user->ID,
-						'provider'   => $provider->get_id(),
-						'model'      => $model,
-						'tool'       => $name,
-						'parameters' => $args,
-						'result'     => $result,
-						'status'     => $result['success'] ?? false ? 'success' : 'error',
-					)
-				);
-
-				$tool_results[] = array(
-					'id'      => $call_id,
-					'name'    => $name,
-					'content' => wp_json_encode( $result ),
-				);
-			}
-
-			// Feed results back.
-			$messages[] = array(
-				'role'       => 'assistant',
-				'content'    => $turn_content,
-				'tool_calls' => $this->tool_calls_for_messages( $pending_calls ),
-			);
-
-			foreach ( $tool_results as $result ) {
-				$messages[] = array(
-					'role'         => 'tool',
-					'tool_call_id' => $result['id'] ?? '',
-					'content'      => $result['content'],
-				);
+			if ( Provider_Interface::EVENT_TOOL_CALL === $type && isset( $event['tool_call'] ) ) {
+				$pending_calls[] = $event['tool_call'];
 			}
 		}
 
-		return array(
-			'response'        => __( 'Maximum tool-call turns reached. Try a simpler request.', 'smarto-smart-mcp' ),
-			'conversation_id' => $conversation_id,
+		$job['content'] .= $turn_content;
+		$repo->add_message( $conversation_id, 'assistant', $turn_content, $model );
+
+		if ( empty( $pending_calls ) ) {
+			$audit->log(
+				array(
+					'user_id'  => (int) $wp_user->ID,
+					'provider' => $provider_id,
+					'model'    => $model,
+					'prompt'   => $text,
+					'result'   => $job['content'],
+					'status'   => 'success',
+				)
+			);
+
+			$response = (string) $job['content'];
+			if ( mb_strlen( $response ) > $this->max_response_length ) {
+				$response = mb_substr( $response, 0, $this->max_response_length ) . "\n\n... (truncated)";
+			}
+
+			return array(
+				'response'        => $response,
+				'conversation_id' => $conversation_id,
+			);
+		}
+
+		// Notify the channel once the AI actually starts a task.
+		if ( empty( $job['acknowledged'] ) && '' !== $recipient_id ) {
+			$this->on_task_started( $recipient_id );
+			$job['acknowledged'] = true;
+		}
+
+		// Process tool calls.
+		foreach ( $pending_calls as $call ) {
+			$call_id = (string) ( $call['id'] ?? '' );
+			$name    = sanitize_key( (string) $call['name'] );
+			$args    = is_array( $call['arguments'] ) ? $call['arguments'] : array();
+			$tool    = $registry->get( $name );
+			if ( $tool && ! $registry->is_available( $tool ) ) {
+				$tool = null; // Turned off for this channel: treated as unknown.
+			}
+
+			$job['last_tools'][] = $name;
+
+			if ( ! $tool ) {
+				$tool_results[] = array(
+					'id'      => $call_id,
+					'name'    => $name,
+					'content' => wp_json_encode(
+						array(
+							'success' => false,
+							'error'   => __( 'Unknown tool.', 'smarto-smart-mcp' ),
+						)
+					),
+				);
+				continue;
+			}
+
+			$decision = $checker->check(
+				$tool,
+				$args,
+				$wp_user,
+				$this->get_permission_policy_override(),
+				$this->get_allow_critical_override()
+			);
+
+			// Same content-only limit as MCP clients when an administrator account is used.
+			if ( ! \SmartMCP\Mcp\Mcp_Auth::external_tool_allowed( $tool, $wp_user ) ) {
+				$decision = array(
+					'status' => Permission_Checker::BLOCK,
+					'reason' => \SmartMCP\Mcp\Mcp_Server::content_only_hint(),
+				);
+			}
+
+			if ( Permission_Checker::BLOCK === $decision['status'] ) {
+				$tool_results[] = array(
+					'id'      => $call_id,
+					'name'    => $name,
+					'content' => wp_json_encode(
+						array(
+							'success' => false,
+							'error'   => $decision['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' ),
+						)
+					),
+				);
+				$audit->log(
+					array(
+						'user_id'    => (int) $wp_user->ID,
+						'provider'   => $provider_id,
+						'model'      => $model,
+						'tool'       => $name,
+						'parameters' => $args,
+						'status'     => 'blocked',
+					)
+				);
+				continue;
+			}
+
+			if ( Permission_Checker::REQUIRES_APPROVAL === $decision['status'] ) {
+				$approvals      = new Approval_Manager();
+				$approval_id    = $approvals->create( (int) $wp_user->ID, $name, $args );
+				$asked          = $approval_id && $this->on_approval_requested( $recipient_id, (int) $approval_id, $name, $args );
+				$tool_results[] = array(
+					'id'      => $call_id,
+					'name'    => $name,
+					'content' => wp_json_encode(
+						array(
+							'success'     => false,
+							'error'       => $asked
+								? __( 'Waiting for the user: they were sent Approve and Deny buttons for this action. In one short sentence, say what you want to do and that it runs when they tap Approve. Do not call the tool again.', 'smarto-smart-mcp' )
+								: __( 'This action needs approval from an administrator in Smart MCP > Settings > Waiting for approval. Once approved it runs automatically; tell the user and do not try again.', 'smarto-smart-mcp' ),
+							'approval_id' => $approval_id,
+						)
+					),
+				);
+				continue;
+			}
+
+			// Execute.
+			$result = \SmartMCP\Tools\Tool_Runner::run( $tool, $args, $wp_user );
+
+			$audit->log(
+				array(
+					'user_id'    => (int) $wp_user->ID,
+					'provider'   => $provider_id,
+					'model'      => $model,
+					'tool'       => $name,
+					'parameters' => $args,
+					'result'     => $result,
+					'status'     => $result['success'] ?? false ? 'success' : 'error',
+				)
+			);
+
+			$tool_results[] = array(
+				'id'      => $call_id,
+				'name'    => $name,
+				'content' => wp_json_encode( $result ),
+			);
+		}
+
+		// Feed results back.
+		$job['messages'][] = array(
+			'role'       => 'assistant',
+			'content'    => $turn_content,
+			'tool_calls' => $this->tool_calls_for_messages( $pending_calls ),
 		);
+
+		foreach ( $tool_results as $result ) {
+			$job['messages'][] = array(
+				'role'         => 'tool',
+				'tool_call_id' => $result['id'] ?? '',
+				'content'      => $result['content'],
+			);
+		}
+
+		return null;
 	}
 
 	/**
