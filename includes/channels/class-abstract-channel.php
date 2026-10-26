@@ -39,6 +39,28 @@ abstract class Abstract_Channel implements Channel_Interface {
 	protected int $max_response_length = 4000;
 
 	/**
+	 * Seconds a typing indicator stays visible on the platform. It is sent
+	 * again after this long while the AI is still working.
+	 *
+	 * @var int
+	 */
+	protected int $typing_interval = 4;
+
+	/**
+	 * When the typing indicator was last sent.
+	 *
+	 * @var float
+	 */
+	private float $typing_sent_at = 0.0;
+
+	/**
+	 * Set while a typing indicator is being sent from inside another request.
+	 *
+	 * @var bool
+	 */
+	private bool $typing_in_progress = false;
+
+	/**
 	 * Resolve a WP user for this channel.
 	 *
 	 * Messaging channels are remote, so they share the external MCP actor:
@@ -127,18 +149,15 @@ abstract class Abstract_Channel implements Channel_Interface {
 		}
 		$repo->add_message( $conversation_id, 'user', $text );
 
-		$messages = array(
+		$messages = array_merge(
 			array(
-				'role'    => 'system',
-				'content' => $this->system_prompt(),
+				array(
+					'role'    => 'system',
+					'content' => $this->system_prompt(),
+				),
 			),
+			self::recent_history( $repo->get_messages( $conversation_id ) )
 		);
-		foreach ( $repo->get_messages( $conversation_id ) as $msg ) {
-			$messages[] = array(
-				'role'    => $msg->role,
-				'content' => (string) $msg->content,
-			);
-		}
 
 		return array(
 			'user_id'         => (int) $wp_user->ID,
@@ -153,6 +172,55 @@ abstract class Abstract_Channel implements Channel_Interface {
 			'acknowledged'    => false,
 			'last_tools'      => array(),
 		);
+	}
+
+	/**
+	 * The newest messages that fit the history budget, oldest first. When
+	 * older messages are left out, the AI is told so it can suggest /new.
+	 *
+	 * @param array<int, object> $rows Stored messages, oldest first.
+	 * @return array<int, array{role: string, content: string}>
+	 */
+	public static function recent_history( array $rows ): array {
+		/**
+		 * Filters how many tokens of earlier conversation a messaging channel
+		 * sends to the AI. About four characters make one token.
+		 *
+		 * @param int $tokens Token budget.
+		 */
+		$budget = max( 2000, (int) apply_filters( 'smartmcp_channel_history_tokens', 24000 ) ) * 4;
+		$kept   = array();
+		$used   = 0;
+
+		foreach ( array_reverse( $rows ) as $row ) {
+			$content = (string) $row->content;
+			$length  = mb_strlen( $content );
+			if ( $kept && $used + $length > $budget ) {
+				break;
+			}
+			$used  += $length;
+			$kept[] = array(
+				'role'    => (string) $row->role,
+				'content' => $content,
+			);
+		}
+
+		$kept = array_reverse( $kept );
+		while ( $kept && 'user' !== $kept[0]['role'] && count( $kept ) > 1 ) {
+			array_shift( $kept );
+		}
+
+		if ( count( $kept ) < count( $rows ) ) {
+			array_unshift(
+				$kept,
+				array(
+					'role'    => 'system',
+					'content' => 'Earlier messages in this chat were left out to stay within the memory limit. If the user refers to something you no longer see, say so briefly and suggest sending /new to start a fresh conversation.',
+				)
+			);
+		}
+
+		return $kept;
 	}
 
 	/**
@@ -198,6 +266,7 @@ abstract class Abstract_Channel implements Channel_Interface {
 		$audit    = new Audit_Logger();
 		$registry = Tool_Registry::get_instance();
 		$registry->set_channel( $this->get_id() );
+		\SmartMCP\Services\Change_Tracker::set_session( $this->get_id() . '-' . $conversation_id );
 		$checker = new Permission_Checker();
 		$tools   = $registry->to_provider_definitions();
 
@@ -205,23 +274,31 @@ abstract class Abstract_Channel implements Channel_Interface {
 		$pending_calls = array();
 		$tool_results  = array();
 
-		foreach ( $provider->stream_chat( $job['messages'], $tools, array( 'model' => $model ) ) as $event ) {
-			$type = $event['type'] ?? '';
+		// The user sees "typing..." for as long as the AI is thinking.
+		$this->keep_typing( $recipient_id );
+		$typing = $this->start_typing_while_waiting( $recipient_id );
 
-			if ( Provider_Interface::EVENT_ERROR === $type ) {
-				return array(
-					'response'        => $event['message'] ?? 'Unknown error.',
-					'conversation_id' => $conversation_id,
-				);
-			}
+		try {
+			foreach ( $provider->stream_chat( $job['messages'], $tools, array( 'model' => $model ) ) as $event ) {
+				$type = $event['type'] ?? '';
 
-			if ( Provider_Interface::EVENT_DELTA === $type ) {
-				$turn_content .= $event['content'] ?? '';
-			}
+				if ( Provider_Interface::EVENT_ERROR === $type ) {
+					return array(
+						'response'        => $event['message'] ?? 'Unknown error.',
+						'conversation_id' => $conversation_id,
+					);
+				}
 
-			if ( Provider_Interface::EVENT_TOOL_CALL === $type && isset( $event['tool_call'] ) ) {
-				$pending_calls[] = $event['tool_call'];
+				if ( Provider_Interface::EVENT_DELTA === $type ) {
+					$turn_content .= $event['content'] ?? '';
+				}
+
+				if ( Provider_Interface::EVENT_TOOL_CALL === $type && isset( $event['tool_call'] ) ) {
+					$pending_calls[] = $event['tool_call'];
+				}
 			}
+		} finally {
+			$this->stop_typing_while_waiting( $typing );
 		}
 
 		$job['content'] .= $turn_content;
@@ -267,6 +344,7 @@ abstract class Abstract_Channel implements Channel_Interface {
 			}
 
 			$job['last_tools'][] = $name;
+			$this->keep_typing( $recipient_id );
 
 			if ( ! $tool ) {
 				$tool_results[] = array(
@@ -383,6 +461,71 @@ abstract class Abstract_Channel implements Channel_Interface {
 	}
 
 	/**
+	 * Send the typing indicator again once the last one has run out.
+	 *
+	 * @param string $recipient_id Platform-specific recipient identifier.
+	 */
+	protected function keep_typing( string $recipient_id ): void {
+		if ( '' === $recipient_id || microtime( true ) - $this->typing_sent_at < $this->typing_interval ) {
+			return;
+		}
+		$this->typing_sent_at = microtime( true );
+		$this->send_typing( $recipient_id );
+	}
+
+	/**
+	 * Keep the typing indicator going while the AI provider request runs.
+	 *
+	 * The provider answers in one long request, so the indicator would run out
+	 * after a few seconds. WordPress's `http_api_curl` hook lets us ask cURL for
+	 * progress updates on that request, and each update renews the indicator
+	 * once it is due. Hosts without cURL simply see it less often.
+	 *
+	 * @param string $recipient_id Platform-specific recipient identifier.
+	 * @return callable|null The hook callback, for stop_typing_while_waiting().
+	 */
+	private function start_typing_while_waiting( string $recipient_id ): ?callable {
+		if ( '' === $recipient_id || ! defined( 'CURLOPT_XFERINFOFUNCTION' ) ) {
+			return null;
+		}
+
+		$on_progress = function () use ( $recipient_id ): int {
+			if ( ! $this->typing_in_progress ) {
+				$this->typing_in_progress = true;
+				$this->keep_typing( $recipient_id );
+				$this->typing_in_progress = false;
+			}
+			return 0; // Keep the transfer going.
+		};
+
+		$hook = function ( $handle ) use ( $on_progress ): void {
+			// Not on the typing request itself.
+			if ( $this->typing_in_progress ) {
+				return;
+			}
+			// phpcs:disable WordPress.WP.AlternativeFunctions.curl_curl_setopt -- Adds a progress callback to the WordPress HTTP API request through its own http_api_curl hook.
+			curl_setopt( $handle, CURLOPT_NOPROGRESS, false );
+			curl_setopt( $handle, CURLOPT_XFERINFOFUNCTION, $on_progress );
+			// phpcs:enable WordPress.WP.AlternativeFunctions.curl_curl_setopt
+		};
+
+		add_action( 'http_api_curl', $hook );
+
+		return $hook;
+	}
+
+	/**
+	 * Remove the hook added by start_typing_while_waiting().
+	 *
+	 * @param callable|null $hook Hook callback.
+	 */
+	private function stop_typing_while_waiting( ?callable $hook ): void {
+		if ( null !== $hook ) {
+			remove_action( 'http_api_curl', $hook );
+		}
+	}
+
+	/**
 	 * Hook fired when the AI begins executing a task (makes a tool call).
 	 * Channels may override this to send an instant acknowledgment.
 	 *
@@ -418,7 +561,7 @@ abstract class Abstract_Channel implements Channel_Interface {
 				'You can directly perform actions on the site using the tools available to you.',
 				'',
 				'Rules:',
-				'- An instant acknowledgment is sent when a task starts. DO NOT say "On it" or "Working". Just proceed directly with the task.',
+				'- The user sees a typing indicator while you work. DO NOT say "On it" or "Working". Just proceed directly with the task.',
 				'- If a tool requires approval, call it anyway. Approval is handled automatically.',
 				'- Keep responses concise. Messaging apps prefer brief messages.',
 				'- After completing an action, confirm what you did in 1-2 sentences.',

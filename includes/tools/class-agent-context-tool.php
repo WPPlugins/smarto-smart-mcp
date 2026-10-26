@@ -146,6 +146,10 @@ class Agent_Context_Tool extends Abstract_Tool {
 			array(
 				'edit_existing_elementor_pages' => did_action( 'elementor/loaded' ) && $offered( 'elementor_page_build' ),
 				'elementor_diagnostics'         => did_action( 'elementor/loaded' ) && $offered( 'elementor_page_settings' ),
+				'elementor_v4_design'           => \SmartMCP\Services\Elementor_Props::available() && $offered( 'elementor_design' ),
+				'undo_conversation'             => $offered( 'undo_changes' ),
+				'safe_edit_live_pages'          => $offered( 'safe_edit' ),
+				'quality_check'                 => $offered( 'content_check' ),
 				'wp_cli'                        => $offered( 'wp_cli' ),
 				'error_logs'                    => $offered( 'error_log_read' ),
 				'plugin_management'             => $offered( 'plugin_activate' ),
@@ -163,6 +167,8 @@ class Agent_Context_Tool extends Abstract_Tool {
 				'theme'           => $active_theme,
 				'active_plugins'  => $active_plugins,
 				'elementor'       => $elementor,
+				'site_profile'    => \SmartMCP\Services\Site_Profile::build(),
+				'how_to_work'     => \SmartMCP\Rest\Rest_Chat_Controller::work_rules(),
 				'plugin_settings' => $plugin_settings,
 				'note'            => __( 'You have access to the Smart MCP tools for this site: content (posts, pages, comments, media, taxonomies, menus), read-only plugin and theme inspection, WooCommerce (when active), and Elementor page building. Use the most appropriate tool for each task.', 'smarto-smart-mcp' ),
 			)

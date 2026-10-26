@@ -31,6 +31,29 @@ class Smart_MCP_Admin {
 		add_action( 'admin_init', array( $this, 'maybe_redirect_to_onboarding' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_page_assets' ) );
 		add_action( 'admin_notices', array( $this, 'maybe_show_onboarding_notice' ) );
+		add_action( 'in_admin_header', array( $this, 'quiet_onboarding_notices' ) );
+	}
+
+	/**
+	 * Menu count of approval requests waiting, like the comments count.
+	 */
+	private static function pending_bubble(): string {
+		$count = current_user_can( 'manage_options' ) ? Settings_Page::pending_count() : 0;
+		if ( $count < 1 ) {
+			return '';
+		}
+		return ' <span class="awaiting-mod count-' . absint( $count ) . '"><span class="pending-count">' . absint( $count ) . '</span></span>';
+	}
+
+	/**
+	 * Keep the setup wizard focused: no notices from other plugins on it.
+	 */
+	public function quiet_onboarding_notices(): void {
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( self::SLUG_ONBOARDING === $page ) {
+			remove_all_actions( 'admin_notices' );
+			remove_all_actions( 'all_admin_notices' );
+		}
 	}
 
 	/**
@@ -130,7 +153,7 @@ class Smart_MCP_Admin {
 		add_submenu_page(
 			self::SLUG_CHAT,
 			__( 'Settings', 'smarto-smart-mcp' ),
-			__( 'Settings', 'smarto-smart-mcp' ),
+			__( 'Settings', 'smarto-smart-mcp' ) . self::pending_bubble(),
 			'manage_options',
 			self::SLUG_SETTINGS,
 			array( new Settings_Page(), 'render_page' )

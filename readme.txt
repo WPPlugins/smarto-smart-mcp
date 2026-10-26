@@ -4,7 +4,7 @@ Tags: ai, chat, mcp, assistant, claude
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -35,6 +35,11 @@ https://youtu.be/pWnBJ_nltuM
 * **Revisions and custom fields**: list, compare and restore revisions, read and update public custom fields of posts and terms, and find and replace text inside a post.
 * **Comments**: read, write, reply and moderate comments in bulk.
 * **Elementor pages**: build pages with native Elementor widgets, and set the page template from chat.
+* **Elementor 4 design**: create color and font tokens, global classes and site-wide tag styles, style any element per device and hover state, and add entrance and scroll animations. Styles are plain values checked against Elementor's own rules, never CSS code.
+* **Checks its own work**: after every change the AI looks for empty headings, buttons or images, missing alt text, heading order, broken internal links and hand-typed colors, and fixes what it caused. Run the same check on any page, or audit the whole site in batches.
+* **Undo a whole conversation**: every post and page the AI changes in a chat gets a restore point. Ask it to undo, and everything from that chat goes back, including Elementor designs. Posts it created move to the trash.
+* **Safe edits for live pages**: bigger changes happen on a private draft copy with a preview link, and go live only when you say so.
+* **Knows your site**: the AI reads your builder, brand colors, fonts, design tokens, main menu and your own instructions before it builds, so new pages match the rest of the site.
 * **Inspect plugins and themes**: search installed and WordPress.org plugins and themes, and read details, compatibility and abandoned-plugin info from chat.
 * **Telegram bot**: chat with your site from Telegram through a bot.
 * **Multiple AI providers**: OpenAI, Anthropic (Claude), Google Gemini, OpenRouter and any OpenAI-compatible endpoint. API keys are encrypted at rest with sodium and never shown again.

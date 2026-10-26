@@ -191,5 +191,7 @@
 		} );
 	}
 
-	loadApprovals();
+	if ( listEl ) {
+		loadApprovals();
+	}
 } )();

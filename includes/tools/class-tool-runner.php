@@ -7,6 +7,9 @@
 
 namespace SmartMCP\Tools;
 
+use SmartMCP\Services\Change_Tracker;
+use SmartMCP\Services\Elementor_Props;
+use SmartMCP\Services\Page_Checker;
 use WP_User;
 
 // Exit if accessed directly.
@@ -82,11 +85,76 @@ final class Tool_Runner {
 	 * @return array<string, mixed>
 	 */
 	public static function run( Tool_Interface $tool, array $arguments, WP_User $user ): array {
+		$track = ! self::$stack && Tool_Interface::RISK_LOW !== $tool->get_risk_level() && 'undo_changes' !== $tool->get_name();
+		if ( $track ) {
+			Change_Tracker::start( $user );
+		}
+
 		self::$stack[] = spl_object_id( $tool );
+		$touched       = array();
 		try {
-			return $tool->execute( $arguments, $user );
+			$result = $tool->execute( $arguments, $user );
 		} finally {
 			array_pop( self::$stack );
+			if ( $track ) {
+				$touched = Change_Tracker::finish();
+			}
 		}
+
+		$warnings = self::$stack ? array() : Elementor_Props::take_warnings();
+		if ( $warnings ) {
+			$result['style_warnings'] = array_slice( $warnings, 0, 15 );
+		}
+
+		return $touched && ! empty( $result['success'] ) ? self::after_change( $result, $touched ) : $result;
+	}
+
+	/**
+	 * Tell the AI about problems on the pages it just changed, and when a page
+	 * is open in an editor, so it can fix them before replying.
+	 *
+	 * @param array<string, mixed> $result  Tool result.
+	 * @param int[]                $touched Changed post ids.
+	 * @return array<string, mixed>
+	 */
+	private static function after_change( array $result, array $touched ): array {
+		$checker = new Page_Checker();
+		$checks  = array();
+		$open    = array();
+
+		foreach ( $touched as $post_id ) {
+			$type = get_post_type( $post_id );
+			if ( ! $type || ! in_array( $type, array( 'page', 'post', 'elementor_library', 'product' ), true ) ) {
+				continue;
+			}
+			if ( Change_Tracker::open_in_editor( $post_id ) ) {
+				$open[] = $post_id;
+			}
+			if ( count( $checks ) < 2 ) {
+				$issues = $checker->serious( $post_id );
+				if ( $issues ) {
+					$checks[] = array(
+						'post_id' => $post_id,
+						'issues'  => $issues,
+					);
+				}
+			}
+		}
+
+		if ( $checks ) {
+			$result['self_check'] = array(
+				'pages' => $checks,
+				'note'  => __( 'Automatic check of the changed page. Fix issues your change caused before you reply, and mention any others briefly. content_check gives the full list.', 'smarto-smart-mcp' ),
+			);
+		}
+		if ( $open ) {
+			$result['editor_open'] = sprintf(
+				/* translators: %s: post ids. */
+				__( 'Page %s is open in an editor right now. Tell the user to reload the editor before saving there, or the editor will overwrite this change.', 'smarto-smart-mcp' ),
+				implode( ', ', array_map( static fn( $id ) => '#' . $id, $open ) )
+			);
+		}
+
+		return $result;
 	}
 }

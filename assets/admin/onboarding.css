@@ -709,3 +709,119 @@
 		grid-template-columns: 1fr;
 	}
 }
+
+/* Layout: centered wizard. */
+.smcp-onboarding {
+	margin: 0 auto;
+}
+
+/* The hidden attribute always wins over button display rules. */
+.smcp-onboarding [hidden] {
+	display: none !important;
+}
+
+/* Stepper: filled progress line and checked finished steps. */
+.smcp-onboarding-steps::after {
+	content: '';
+	position: absolute;
+	left: 10%;
+	top: 16px;
+	height: 2px;
+	width: calc( 80% * var( --smcp-progress, 0 ) );
+	background: var( --smcp-primary );
+	z-index: 0;
+	transition: width 0.35s ease;
+}
+
+.smcp-onboarding-steps::before {
+	left: 10%;
+	right: 10%;
+}
+
+.smcp-onboarding-step-item.is-done .smcp-onboarding-step-dot {
+	position: relative;
+	color: transparent;
+}
+
+.smcp-onboarding-step-item.is-done .smcp-onboarding-step-dot::after {
+	content: '';
+	position: absolute;
+	left: 50%;
+	top: 45%;
+	width: 6px;
+	height: 11px;
+	border: solid #fff;
+	border-width: 0 2px 2px 0;
+	transform: translate( -50%, -50% ) rotate( 45deg );
+}
+
+.smcp-onboarding-step-item.is-done .smcp-onboarding-step-label {
+	color: var( --smcp-text-main );
+}
+
+/* Provider cards: monogram badge. */
+.smcp-choice-icon {
+	display: inline-grid;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	margin-bottom: 10px;
+	border-radius: 9px;
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+	font-size: 13px;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+
+.smcp-choice-icon[data-provider-icon='openai'] { background: #ecfdf5; color: #047857; }
+.smcp-choice-icon[data-provider-icon='anthropic'] { background: #fff7ed; color: #c2410c; }
+.smcp-choice-icon[data-provider-icon='gemini'] { background: #eff6ff; color: #1d4ed8; }
+.smcp-choice-icon[data-provider-icon='openrouter'] { background: #f5f3ff; color: #6d28d9; }
+.smcp-choice-icon[data-provider-icon='custom'] { background: #f1f5f9; color: #334155; }
+
+.smcp-choice-card {
+	box-shadow: var( --smcp-shadow-sm );
+}
+
+.smcp-choice-card:hover {
+	transform: translateY( -1px );
+	box-shadow: var( --smcp-shadow-md );
+}
+
+.smcp-choice-card:focus-visible,
+.smcp-onboarding-step-dot:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+/* Summary: change links. */
+.smcp-onboarding-summary-row {
+	align-items: center;
+}
+
+.smcp-onboarding-summary-value {
+	margin-left: auto;
+}
+
+.smcp-onboarding-summary-change {
+	font-size: 12px;
+	text-decoration: none;
+}
+
+.smcp-onboarding-summary-change:hover {
+	text-decoration: underline;
+}
+
+.smcp-save-status.error {
+	color: #b91c1c;
+	font-weight: 600;
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	.smcp-onboarding-steps::after,
+	.smcp-choice-card:hover {
+		transition: none;
+		transform: none;
+	}
+}

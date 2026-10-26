@@ -1,12 +1,14 @@
 <?php
 /**
- * Elementor global settings — update colors, typography, flush CSS, global classes.
+ * Elementor global settings: colors, typography, CSS cache, global classes.
  *
  * @package SmartMCP
  */
 
 namespace SmartMCP\Tools;
 
+use SmartMCP\Services\Elementor_Classes;
+use SmartMCP\Services\Elementor_Props;
 use WP_User;
 
 /**
@@ -33,7 +35,7 @@ class Elementor_Global_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Manage Elementor global settings: update colors, typography, flush CSS cache, manage global CSS classes.', 'smarto-smart-mcp' );
+		return __( 'Manage Elementor global settings: kit colors and typography, CSS cache, Elementor 4 global classes and default tag styles. Styles are plain values per CSS property, never CSS code.', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -59,21 +61,30 @@ class Elementor_Global_Tool extends Abstract_Tool {
 					'description' => __( 'Typography settings: {key: {family, size, weight}} pairs.', 'smarto-smart-mcp' ),
 				),
 				'class_id'  => array(
-					'type'        => 'integer',
-					'description' => __( 'Global class ID (update/delete).', 'smarto-smart-mcp' ),
+					'type'        => 'string',
+					'description' => __( 'Global class id or name (update/delete).', 'smarto-smart-mcp' ),
 				),
 				'class_name' => array(
 					'type'        => 'string',
-					'description' => __( 'Global CSS class name (create/update).', 'smarto-smart-mcp' ),
+					'description' => __( 'Global class name, e.g. card-title (create, or rename on update).', 'smarto-smart-mcp' ),
 				),
-				'css'       => array(
+				'styles'    => array(
+					'type'        => 'object',
+					'description' => __( 'Plain style values by CSS property, e.g. {"color": "#1a73e8", "font-size": "18px", "padding": "16px 24px"}. Use {"variable": "token-label"} to reference a design token. No CSS code. Used by create/update_global_class and update_default_styles.', 'smarto-smart-mcp' ),
+				),
+				'breakpoint' => array(
 					'type'        => 'string',
-					'description' => __( 'CSS rules for the global class.', 'smarto-smart-mcp' ),
+					'description' => __( 'Breakpoint for the styles: desktop (default), tablet, mobile.', 'smarto-smart-mcp' ),
+				),
+				'state'     => array(
+					'type'        => 'string',
+					'enum'        => array( 'hover', 'focus', 'active' ),
+					'description' => __( 'Optional state for the styles.', 'smarto-smart-mcp' ),
 				),
 				'order'     => array(
 					'type'        => 'array',
 					'items'       => array( 'type' => 'string' ),
-					'description' => __( 'Ordered global class IDs (reorder_classes).', 'smarto-smart-mcp' ),
+					'description' => __( 'Ordered global class ids or names (reorder_classes).', 'smarto-smart-mcp' ),
 				),
 				'tag'       => array(
 					'type'        => 'string',
@@ -277,190 +288,81 @@ class Elementor_Global_Tool extends Abstract_Tool {
 	}
 
 	/**
-	 * List global CSS classes (Elementor 4.0+ Class Manager).
+	 * List Elementor 4 global classes with readable styles.
 	 *
 	 * @return array<string, mixed>
 	 */
 	private function list_global_classes(): array {
-		$classes = array();
-
-		// Elementor 4 stores global classes as a custom post type with a
-		// repository. Read it when available.
-		if ( class_exists( '\Elementor\Modules\GlobalClasses\Global_Classes_Repository' ) ) {
-			try {
-				$repository = \Elementor\Modules\GlobalClasses\Global_Classes_Repository::make();
-				$collection = $repository->all();
-				$items      = $collection->get_items()->all();
-
-				foreach ( $items as $id => $item ) {
-					$classes[] = array(
-						'id'   => (string) ( $item['id'] ?? $id ),
-						'name' => $item['label'] ?? $item['name'] ?? (string) ( $item['id'] ?? $id ),
-						'css'  => $this->extract_class_css( $item ),
-					);
-				}
-			} catch ( \Throwable $e ) {
-				// Fallback below.
-			}
+		if ( ! Elementor_Classes::available() ) {
+			return $this->success( array( 'classes' => array(), 'available' => false ) );
 		}
 
-		// Legacy fallback: check for global classes in post meta.
-		if ( empty( $classes ) ) {
-			$kit_id = $this->get_kit_id();
-			if ( $kit_id ) {
-				$stored = get_post_meta( $kit_id, '_elementor_global_classes', true );
-				if ( is_array( $stored ) ) {
-					foreach ( $stored as $id => $data ) {
-						$classes[] = array(
-							'id'   => $id,
-							'name' => $data['name'] ?? '',
-							'css'  => $data['css'] ?? '',
-						);
-					}
-				}
-			}
-		}
+		$classes = Elementor_Classes::all();
 
 		return $this->success( array(
-			'classes' => $classes,
-			'count'   => count( $classes ),
+			'classes'   => $classes,
+			'count'     => count( $classes ),
+			'available' => true,
 		) );
 	}
 
 	/**
-	 * Best-effort CSS extraction from an Elementor global class item.
-	 *
-	 * @param array<string, mixed> $item Global class item.
-	 * @return string
-	 */
-	private function extract_class_css( array $item ): string {
-		if ( isset( $item['css'] ) && is_string( $item['css'] ) ) {
-			return $item['css'];
-		}
-
-		if ( isset( $item['styles'] ) && ( is_array( $item['styles'] ) || is_string( $item['styles'] ) ) ) {
-			return is_string( $item['styles'] ) ? $item['styles'] : (string) wp_json_encode( $item['styles'] );
-		}
-
-		return '';
-	}
-
-	/**
-	 * Create a global CSS class.
+	 * Create a global class from plain style values.
 	 *
 	 * @param array $args Arguments.
 	 * @return array<string, mixed>
 	 */
 	private function create_global_class( array $args ): array {
-		$class_name = isset( $args['class_name'] ) ? sanitize_text_field( (string) $args['class_name'] ) : '';
-		$css        = isset( $args['css'] ) ? (string) $args['css'] : '';
+		$name   = isset( $args['class_name'] ) ? (string) $args['class_name'] : '';
+		$styles = isset( $args['styles'] ) && is_array( $args['styles'] ) ? $args['styles'] : array();
 
-		if ( '' === $class_name || '' === $css ) {
-			return $this->error( __( 'class_name and css are required.', 'smarto-smart-mcp' ) );
+		if ( '' === $name || ! $styles ) {
+			return $this->error( __( 'class_name and styles are required.', 'smarto-smart-mcp' ) );
 		}
 
-		$kit_id = $this->get_kit_id();
-		if ( ! $kit_id ) {
-			return $this->error( __( 'No active Elementor kit found.', 'smarto-smart-mcp' ) );
-		}
+		$result = Elementor_Classes::create( $name, $styles, $this->breakpoint( $args ), $this->state( $args ) );
 
-		$stored = get_post_meta( $kit_id, '_elementor_global_classes', true );
-		if ( ! is_array( $stored ) ) {
-			$stored = array();
-		}
-
-		$id = count( $stored ) + 1;
-		$stored[ $id ] = array(
-			'name' => $class_name,
-			'css'  => $css,
-		);
-
-		update_post_meta( $kit_id, '_elementor_global_classes', $stored );
-		$this->flush_css();
-
-		return $this->success( array(
-			'created' => true,
-			'id'      => $id,
-			'name'    => $class_name,
-		) );
+		return is_wp_error( $result ) ? $this->error( $result->get_error_message() ) : $this->success( array( 'created' => true ) + $result );
 	}
 
 	/**
-	 * Update a global CSS class.
+	 * Update a global class name or styles.
 	 *
 	 * @param array $args Arguments.
 	 * @return array<string, mixed>
 	 */
 	private function update_global_class( array $args ): array {
-		$class_id   = (int) ( $args['class_id'] ?? 0 );
-		$class_name = isset( $args['class_name'] ) ? sanitize_text_field( (string) $args['class_name'] ) : null;
-		$css        = isset( $args['css'] ) ? (string) $args['css'] : null;
-
-		if ( ! $class_id ) {
-			return $this->error( __( 'class_id is required.', 'smarto-smart-mcp' ) );
+		$needle = (string) ( $args['class_id'] ?? '' );
+		if ( '' === $needle ) {
+			return $this->error( __( 'class_id is required (the class id or name).', 'smarto-smart-mcp' ) );
 		}
 
-		$kit_id = $this->get_kit_id();
-		if ( ! $kit_id ) {
-			return $this->error( __( 'No active Elementor kit found.', 'smarto-smart-mcp' ) );
-		}
+		$label  = isset( $args['class_name'] ) ? (string) $args['class_name'] : null;
+		$styles = isset( $args['styles'] ) && is_array( $args['styles'] ) ? $args['styles'] : null;
+		$result = Elementor_Classes::update( $needle, $label, $styles, $this->breakpoint( $args ), $this->state( $args ) );
 
-		$stored = get_post_meta( $kit_id, '_elementor_global_classes', true );
-		if ( ! is_array( $stored ) || ! isset( $stored[ $class_id ] ) ) {
-			return $this->error( __( 'Global class not found.', 'smarto-smart-mcp' ) );
-		}
-
-		if ( null !== $class_name ) {
-			$stored[ $class_id ]['name'] = $class_name;
-		}
-		if ( null !== $css ) {
-			$stored[ $class_id ]['css'] = $css;
-		}
-
-		update_post_meta( $kit_id, '_elementor_global_classes', $stored );
-		$this->flush_css();
-
-		return $this->success( array(
-			'updated' => true,
-			'id'      => $class_id,
-		) );
+		return is_wp_error( $result ) ? $this->error( $result->get_error_message() ) : $this->success( array( 'updated' => true ) + $result );
 	}
 
 	/**
-	 * Delete a global CSS class.
+	 * Delete a global class.
 	 *
 	 * @param array $args Arguments.
 	 * @return array<string, mixed>
 	 */
 	private function delete_global_class( array $args ): array {
-		$class_id = (int) ( $args['class_id'] ?? 0 );
-
-		if ( ! $class_id ) {
-			return $this->error( __( 'class_id is required.', 'smarto-smart-mcp' ) );
+		$needle = (string) ( $args['class_id'] ?? '' );
+		if ( '' === $needle ) {
+			return $this->error( __( 'class_id is required (the class id or name).', 'smarto-smart-mcp' ) );
 		}
 
-		$kit_id = $this->get_kit_id();
-		if ( ! $kit_id ) {
-			return $this->error( __( 'No active Elementor kit found.', 'smarto-smart-mcp' ) );
-		}
+		$result = Elementor_Classes::delete( $needle );
 
-		$stored = get_post_meta( $kit_id, '_elementor_global_classes', true );
-		if ( ! is_array( $stored ) || ! isset( $stored[ $class_id ] ) ) {
-			return $this->error( __( 'Global class not found.', 'smarto-smart-mcp' ) );
-		}
-
-		unset( $stored[ $class_id ] );
-		update_post_meta( $kit_id, '_elementor_global_classes', $stored );
-		$this->flush_css();
-
-		return $this->success( array(
-			'deleted' => true,
-			'id'      => $class_id,
-		) );
+		return is_wp_error( $result ) ? $this->error( $result->get_error_message() ) : $this->success( array( 'deleted' => true ) + $result );
 	}
 
 	/**
-	 * Reorder global classes by ID.
+	 * Reorder global classes.
 	 *
 	 * @param array $args Arguments.
 	 * @return array<string, mixed>
@@ -472,31 +374,13 @@ class Elementor_Global_Tool extends Abstract_Tool {
 			return $this->error( __( 'order array is required.', 'smarto-smart-mcp' ) );
 		}
 
-		$order = array_values( array_map( 'strval', $order ) );
+		$result = Elementor_Classes::reorder( array_map( 'strval', $order ) );
 
-		if ( class_exists( '\Elementor\Modules\GlobalClasses\Global_Classes_Repository' ) ) {
-			try {
-				$repository = \Elementor\Modules\GlobalClasses\Global_Classes_Repository::make();
-				$repository->update_order_and_labels( $order, array() );
-				$this->flush_css();
-
-				return $this->success( array(
-					'reordered' => true,
-					'order'     => $order,
-				) );
-			} catch ( \Throwable $e ) {
-				// Fall back to the legacy meta path below.
-			}
-		}
-
-		return $this->success( array(
-			'reordered' => false,
-			'message'   => __( 'Global class reordering is only available with the Elementor 4 global classes module.', 'smarto-smart-mcp' ),
-		) );
+		return is_wp_error( $result ) ? $this->error( $result->get_error_message() ) : $this->success( array( 'reordered' => true ) + $result );
 	}
 
 	/**
-	 * Get site-wide default styles.
+	 * Get site-wide default styles for HTML tags.
 	 *
 	 * @param array $args Arguments.
 	 * @return array<string, mixed>
@@ -509,11 +393,17 @@ class Elementor_Global_Tool extends Abstract_Tool {
 		try {
 			$repository = \Elementor\Modules\DefaultStyles\Default_Styles_Repository::make();
 			$tag        = isset( $args['tag'] ) ? sanitize_key( (string) $args['tag'] ) : '';
+			$items      = '' === $tag ? $repository->all() : array( $tag => $repository->get( $tag ) );
+			$styles     = array();
 
-			$styles = '' === $tag ? $repository->all() : $repository->get( $tag );
+			foreach ( (array) $items as $item_tag => $item ) {
+				if ( is_array( $item ) ) {
+					$styles[ $item_tag ] = Elementor_Classes::readable_variants( (array) ( $item['variants'] ?? array() ) );
+				}
+			}
 
 			return $this->success( array(
-				'styles'    => $styles ?: array(),
+				'styles'    => $styles,
 				'tag'       => $tag,
 				'available' => true,
 			) );
@@ -523,28 +413,39 @@ class Elementor_Global_Tool extends Abstract_Tool {
 	}
 
 	/**
-	 * Update a site-wide default style for an HTML tag.
+	 * Set site-wide default styles for an HTML tag from plain values.
 	 *
 	 * @param array $args Arguments.
 	 * @return array<string, mixed>
 	 */
 	private function update_default_styles( array $args ): array {
-		$tag = isset( $args['tag'] ) ? sanitize_key( (string) $args['tag'] ) : '';
-		$css = isset( $args['css'] ) ? (string) $args['css'] : '';
+		$tag    = isset( $args['tag'] ) ? sanitize_key( (string) $args['tag'] ) : '';
+		$styles = isset( $args['styles'] ) && is_array( $args['styles'] ) ? $args['styles'] : array();
 
-		if ( '' === $tag ) {
-			return $this->error( __( 'tag is required.', 'smarto-smart-mcp' ) );
+		if ( '' === $tag || ! $styles ) {
+			return $this->error( __( 'tag and styles are required.', 'smarto-smart-mcp' ) );
 		}
 
-		if ( ! class_exists( '\Elementor\Modules\DefaultStyles\Default_Styles_Repository' ) ) {
+		if ( ! class_exists( '\Elementor\Modules\DefaultStyles\Default_Styles_Repository' ) || ! Elementor_Props::available() ) {
 			return $this->error( __( 'Default styles are not available in this Elementor version.', 'smarto-smart-mcp' ) );
+		}
+
+		$converted = Elementor_Props::style_props( $styles );
+		if ( $converted['errors'] ) {
+			return $this->error( Elementor_Classes::props_error( $converted['errors'] )->get_error_message() );
 		}
 
 		try {
 			$repository = \Elementor\Modules\DefaultStyles\Default_Styles_Repository::make();
-			$updated    = $repository->put( $tag, array( 'css' => $css ) );
+			$current    = $repository->get( $tag );
+			$variants   = Elementor_Props::merge_variant(
+				is_array( $current ) ? (array) ( $current['variants'] ?? array() ) : array(),
+				$converted['props'],
+				$this->breakpoint( $args ),
+				$this->state( $args )
+			);
 
-			if ( ! $updated ) {
+			if ( ! $repository->put( $tag, array( 'type' => 'class', 'variants' => $variants ) ) ) {
 				return $this->error( __( 'Failed to update default style. The tag may not be allowed.', 'smarto-smart-mcp' ) );
 			}
 
@@ -557,5 +458,25 @@ class Elementor_Global_Tool extends Abstract_Tool {
 		} catch ( \Throwable $e ) {
 			return $this->error( __( 'Failed to update default style.', 'smarto-smart-mcp' ) );
 		}
+	}
+
+	/**
+	 * Breakpoint argument.
+	 *
+	 * @param array $args Arguments.
+	 */
+	private function breakpoint( array $args ): string {
+		$breakpoint = isset( $args['breakpoint'] ) ? sanitize_key( (string) $args['breakpoint'] ) : '';
+		return '' === $breakpoint ? 'desktop' : $breakpoint;
+	}
+
+	/**
+	 * State argument (hover, focus, active) or null.
+	 *
+	 * @param array $args Arguments.
+	 */
+	private function state( array $args ): ?string {
+		$state = isset( $args['state'] ) ? sanitize_key( (string) $args['state'] ) : '';
+		return in_array( $state, array( 'hover', 'focus', 'active' ), true ) ? $state : null;
 	}
 }

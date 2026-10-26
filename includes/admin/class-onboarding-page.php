@@ -24,7 +24,7 @@ class Onboarding_Page {
 	private const KEY_URLS = array(
 		'openai'     => 'https://platform.openai.com/api-keys',
 		'anthropic'  => 'https://console.anthropic.com/settings/keys',
-		'openrouter' => 'https://openrouter.ai/keys',
+		'openrouter' => 'https://openrouter.ai/keys', // phpcs:ignore PluginCheck.CodeAnalysis.AIProvider.DirectIntegration -- Link to the provider's API key page, not an API call.
 		'gemini'     => 'https://aistudio.google.com/apikey',
 	);
 
@@ -56,6 +56,7 @@ class Onboarding_Page {
 			'permission_policy' => (string) $settings['permission_policy'],
 			'allow_critical'    => (int) $settings['allow_critical'],
 			'allow_external'    => (int) $settings['allow_external_mcp'] && (int) $settings['mcp_enabled'],
+			'has_critical'      => self::has_critical_tools(),
 			'has_keys'          => $has_keys,
 			'models'            => $models,
 			'names'             => $providers,
@@ -69,6 +70,8 @@ class Onboarding_Page {
 				/* translators: %d: number of models. */
 				'connected'   => __( 'Connected. %d models available.', 'smarto-smart-mcp' ),
 				'needKey'     => __( 'Paste an API key first.', 'smarto-smart-mcp' ),
+				'needKeyOrSkip' => __( 'Paste an API key for this provider, or choose "Skip this step".', 'smarto-smart-mcp' ),
+				'change'      => __( 'Change', 'smarto-smart-mcp' ),
 				'keySaved'    => __( 'A key is already saved for this provider. Paste a new one only to replace it.', 'smarto-smart-mcp' ),
 				/* translators: %s: provider name. */
 				'getKey'      => __( 'Get a key from %s', 'smarto-smart-mcp' ),
@@ -182,6 +185,7 @@ class Onboarding_Page {
 		echo '<div class="smcp-choice-grid" role="radiogroup" aria-label="' . esc_attr__( 'AI provider', 'smarto-smart-mcp' ) . '">';
 		foreach ( $providers as $id => $label ) {
 			echo '<button type="button" class="smcp-choice-card" data-provider="' . esc_attr( $id ) . '" role="radio" aria-checked="false">';
+			echo '<span class="smcp-choice-icon" aria-hidden="true" data-provider-icon="' . esc_attr( $id ) . '">' . esc_html( self::monogram( $label ) ) . '</span>';
 			echo '<span class="smcp-choice-title">' . esc_html( $label ) . '</span>';
 			echo '<span class="smcp-choice-desc" data-key-state="' . esc_attr( $id ) . '"></span>';
 			echo '<span class="smcp-choice-check" aria-hidden="true"></span>';
@@ -295,6 +299,30 @@ class Onboarding_Page {
 		echo '</div>';
 		echo '</div>';
 		echo '</section>';
+	}
+
+	/**
+	 * Whether any registered tool is critical, so the toggle means something.
+	 */
+	private static function has_critical_tools(): bool {
+		foreach ( \SmartMCP\Tools\Tool_Registry::get_instance()->all() as $tool ) {
+			if ( \SmartMCP\Tools\Tool_Interface::RISK_CRITICAL === $tool->get_risk_level() ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * One or two letters for a provider badge.
+	 *
+	 * @param string $label Provider name.
+	 */
+	private static function monogram( string $label ): string {
+		$words = preg_split( '/[\s(]+/', trim( $label ) );
+		$words = is_array( $words ) ? array_values( array_filter( $words ) ) : array();
+		$first = mb_substr( $words[0] ?? '?', 0, 1 );
+		return mb_strtoupper( 'OpenRouter' === ( $words[0] ?? '' ) ? 'OR' : $first );
 	}
 
 	/**

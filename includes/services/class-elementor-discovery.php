@@ -30,7 +30,8 @@ class Elementor_Discovery {
 		}
 
 		try {
-			return (bool) \Elementor\Plugin::$instance->experiments->is_feature_active( 'atomic' );
+			$name = defined( '\Elementor\Modules\AtomicWidgets\Module::EXPERIMENT_NAME' ) ? \Elementor\Modules\AtomicWidgets\Module::EXPERIMENT_NAME : 'e_atomic_elements';
+			return (bool) \Elementor\Plugin::$instance->experiments->is_feature_active( $name );
 		} catch ( \Throwable $e ) {
 			return false;
 		}

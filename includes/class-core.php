@@ -131,6 +131,8 @@ final class Core {
 
 		// AI tools never store HTML or code widgets, custom CSS/JS or unsafe links in Elementor data.
 		Services\Elementor_Sanitizer::register();
+		// Restore points so every AI change can be undone per conversation.
+		Services\Change_Tracker::register();
 		// Repairs Elementor page settings that older versions saved as JSON text.
 		Services\Elementor_Page_Settings::register();
 
@@ -402,6 +404,10 @@ final class Core {
 			new Elementor_Global_Tool(),
 			new Elementor_Component_Tool(),
 			new Elementor_Advanced_Tool(),
+			new Tools\Elementor_Design_Tool(),
+			new Tools\Content_Check_Tool(),
+			new Tools\Undo_Changes_Tool(),
+			new Tools\Safe_Edit_Tool(),
 			// Agent context & uploads.
 			new Agent_Context_Tool(),
 			new Upload_Link_Tool(),

@@ -28,3 +28,7 @@ foreach ( $smartmcp_tables as $smartmcp_table ) {
 delete_option( 'smartmcp_settings' );
 delete_option( 'smartmcp_api_keys' );
 delete_option( 'smartmcp_db_version' );
+delete_option( 'smartmcp_undo_sessions' );
+
+// Remove restore points saved for undo.
+delete_post_meta_by_key( '_smartmcp_undo' );

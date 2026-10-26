@@ -136,6 +136,7 @@ class Rest_Chat_Controller extends Rest_Base {
 
 		$registry  = Tool_Registry::get_instance();
 		$registry->set_channel( 'chat' );
+		\SmartMCP\Services\Change_Tracker::set_session( 'chat-' . $conversation_id );
 		$tools     = $registry->to_provider_definitions();
 		$checker   = new Permission_Checker();
 		$approvals = new Approval_Manager();
@@ -439,6 +440,27 @@ class Rest_Chat_Controller extends Rest_Base {
 				'- Each request has a limited time on the server. Some hosts stop requests after 30 to 60 seconds.',
 				'- If a task touches many items (for example editing dozens of posts) or needs many steps (for example building a long page), do it in small batches of a few items per reply, then tell the user what is done and offer to continue.',
 				'- If the user asks for something very large in one go, say briefly that you will work through it in parts so the page does not time out.',
+				'',
+				self::work_rules(),
+			)
+		);
+	}
+
+	/**
+	 * How to work on the site: follow its design, check results, keep live
+	 * pages safe and let the user go back. Shared with agent_context.
+	 */
+	public static function work_rules(): string {
+		return implode(
+			"\n",
+			array(
+				'Working on the site:',
+				'- Before building or redesigning a page, call agent_context once and use its site_profile: the builder pages use, brand colors, fonts, design tokens and classes. Reuse them instead of typing new colors or fonts.',
+				'- When a tool result has self_check issues, fix the ones your change caused before you reply, and mention the rest in one short sentence.',
+				'- If a result says editor_open, tell the user to reload the editor before saving there.',
+				'- For a bigger change to a published page, use safe_edit: work on the copy, share the preview link, publish when the user agrees.',
+				'- For a job with more than about five changes, first list the steps in a few short lines and ask once, then do them in small batches.',
+				'- If the user wants to go back, use undo_changes. Every change in this conversation can be undone.',
 			)
 		);
 	}

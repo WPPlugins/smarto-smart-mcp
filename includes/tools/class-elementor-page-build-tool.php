@@ -37,7 +37,7 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Build a complete Elementor page from a JSON structure. Without page_id it creates a new page. With page_id it edits that existing page instead: mode "replace" (default) swaps the whole layout, mode "append" adds the sections after the current ones. The previous layout is backed up first. The saved layout is read back and verified.', 'smarto-smart-mcp' );
+		return __( 'Build a complete Elementor page from a JSON structure. Without page_id it creates a new page. With page_id it edits that existing page instead: mode "replace" (default) swaps the whole layout, mode "append" adds the sections after the current ones. The previous layout is backed up first. The saved layout is read back and verified. Elementor 4 (atomic) pages: use elType e-flexbox or e-div-block for layout and widgetType e-heading, e-paragraph, e-button, e-image and so on. Give their settings as plain values (title, paragraph, text, tag, link {destination}, image {src: {id}}) and add a styles object per node with plain CSS values, e.g. {"desktop": {"font-size": "64px", "background-image": 20, "background-size": "cover"}, "mobile": {"font-size": "38px"}, "hover": {"color": "#9B2C5F"}}. Everything is converted and checked against the Elementor schema in one call.', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -75,12 +75,16 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 							),
 							'elType'     => array(
 								'type'        => 'string',
-								'enum'        => array( 'section', 'column', 'container', 'widget' ),
-								'description' => __( 'Element type. Prefer "container" when Flexbox Container mode is active.', 'smarto-smart-mcp' ),
+								'enum'        => array( 'section', 'column', 'container', 'widget', 'e-flexbox', 'e-div-block', 'e-grid' ),
+								'description' => __( 'Element type. Prefer "container" for classic pages, and e-flexbox or e-div-block for Elementor 4 (atomic) layouts.', 'smarto-smart-mcp' ),
 							),
 							'widgetType' => array(
 								'type'        => 'string',
-								'description' => __( 'Required for widget nodes (e.g. heading, text-editor, button, image).', 'smarto-smart-mcp' ),
+								'description' => __( 'Required for widget nodes (e.g. heading, text-editor, button, image, or e-heading, e-paragraph, e-button, e-image).', 'smarto-smart-mcp' ),
+							),
+							'styles'     => array(
+								'type'        => 'object',
+								'description' => __( 'Elementor 4 nodes only: plain CSS values for this element, flat for desktop or grouped by desktop, tablet, mobile, hover. No CSS code.', 'smarto-smart-mcp' ),
 							),
 							'settings'   => array(
 								'type'        => 'object',

@@ -68,8 +68,9 @@
 		$$( '.smcp-onboarding-step-item' ).forEach( function ( item ) {
 			var n2 = Number( item.dataset.stepItem );
 			item.classList.toggle( 'is-active', n2 === current );
-			item.classList.toggle( 'is-complete', n2 < current );
+			item.classList.toggle( 'is-done', n2 < current );
 		} );
+		$( '.smcp-onboarding-steps' ).style.setProperty( '--smcp-progress', ( ( current - 1 ) / ( TOTAL - 1 ) ).toFixed( 3 ) );
 		$( '#smcp-onboarding-back' ).hidden = 1 === current;
 		$( '#smcp-onboarding-skip' ).hidden = 2 !== current;
 		var next = $( '#smcp-onboarding-continue' );
@@ -89,8 +90,14 @@
 		if ( 2 === n ) {
 			var key = $( '#smcp-onboarding-api-key' ).value.trim();
 			var model = $( '#smcp-onboarding-model' ).value.trim();
-			var body = { provider: S.provider, default_model: model };
-			body[ S.provider + '_model' ] = model;
+			if ( ! key && ! S.has_keys[ S.provider ] && 'custom' !== S.provider ) {
+				return Promise.reject( new Error( t.needKeyOrSkip ) );
+			}
+			var body = { provider: S.provider };
+			if ( model ) {
+				body.default_model = model;
+				body[ S.provider + '_model' ] = model;
+			}
 			if ( key ) {
 				body.api_keys = {};
 				body.api_keys[ S.provider ] = key;
@@ -103,7 +110,7 @@
 					S.has_keys[ S.provider ] = true;
 					$( '#smcp-onboarding-api-key' ).value = '';
 				}
-				S.model = model;
+				S.model = model || S.model;
 			} );
 		}
 		if ( 3 === n ) {
@@ -133,24 +140,35 @@
 		}
 		btn.disabled = true;
 		setStatus( t.saving );
-		saveStep( current ).then( function () {
-			show( current + 1 );
-		} ).catch( function () {
-			setStatus( t.saveFailed, true );
-		} ).then( function () {
+		goTo( current + 1 ).then( function () {
 			btn.disabled = false;
 		} );
 	} );
+
+	// Save the current step before moving forward, so nothing typed is lost.
+	function goTo( n ) {
+		if ( n <= current ) {
+			show( n );
+			return Promise.resolve();
+		}
+		setStatus( t.saving );
+		return saveStep( current ).then( function () {
+			show( n );
+		} ).catch( function ( err ) {
+			setStatus( err && err.message === t.needKeyOrSkip ? t.needKeyOrSkip : t.saveFailed, true );
+		} );
+	}
 	$( '#smcp-onboarding-back' ).addEventListener( 'click', function () {
 		show( current - 1 );
 	} );
 	$( '#smcp-onboarding-skip' ).addEventListener( 'click', function () {
 		show( current + 1 );
 	} );
-	$$( '[data-goto]' ).forEach( function ( dot ) {
-		dot.addEventListener( 'click', function () {
-			show( Number( dot.dataset.goto ) );
-		} );
+	root.addEventListener( 'click', function ( event ) {
+		var target = event.target.closest( '[data-goto]' );
+		if ( target ) {
+			goTo( Number( target.dataset.goto ) );
+		}
 	} );
 
 	// ---------- AI step.
@@ -198,6 +216,13 @@
 			$( '#smcp-onboarding-model' ).value = '';
 			updateProvider();
 		} );
+	} );
+
+	$( '#smcp-onboarding-api-key' ).addEventListener( 'keydown', function ( event ) {
+		if ( 'Enter' === event.key ) {
+			event.preventDefault();
+			$( '#smcp-onboarding-test' ).click();
+		}
 	} );
 
 	$( '#smcp-onboarding-test' ).addEventListener( 'click', function () {
@@ -260,12 +285,15 @@
 		list.innerHTML = '';
 		var name = S.names[ S.provider ] || S.provider;
 		var ai = S.has_keys[ S.provider ] || 'custom' === S.provider ? name + ( S.model ? ', ' + S.model : '' ) : t.notSet;
-		[
-			[ t.aiChat, ai ],
-			[ t.policy, ( t.policyNames || {} )[ S.permission_policy ] || S.permission_policy ],
-			[ t.critical, S.allow_critical ? t.yes : t.no ],
-			[ t.clients, S.allow_external ? t.yes : t.no ]
-		].forEach( function ( row ) {
+		var rows = [
+			[ t.aiChat, ai, 2 ],
+			[ t.policy, ( t.policyNames || {} )[ S.permission_policy ] || S.permission_policy, 3 ]
+		];
+		if ( S.has_critical ) {
+			rows.push( [ t.critical, S.allow_critical ? t.yes : t.no, 3 ] );
+		}
+		rows.push( [ t.clients, S.allow_external ? t.yes : t.no, 4 ] );
+		rows.forEach( function ( row ) {
 			var li = document.createElement( 'li' );
 			li.className = 'smcp-onboarding-summary-row';
 			var label = document.createElement( 'span' );
@@ -274,8 +302,14 @@
 			var value = document.createElement( 'span' );
 			value.className = 'smcp-onboarding-summary-value';
 			value.textContent = row[ 1 ];
+			var change = document.createElement( 'button' );
+			change.type = 'button';
+			change.className = 'button-link smcp-onboarding-summary-change';
+			change.dataset.goto = row[ 2 ];
+			change.textContent = t.change;
 			li.appendChild( label );
 			li.appendChild( value );
+			li.appendChild( change );
 			list.appendChild( li );
 		} );
 	}
@@ -288,6 +322,7 @@
 	}
 	select( policyCards, 'data-policy', S.permission_policy );
 	critical.checked = !! S.allow_critical;
+	$( '.smcp-toggle-group' ).hidden = ! S.has_critical;
 	external.checked = !! S.allow_external;
 	updateProvider();
 	show( 1 );

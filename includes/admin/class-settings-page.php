@@ -94,6 +94,14 @@ class Settings_Page {
 
 		$this->render_scope( $settings, $policies );
 
+		// Approvals only matter when something waits or a policy can ask; when
+		// something waits it goes first so it is seen.
+		$pending        = self::pending_count();
+		$show_approvals = $pending > 0 || 'full_control' !== $policy;
+		if ( $pending > 0 ) {
+			$this->render_approvals();
+		}
+
 		// ---------- Permissions.
 		echo '<section class="smcp-card" id="smcp-permissions">';
 		$this->render_card_header( __( 'Permissions', 'smarto-smart-mcp' ), __( 'Reading and other low-risk actions always run. Choose what happens to changes and risky actions.', 'smarto-smart-mcp' ) );
@@ -143,11 +151,9 @@ class Settings_Page {
 		echo '</div>';
 		echo '</section>';
 
-		// ---------- Approvals.
-		echo '<section class="smcp-card" id="smcp-approvals">';
-		$this->render_card_header( __( 'Waiting for approval', 'smarto-smart-mcp' ), __( 'Only used with the Standard or Strict policy. The Chat page and the Telegram bot ask you with Approve and Deny buttons right where you are chatting. Requests from Claude, ChatGPT and other AI clients wait here, and anything you have not answered yet is listed too. Approving runs the action right away.', 'smarto-smart-mcp' ) );
-		echo '<div class="smcp-approvals-list" id="smcp-approvals-list" aria-live="polite"></div>';
-		echo '</section>';
+		if ( $show_approvals && 0 === $pending ) {
+			$this->render_approvals();
+		}
 
 		/**
 		 * Fires after the settings, for add-ons that offer settings for the
@@ -157,6 +163,38 @@ class Settings_Page {
 
 		echo '</div>';
 		echo '</div>';
+	}
+
+	/**
+	 * Requests from AI clients that wait for an administrator.
+	 */
+	private function render_approvals(): void {
+		echo '<section class="smcp-card" id="smcp-approvals">';
+		$this->render_card_header( __( 'Waiting for approval', 'smarto-smart-mcp' ), __( 'Claude, ChatGPT and other AI clients cannot show the Approve button of your site, so their requests wait here. The Chat page and the Telegram bot ask you right where you chat. Approving runs the action right away.', 'smarto-smart-mcp' ) );
+		echo '<div class="smcp-approvals-list" id="smcp-approvals-list" aria-live="polite"></div>';
+		echo '</section>';
+	}
+
+	/**
+	 * Number of approval requests still waiting and not expired.
+	 */
+	public static function pending_count(): int {
+		static $count = null;
+		if ( null === $count ) {
+			$manager = new \SmartMCP\Permissions\Approval_Manager();
+			$count   = 0;
+			foreach ( $manager->list(
+				array(
+					'status' => 'pending',
+					'limit'  => 50,
+				)
+			) as $approval ) {
+				if ( ! $manager->is_expired( (int) $approval->id ) ) {
+					++$count;
+				}
+			}
+		}
+		return $count;
 	}
 
 	/**

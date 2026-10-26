@@ -38,12 +38,58 @@ final class Elementor_Sanitizer {
 	private const BLOCKED_KEYS = array( 'custom_css', 'custom_js', 'custom_attributes', '_attributes', 'scroll_snap_custom_css' );
 
 	/**
+	 * Set while existing content is copied or restored, not written by the AI.
+	 *
+	 * @var bool
+	 */
+	private static bool $paused = false;
+
+	/**
+	 * Run a copy or restore of existing content without filtering it.
+	 *
+	 * @param callable $callback Callback.
+	 * @return mixed
+	 */
+	public static function without( callable $callback ) {
+		$was          = self::$paused;
+		self::$paused = true;
+		try {
+			return $callback();
+		} finally {
+			self::$paused = $was;
+		}
+	}
+
+	/**
+	 * Whether AI writes are being filtered right now.
+	 */
+	private static function active(): bool {
+		return ! self::$paused && ! Change_Tracker::is_restoring() && Tool_Runner::is_running_core();
+	}
+
+	/**
 	 * Hook the meta filters.
 	 */
 	public static function register(): void {
 		add_filter( 'sanitize_post_meta__elementor_data', array( self::class, 'filter_data' ) );
 		add_filter( 'sanitize_post_meta__elementor_page_settings', array( self::class, 'filter_settings' ) );
 		add_action( 'wp_loaded', array( self::class, 'register_for_post_types' ) );
+		add_action( 'updated_post_meta', array( self::class, 'refresh_styles' ), 10, 3 );
+		add_action( 'added_post_meta', array( self::class, 'refresh_styles' ), 10, 3 );
+	}
+
+	/**
+	 * Elementor 4 caches each page's element styles separately from its
+	 * classic CSS. Ask Elementor to rebuild them after the page data changes.
+	 *
+	 * @param int    $meta_id  Meta id.
+	 * @param int    $post_id  Post id.
+	 * @param string $meta_key Meta key.
+	 */
+	public static function refresh_styles( $meta_id, $post_id, $meta_key ): void {
+		if ( '_elementor_data' === $meta_key && did_action( 'elementor/loaded' ) ) {
+			do_action( 'elementor/atomic-widgets/styles/clear', array( 'local', (int) $post_id ) ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Elementor's own action that rebuilds its style cache.
+		}
 	}
 
 	/**
@@ -73,11 +119,11 @@ final class Elementor_Sanitizer {
 	 * @return mixed
 	 */
 	public static function filter_data( $value ) {
-		if ( ! Tool_Runner::is_running_core() ) {
+		if ( ! self::active() ) {
 			return $value;
 		}
 		if ( is_array( $value ) ) {
-			return self::elements( $value );
+			return self::elements( Elementor_Props::prepare_tree( $value ) );
 		}
 		if ( ! is_string( $value ) || '' === $value ) {
 			return $value;
@@ -86,7 +132,7 @@ final class Elementor_Sanitizer {
 		if ( ! is_array( $decoded ) ) {
 			return $value;
 		}
-		return (string) wp_json_encode( self::elements( $decoded ) );
+		return (string) wp_json_encode( self::elements( Elementor_Props::prepare_tree( $decoded ) ) );
 	}
 
 	/**
@@ -96,7 +142,7 @@ final class Elementor_Sanitizer {
 	 * @return mixed
 	 */
 	public static function filter_settings( $value ) {
-		if ( ! Tool_Runner::is_running_core() || ! is_array( $value ) ) {
+		if ( ! self::active() || ! is_array( $value ) ) {
 			return $value;
 		}
 		return self::settings( $value );
@@ -120,12 +166,38 @@ final class Elementor_Sanitizer {
 			if ( isset( $element['settings'] ) && is_array( $element['settings'] ) ) {
 				$element['settings'] = self::settings( $element['settings'] );
 			}
+			if ( isset( $element['styles'] ) && is_array( $element['styles'] ) ) {
+				$element['styles'] = self::styles( $element['styles'] );
+			}
 			if ( isset( $element['elements'] ) && is_array( $element['elements'] ) ) {
 				$element['elements'] = self::elements( $element['elements'] );
 			}
 			$clean[] = $element;
 		}
 		return $clean;
+	}
+
+	/**
+	 * Remove custom CSS from Elementor 4 style variants.
+	 *
+	 * @param array<string, mixed> $styles Styles keyed by style id.
+	 * @return array<string, mixed>
+	 */
+	public static function styles( array $styles ): array {
+		foreach ( $styles as $id => $style ) {
+			if ( ! is_array( $style ) || empty( $style['variants'] ) || ! is_array( $style['variants'] ) ) {
+				continue;
+			}
+			foreach ( $style['variants'] as $i => $variant ) {
+				if ( is_array( $variant ) ) {
+					$styles[ $id ]['variants'][ $i ]['custom_css'] = null;
+					if ( isset( $variant['props'] ) && is_array( $variant['props'] ) ) {
+						$styles[ $id ]['variants'][ $i ]['props'] = self::settings( $variant['props'] );
+					}
+				}
+			}
+		}
+		return $styles;
 	}
 
 	/**

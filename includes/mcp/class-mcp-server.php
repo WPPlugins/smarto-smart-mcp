@@ -10,7 +10,12 @@ namespace SmartMCP\Mcp;
 use SmartMCP\Audit\Audit_Logger;
 use SmartMCP\Permissions\Approval_Manager;
 use SmartMCP\Permissions\Permission_Checker;
+use SmartMCP\Services\Change_Tracker;
+use SmartMCP\Services\Elementor_Classes;
+use SmartMCP\Services\Elementor_Discovery;
+use SmartMCP\Services\Elementor_Props;
 use SmartMCP\Services\Progress_Tracker;
+use SmartMCP\Services\Site_Profile;
 use SmartMCP\Tools\Tool_Registry;
 use WP_User;
 
@@ -46,6 +51,7 @@ class Mcp_Server {
 		$id     = $request['id'] ?? null;
 
 		Tool_Registry::get_instance()->set_channel( 'external' );
+		Change_Tracker::set_session( 'mcp-' . $user->ID . '-' . gmdate( 'Ymd' ) );
 
 		// Notifications have no id and no response.
 		if ( 0 === strpos( $method, 'notifications/' ) ) {
@@ -57,6 +63,10 @@ class Mcp_Server {
 			'ping'             => array(),
 			'tools/list'       => $this->tools_list(),
 			'tools/call'       => $this->tools_call( $params, $user ),
+			'resources/list'   => $this->resources_list( $user ),
+			'resources/read'   => $this->resources_read( $params, $user ),
+			'resources/templates/list' => array( 'resourceTemplates' => array() ),
+			'prompts/list'     => array( 'prompts' => array() ),
 			default            => null,
 		};
 
@@ -123,6 +133,96 @@ class Mcp_Server {
 	private function tools_list(): array {
 		return array(
 			'tools' => Tool_Registry::get_instance()->to_mcp_definitions(),
+		);
+	}
+
+	/**
+	 * Read-only context documents.
+	 *
+	 * @return array<string, array{name: string, description: string, read: callable}>
+	 */
+	private function resources(): array {
+		$resources = array(
+			'smartmcp://site/profile' => array(
+				'name'        => __( 'Site profile', 'smarto-smart-mcp' ),
+				'description' => __( 'Site identity, the builder pages use, brand colors and fonts, main menu and the owner\'s instructions. Read before building or writing.', 'smarto-smart-mcp' ),
+				'read'        => array( Site_Profile::class, 'build' ),
+			),
+		);
+
+		if ( did_action( 'elementor/loaded' ) ) {
+			$resources['smartmcp://elementor/design-system'] = array(
+				'name'        => __( 'Elementor design system', 'smarto-smart-mcp' ),
+				'description' => __( 'Kit colors and fonts, design tokens and global classes with their styles.', 'smarto-smart-mcp' ),
+				'read'        => static fn(): array => Site_Profile::design() + array( 'classes' => Elementor_Classes::all() ),
+			);
+			$resources['smartmcp://elementor/widgets']       = array(
+				'name'        => __( 'Elementor widgets', 'smarto-smart-mcp' ),
+				'description' => __( 'Widgets available on this site, classic and Elementor 4.', 'smarto-smart-mcp' ),
+				'read'        => array( Elementor_Discovery::class, 'all_widgets' ),
+			);
+			if ( Elementor_Props::available() ) {
+				$resources['smartmcp://elementor/style-properties'] = array(
+					'name'        => __( 'Elementor 4 style properties', 'smarto-smart-mcp' ),
+					'description' => __( 'Style properties elementor_design and elementor_global accept, and the kind of value each takes.', 'smarto-smart-mcp' ),
+					'read'        => array( Elementor_Props::class, 'describe_style_schema' ),
+				);
+			}
+		}
+
+		return $resources;
+	}
+
+	/**
+	 * MCP resources/list.
+	 *
+	 * @param WP_User $user User.
+	 * @return array<string, mixed>
+	 */
+	private function resources_list( WP_User $user ): array {
+		if ( ! user_can( $user, 'edit_posts' ) ) {
+			return array( 'resources' => array() );
+		}
+		$list = array();
+		foreach ( $this->resources() as $uri => $resource ) {
+			$list[] = array(
+				'uri'         => $uri,
+				'name'        => $resource['name'],
+				'description' => $resource['description'],
+				'mimeType'    => 'application/json',
+			);
+		}
+		return array( 'resources' => $list );
+	}
+
+	/**
+	 * MCP resources/read.
+	 *
+	 * @param array<string, mixed> $params Parameters (uri).
+	 * @param WP_User              $user   User.
+	 * @return array<string, mixed>
+	 */
+	private function resources_read( array $params, WP_User $user ): array {
+		$uri       = isset( $params['uri'] ) ? (string) $params['uri'] : '';
+		$resources = $this->resources();
+
+		if ( ! user_can( $user, 'edit_posts' ) || ! isset( $resources[ $uri ] ) ) {
+			return array(
+				'error' => array(
+					'code'    => -32002,
+					'message' => 'Resource not found: ' . $uri,
+				),
+			);
+		}
+
+		return array(
+			'contents' => array(
+				array(
+					'uri'      => $uri,
+					'mimeType' => 'application/json',
+					'text'     => (string) wp_json_encode( call_user_func( $resources[ $uri ]['read'] ) ),
+				),
+			),
 		);
 	}
 

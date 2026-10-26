@@ -43,7 +43,7 @@ class Providers_Page {
 				'name'         => __( 'OpenRouter', 'smarto-smart-mcp' ),
 				'model_key'    => 'openrouter_model',
 				'has_base_url' => false,
-				'key_url'      => 'https://openrouter.ai/keys',
+				'key_url'      => 'https://openrouter.ai/keys', // phpcs:ignore PluginCheck.CodeAnalysis.AIProvider.DirectIntegration -- Link to the provider's API key page, not an API call.
 				'hint'         => __( 'One key for hundreds of models from many companies.', 'smarto-smart-mcp' ),
 			),
 			'gemini'     => array(

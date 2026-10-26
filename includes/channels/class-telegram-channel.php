@@ -157,6 +157,13 @@ class Telegram_Channel extends Abstract_Channel {
 			);
 		}
 
+		if ( str_starts_with( $text, '/' ) && $this->handle_command( $chat_id, $text ) ) {
+			return array(
+				'ok'      => true,
+				'handled' => true,
+			);
+		}
+
 		// Map to a WP user.
 		$wp_user = $this->resolve_wp_user();
 		if ( ! $wp_user ) {
@@ -191,11 +198,8 @@ class Telegram_Channel extends Abstract_Channel {
 			return;
 		}
 
-		// Send typing indicator.
-		$this->send_typing( $chat_id );
-
-		// Process through AI with conversation continuity. The "Got it!" acknowledgment
-		// is sent by on_task_started() only when the AI actually starts a task.
+		// Process through AI with conversation continuity. The chat shows
+		// "typing..." the whole time (see Abstract_Channel::keep_typing()).
 		$result = $this->process_message( $text, $wp_user, $this->get_active_conversation( $chat_id ), $chat_id );
 
 		// Persist the conversation id for follow-up messages.
@@ -205,6 +209,98 @@ class Telegram_Channel extends Abstract_Channel {
 
 		// Send the response.
 		$this->send_message( $chat_id, $result['response'] );
+	}
+
+	/**
+	 * Bot commands. Reset commands delete the chat's conversation so the next
+	 * message starts fresh. Unknown commands go to the AI as normal text.
+	 *
+	 * @param string $chat_id Telegram chat ID.
+	 * @param string $text    Message text starting with "/".
+	 * @return bool Whether the command was handled.
+	 */
+	private function handle_command( string $chat_id, string $text ): bool {
+		$command = strtolower( (string) strtok( substr( $text, 1 ), " @\n" ) );
+
+		if ( 'help' === $command ) {
+			$this->send_message( $chat_id, self::help_text() );
+			return true;
+		}
+
+		if ( ! in_array( $command, array( 'start', 'new', 'clear', 'clean', 'reset', 'stop' ), true ) ) {
+			return false;
+		}
+
+		$this->clear_conversation( $chat_id );
+		if ( 'start' === $command ) {
+			$this->register_commands();
+		}
+
+		$reply = match ( $command ) {
+			'start' => __( 'Hi! I am the AI assistant for your website. Ask me to write a post, update a page, check comments or look something up.', 'smarto-smart-mcp' ) . "\n\n" . self::help_text(),
+			'stop'  => __( 'Conversation ended and cleared. Send a message any time to start a new one.', 'smarto-smart-mcp' ),
+			default => __( 'Done. I cleared our previous conversation, so your next message starts fresh.', 'smarto-smart-mcp' ),
+		};
+		$this->send_message( $chat_id, $reply );
+		return true;
+	}
+
+	/**
+	 * Show the commands in Telegram's command menu.
+	 */
+	private function register_commands(): void {
+		$this->api(
+			'setMyCommands',
+			array(
+				'commands' => array(
+					array(
+						'command'     => 'new',
+						'description' => __( 'Start a fresh conversation', 'smarto-smart-mcp' ),
+					),
+					array(
+						'command'     => 'clear',
+						'description' => __( 'Clear the conversation', 'smarto-smart-mcp' ),
+					),
+					array(
+						'command'     => 'stop',
+						'description' => __( 'End and clear the conversation', 'smarto-smart-mcp' ),
+					),
+					array(
+						'command'     => 'help',
+						'description' => __( 'Show the commands', 'smarto-smart-mcp' ),
+					),
+				),
+			)
+		);
+	}
+
+	/**
+	 * The list of commands.
+	 */
+	private static function help_text(): string {
+		return implode(
+			"\n",
+			array(
+				__( 'I remember this conversation until you clear it. Commands:', 'smarto-smart-mcp' ),
+				__( '/new - start a fresh conversation', 'smarto-smart-mcp' ),
+				__( '/clear - clear the conversation', 'smarto-smart-mcp' ),
+				__( '/stop - end and clear the conversation', 'smarto-smart-mcp' ),
+				__( '/help - show these commands', 'smarto-smart-mcp' ),
+			)
+		);
+	}
+
+	/**
+	 * Delete the chat's conversation and forget it.
+	 *
+	 * @param string $chat_id Telegram chat ID.
+	 */
+	public function clear_conversation( string $chat_id ): void {
+		$conversation_id = $this->get_active_conversation( $chat_id );
+		if ( $conversation_id > 0 ) {
+			( new \SmartMCP\Conversations\Conversation_Repository() )->delete_conversation( $conversation_id );
+		}
+		delete_option( 'smartmcp_telegram_conversation_' . $chat_id );
 	}
 
 	/**
@@ -514,16 +610,6 @@ class Telegram_Channel extends Abstract_Channel {
 	}
 
 	/**
-	 * Send an instant acknowledgment when the AI begins a task.
-	 *
-	 * @param string $recipient_id Telegram chat ID.
-	 */
-	protected function on_task_started( string $recipient_id ): void {
-		// Non-blocking fire-and-forget to avoid delaying the actual AI processing.
-		$this->send_message( $recipient_id, __( 'Working on it...', 'smarto-smart-mcp' ), false );
-	}
-
-	/**
 	 * Test the Telegram connection.
 	 *
 	 * @return array<string, mixed> { success: bool, message: string }.
@@ -634,6 +720,7 @@ class Telegram_Channel extends Abstract_Channel {
 		$body = json_decode( wp_remote_retrieve_body( $response ), true );
 
 		if ( ! empty( $body['ok'] ) ) {
+			$this->register_commands();
 			return array(
 				'success' => true,
 				'message' => __( 'Webhook registered successfully.', 'smarto-smart-mcp' ),
