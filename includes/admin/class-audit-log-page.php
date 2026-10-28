@@ -140,10 +140,8 @@ class Audit_Log_Page {
 		);
 		?>
 		<div class="wrap">
-			<h1 class="wp-heading-inline"><?php esc_html_e( 'Audit Log', 'smarto-smart-mcp' ); ?></h1>
-			<a class="page-title-action" href="<?php echo esc_url( $export_url ); ?>"><?php esc_html_e( 'Export CSV', 'smarto-smart-mcp' ); ?></a>
 			<hr class="wp-header-end">
-			<p><?php esc_html_e( 'Every chat message and every tool call made through Smart MCP, from the chat, MCP clients and Telegram, with its result.', 'smarto-smart-mcp' ); ?></p>
+			<p class="smcp-audit-tools"><a class="button" href="<?php echo esc_url( $export_url ); ?>"><?php esc_html_e( 'Export CSV', 'smarto-smart-mcp' ); ?></a></p>
 
 			<?php
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only notice after a redirect.

@@ -110,16 +110,23 @@
 	// Rendering
 	// ---------------------------------------------------------------------
 
-	var sidebarEl, listEl, mainEl, messagesEl, inputEl, sendBtn, emptyEl;
+	var sidebarEl, listEl, mainEl, messagesEl, inputEl, sendBtn, emptyEl, checkBtn, bannerEl;
+	var hostCheck = null;
+	var workingTimer = null;
 
 	function buildLayout() {
 		root.className = 'smcp-chat';
 
-		var header = el( 'header', { class: 'smcp-chat-header' }, [
-			el( 'div', { class: 'smcp-chat-title' }, [
-				el( 'h1', {}, 'Smart MCP Chat' ),
-				el( 'p', {}, 'Ask your site anything. The AI can read, write and manage your content with your approval.' )
-			] ),
+		checkBtn = el( 'button', {
+			class: 'smcp-btn smcp-btn-secondary smcp-chat-check-btn',
+			type: 'button',
+			onclick: openSystemCheck
+		}, [ el( 'span', { class: 'smcp-chat-check-dot', 'aria-hidden': 'true' } ), 'System check' ] );
+		bannerEl = el( 'div', { class: 'smcp-chat-banner', hidden: 'hidden' } );
+
+		var header = el( 'div', { class: 'smcp-chat-header smcp-chat-toolbar' }, [
+			el( 'div', { class: 'smcp-chat-title' }, [] ),
+			checkBtn,
 			el( 'button', {
 				class: 'smcp-btn smcp-btn-primary',
 				onclick: newConversation
@@ -164,6 +171,7 @@
 		mainEl = el( 'div', { class: 'smcp-chat-main' }, [ messagesEl, composer ] );
 
 		root.appendChild( header );
+		root.appendChild( bannerEl );
 		root.appendChild( el( 'div', { class: 'smcp-chat-body' }, [ sidebarEl, mainEl ] ) );
 
 		inputEl = root.querySelector( '.smcp-chat-input' );
@@ -523,6 +531,11 @@
 
 		var controller = new AbortController();
 		state.streamAbort = controller;
+		state.startedAt = Date.now();
+		startWorkingTimer();
+
+		var gotEnd = false;
+		var sawWork = false;
 
 		fetch( restUrl + 'chat', {
 			method: 'POST',
@@ -535,7 +548,12 @@
 			signal: controller.signal
 		} ).then( function ( res ) {
 			if ( ! res.ok ) {
-				throw new Error( 'HTTP ' + res.status );
+				return res.text().then( function ( text ) {
+					throw failure( 'http', res.status, text );
+				} );
+			}
+			if ( ( res.headers.get( 'content-type' ) || '' ).indexOf( 'text/event-stream' ) === -1 ) {
+				throw failure( 'not-stream', res.status, '' );
 			}
 			return res.body.getReader();
 		} ).then( function ( reader ) {
@@ -544,19 +562,31 @@
 				if ( event === 'delta' ) {
 					full += data.content || '';
 				}
+				if ( event === 'done' || event === 'error' ) {
+					gotEnd = true;
+				}
+				if ( event === 'tool_result' || event === 'progress' ) {
+					sawWork = true;
+				}
 				return handleEvent( event, data, contentEl, function ( newId ) {
 					conversationId = newId;
 				} );
 			} );
+		} ).then( function () {
+			if ( ! gotEnd ) {
+				throw failure( 'cut', 200, '' );
+			}
 		} ).catch( function ( err ) {
 			if ( err.name === 'AbortError' ) {
 				return;
 			}
 			clearThinking( contentEl );
-			appendError( contentEl, /HTTP 50[24]/.test( String( err.message ) ) ?
-				'The server took too long and stopped the request. This happens on some hosting with big tasks. Try a smaller request, for example a few items at a time.' :
-				'The connection was interrupted. If you asked for a big task, try a smaller request. Otherwise, please try again.' );
+			if ( ! err.kind ) {
+				err = failure( 'cut', 0, '' );
+			}
+			appendProblem( contentEl, explainFailure( err, Date.now() - state.startedAt, sawWork ) );
 		} ).finally( function () {
+			stopWorkingTimer();
 			if ( full ) {
 				state.messages.push( { role: 'assistant', content: full } );
 			}
@@ -565,12 +595,348 @@
 			state.streamAbort = null;
 			setSendDisabled( false );
 			if ( clearThinking( contentEl ) ) {
-				appendError( contentEl, 'No reply came back. The task may have been too large for the server time limit. Try a smaller request.' );
+				appendProblem( contentEl, {
+					title: 'No reply came back',
+					text: 'The AI finished without writing an answer. Please send your message again, or ask in a different way.',
+					actions: [ 'retry' ]
+				} );
 			}
 			if ( conversationId && conversationId !== state.currentId ) {
 				state.currentId = conversationId;
 				loadConversations();
 			}
+		} );
+	}
+
+	/**
+	 * A failure with a kind, the HTTP status and the response body.
+	 */
+	function failure( kind, status, body ) {
+		var err = new Error( kind );
+		err.kind = kind;
+		err.status = status;
+		err.body = body || '';
+		return err;
+	}
+
+	function duration( ms ) {
+		var total = Math.round( ms / 1000 );
+		if ( total < 3 ) {
+			return 'a moment';
+		}
+		var min = Math.floor( total / 60 );
+		var sec = total % 60;
+		return min ? min + ' min ' + sec + ' s' : sec + ' seconds';
+	}
+
+	/**
+	 * Turn a failure into a title, a plain explanation and next steps.
+	 */
+	function explainFailure( err, elapsed, sawWork ) {
+		var saved = sawWork ? ' Steps the AI finished before that are saved; you can see them in Smart MCP > Audit Log.' : '';
+		var code = '';
+		try {
+			code = ( JSON.parse( err.body ) || {} ).code || '';
+		} catch ( e ) {
+			code = '';
+		}
+		if ( ! navigator.onLine ) {
+			return { title: 'You are offline', text: 'Your device lost its internet connection. Check it, then send the message again.', actions: [ 'retry' ] };
+		}
+		if ( 'rest_cookie_invalid_nonce' === code || 401 === err.status || 403 === err.status ) {
+			return { title: 'Your login session ended', text: 'WordPress needs you to sign in again. Reload this page, then send your message again.', actions: [ 'reload' ] };
+		}
+		if ( 404 === err.status ) {
+			return { title: 'The chat could not reach your site', text: 'The WordPress REST API (/wp-json/) is blocked or turned off, often by a security plugin or a server rule. Allow /wp-json/smart-mcp/ in that plugin, or ask your host.', actions: [ 'check' ] };
+		}
+		if ( 413 === err.status ) {
+			return { title: 'The message was too large', text: 'Your server refused a request this big. Send a shorter message or split the text into parts.', actions: [] };
+		}
+		if ( 429 === err.status ) {
+			return { title: 'Too many requests', text: 'Your host or a firewall is limiting requests to your site. Wait a minute, then try again.', actions: [ 'retry' ] };
+		}
+		if ( 500 === err.status ) {
+			return { title: 'Your site hit a server error', text: 'A PHP error stopped the request after ' + duration( elapsed ) + '. Your hosting error log has the details. If it keeps happening, contact your host or our support with the time it happened.' + saved, actions: [ 'retry', 'check' ] };
+		}
+		if ( err.status >= 502 && err.status <= 530 ) {
+			return { title: 'Your host stopped the request', text: 'The task ran for ' + duration( elapsed ) + ', longer than your hosting allows for one request.' + saved + ' Ask the AI to continue, or to do the job in smaller steps.', actions: [ 'continue', 'check' ] };
+		}
+		if ( 'not-stream' === err.kind ) {
+			return { title: 'Something blocked the reply', text: 'Your site answered with a web page instead of a chat reply. A security, cache or maintenance plugin may be intercepting /wp-json/. Exclude /wp-json/smart-mcp/ from it, or ask your host.', actions: [ 'check' ] };
+		}
+		if ( 'cut' === err.kind ) {
+			return { title: 'The connection closed before the AI finished', text: 'It closed after ' + duration( elapsed ) + '. Your host or a proxy probably limits how long one request can run.' + saved + ' Ask the AI to continue, or to work in smaller steps. The system check shows what your hosting allows.', actions: [ 'continue', 'check' ] };
+		}
+		return { title: 'Something went wrong', text: 'The request did not finish (' + ( err.status ? 'HTTP ' + err.status : err.message ) + '). Please try again.' + saved, actions: [ 'retry', 'check' ] };
+	}
+
+	/**
+	 * Show a problem card with next steps.
+	 */
+	function appendProblem( contentEl, problem ) {
+		clearThinking( contentEl );
+		closeTextBlock( contentEl );
+		var last = state.messages.filter( function ( m ) { return 'user' === m.role; } ).pop();
+		var labels = { retry: 'Try again', 'continue': 'Continue', check: 'Run system check', reload: 'Reload page' };
+		var buttons = ( problem.actions || [] ).map( function ( action ) {
+			return el( 'button', {
+				type: 'button',
+				class: 'smcp-btn ' + ( 'check' === action ? 'smcp-btn-secondary' : 'smcp-btn-primary' ),
+				onclick: function () {
+					if ( 'check' === action ) {
+						openSystemCheck();
+					} else if ( 'reload' === action ) {
+						window.location.reload();
+					} else if ( 'continue' === action ) {
+						sendMessage( 'Continue where you stopped. Work in small steps.' );
+					} else if ( last ) {
+						sendMessage( last.content );
+					}
+				}
+			}, labels[ action ] || action );
+		} );
+		var card = el( 'div', { class: 'smcp-chat-error smcp-chat-problem', role: 'alert' }, [
+			el( 'strong', {}, problem.title ),
+			el( 'p', {}, problem.text )
+		] );
+		if ( buttons.length ) {
+			card.appendChild( el( 'div', { class: 'smcp-chat-problem-actions' }, buttons ) );
+		}
+		contentEl.appendChild( card );
+		scrollToBottom();
+	}
+
+	/**
+	 * While a reply runs, show how long it has been working.
+	 */
+	function startWorkingTimer() {
+		stopWorkingTimer();
+		workingTimer = window.setInterval( function () {
+			var node = messagesEl.querySelector( '.smcp-chat-thinking' );
+			if ( ! node || ! state.startedAt ) {
+				return;
+			}
+			var seconds = Math.round( ( Date.now() - state.startedAt ) / 1000 );
+			var base = node.getAttribute( 'data-label' ) || node.textContent;
+			node.setAttribute( 'data-label', base );
+			node.textContent = seconds < 15 ? base : base + ' ' + duration( seconds * 1000 ) + ( seconds >= 45 ? '. Long tasks can take a few minutes; keep this page open.' : '' );
+		}, 1000 );
+	}
+
+	function stopWorkingTimer() {
+		if ( workingTimer ) {
+			window.clearInterval( workingTimer );
+			workingTimer = null;
+		}
+	}
+
+	// ---------------------------------------------------------------------
+	// System check
+	// ---------------------------------------------------------------------
+
+	function loadHostCheck() {
+		api( 'GET', 'host-check' ).then( function ( data ) {
+			hostCheck = data;
+			renderCheckState();
+		} ).catch( function () {} );
+	}
+
+	function renderCheckState() {
+		if ( ! hostCheck ) {
+			return;
+		}
+		checkBtn.setAttribute( 'data-status', hostCheck.summary );
+		var key = 'smcpCheckDismissed';
+		var dismissed = '';
+		try {
+			dismissed = window.localStorage.getItem( key ) || '';
+		} catch ( e ) {
+			dismissed = '';
+		}
+		var problems = hostCheck.checks.filter( function ( c ) { return 'ok' !== c.status; } );
+		var signature = problems.map( function ( c ) { return c.id + ':' + c.status; } ).join( ',' );
+		bannerEl.innerHTML = '';
+		if ( ! problems.length || dismissed === signature ) {
+			bannerEl.hidden = true;
+			return;
+		}
+		bannerEl.hidden = false;
+		bannerEl.className = 'smcp-chat-banner is-' + hostCheck.summary;
+		bannerEl.appendChild( el( 'span', {}, 'fail' === hostCheck.summary ?
+			'Your hosting can cut off longer AI tasks. See what to change for the best chat experience.' :
+			'Check your hosting settings once for the best chat experience.' ) );
+		bannerEl.appendChild( el( 'button', { type: 'button', class: 'smcp-btn smcp-btn-secondary', onclick: openSystemCheck }, 'View system check' ) );
+		bannerEl.appendChild( el( 'button', {
+			type: 'button',
+			class: 'smcp-chat-banner-close',
+			'aria-label': 'Dismiss',
+			onclick: function () {
+				try {
+					window.localStorage.setItem( key, signature );
+				} catch ( e ) {}
+				bannerEl.hidden = true;
+			}
+		}, '×' ) );
+	}
+
+	function openSystemCheck() {
+		var existing = document.querySelector( '.smcp-check-overlay' );
+		if ( existing ) {
+			existing.parentNode.removeChild( existing );
+		}
+		var body = el( 'div', { class: 'smcp-check-body' }, el( 'p', {}, 'Checking your server…' ) );
+		var testStatus = el( 'p', { class: 'smcp-check-test-status' }, 'Sends a reply in small parts for 30 seconds, like a long AI task.' );
+		var testBtn = el( 'button', { type: 'button', class: 'smcp-btn smcp-btn-primary' }, 'Run live reply test' );
+		var overlay;
+		var onKey;
+		var close = function () {
+			if ( overlay.parentNode ) {
+				overlay.parentNode.removeChild( overlay );
+			}
+			document.removeEventListener( 'keydown', onKey );
+			checkBtn.focus();
+		};
+		onKey = function ( e ) {
+			if ( 'Escape' === e.key ) {
+				close();
+			}
+		};
+		var closeBtn = el( 'button', { type: 'button', class: 'smcp-check-close', 'aria-label': 'Close', onclick: close }, '×' );
+		overlay = el( 'div', { class: 'smcp-check-overlay' }, [
+			el( 'div', { class: 'smcp-check-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'smcp-check-title' }, [
+				el( 'div', { class: 'smcp-check-head' }, [
+					el( 'div', {}, [
+						el( 'h2', { id: 'smcp-check-title' }, 'System check' ),
+						el( 'p', {}, 'What the chat needs from your hosting, compared with your server.' )
+					] ),
+					closeBtn
+				] ),
+				body,
+				el( 'div', { class: 'smcp-check-test' }, [ testBtn, testStatus ] ),
+				el( 'p', { class: 'smcp-check-foot' }, 'Your host can change most of these in its control panel. For very long jobs, Claude, ChatGPT and other AI apps connected on Smart MCP > Connect do not depend on these limits.' )
+			] )
+		] );
+		overlay.addEventListener( 'click', function ( e ) {
+			if ( e.target === overlay ) {
+				close();
+			}
+		} );
+		root.appendChild( overlay );
+		document.addEventListener( 'keydown', onKey );
+		closeBtn.focus();
+		testBtn.onclick = function () {
+			runStreamTest( testBtn, testStatus, body );
+		};
+		api( 'GET', 'host-check' ).then( function ( data ) {
+			hostCheck = data;
+			renderCheckState();
+			renderCheckTable( body );
+		} ).catch( function () {
+			body.innerHTML = '';
+			body.appendChild( el( 'p', {}, 'The check could not run. Reload the page and try again.' ) );
+		} );
+	}
+
+	function renderCheckTable( body ) {
+		var icons = { ok: '✓', warn: '!', fail: '✕' };
+		var names = { ok: 'Good', warn: 'Check', fail: 'Problem' };
+		body.innerHTML = '';
+		var rows = hostCheck.checks.map( function ( c ) {
+			var label = el( 'td', {}, [ el( 'strong', {}, c.label ) ] );
+			if ( 'ok' !== c.status && c.help ) {
+				label.appendChild( el( 'p', {}, c.help ) );
+			}
+			return el( 'tr', { class: 'is-' + c.status }, [
+				el( 'td', {}, [ el( 'span', { class: 'smcp-check-icon', title: names[ c.status ] || '' }, icons[ c.status ] || '' ) ] ),
+				label,
+				el( 'td', {}, c.recommended ),
+				el( 'td', {}, c.current )
+			] );
+		} );
+		body.appendChild( el( 'table', { class: 'smcp-check-table' }, [
+			el( 'thead', {}, el( 'tr', {}, [ el( 'th', {}, '' ), el( 'th', {}, 'Check' ), el( 'th', {}, 'Recommended' ), el( 'th', {}, 'Your site' ) ] ) ),
+			el( 'tbody', {}, rows )
+		] ) );
+	}
+
+	function hostName( headers ) {
+		var server = ( headers.get( 'server' ) || '' ).toLowerCase();
+		if ( headers.get( 'cf-ray' ) || 'cloudflare' === server ) {
+			return 'Cloudflare';
+		}
+		if ( 'hcdn' === server ) {
+			return 'Hostinger';
+		}
+		if ( headers.get( 'x-sucuri-id' ) ) {
+			return 'Sucuri';
+		}
+		if ( server.indexOf( 'litespeed' ) !== -1 ) {
+			return 'LiteSpeed';
+		}
+		return server.split( '/' )[ 0 ];
+	}
+
+	function runStreamTest( button, status, body ) {
+		button.disabled = true;
+		var start = Date.now();
+		var firstTick = 0;
+		var lastTick = 0;
+		var ticks = 0;
+		var done = false;
+		var server = '';
+		status.textContent = 'Testing… 0 of 30 seconds';
+		fetch( restUrl + 'host-check/stream', {
+			credentials: 'same-origin',
+			headers: { 'X-WP-Nonce': nonce }
+		} ).then( function ( res ) {
+			server = hostName( res.headers );
+			if ( ! res.ok || ! res.body ) {
+				throw failure( 'http', res.status, '' );
+			}
+			var reader = res.body.getReader();
+			var decoder = new TextDecoder();
+			var buffer = '';
+			var read = function () {
+				return reader.read().then( function ( chunk ) {
+					if ( chunk.done ) {
+						return;
+					}
+					buffer += decoder.decode( chunk.value );
+					var parts = buffer.split( '\n\n' );
+					buffer = parts.pop();
+					parts.forEach( function ( block ) {
+						if ( block.indexOf( 'event: tick' ) === 0 ) {
+							ticks++;
+							lastTick = Date.now();
+							firstTick = firstTick || lastTick;
+							status.textContent = 'Testing… ' + Math.round( ( lastTick - start ) / 1000 ) + ' of 30 seconds';
+						} else if ( block.indexOf( 'event: done' ) === 0 ) {
+							done = true;
+						}
+					} );
+					return read();
+				} );
+			};
+			return read();
+		} ).catch( function () {} ).then( function () {
+			var seconds = Math.round( ( ( lastTick || Date.now() ) - start ) / 1000 );
+			var buffered = ticks > 2 && ( lastTick - firstTick ) < 3000;
+			return api( 'POST', 'host-check/result', { complete: done, buffered: buffered, seconds: seconds, server: server } ).then( function ( data ) {
+				hostCheck = data;
+				renderCheckState();
+				renderCheckTable( body );
+				if ( done && ! buffered ) {
+					status.textContent = 'Live replies work on your hosting.';
+				} else if ( buffered ) {
+					status.textContent = 'Replies arrive all at once on your hosting. See the Live replies row.';
+				} else {
+					status.textContent = 'Your hosting closed the connection after ' + seconds + ' seconds. See the Live replies row.';
+				}
+			} );
+		} ).catch( function () {
+			status.textContent = 'The test could not finish. Reload the page and try again.';
+		} ).finally( function () {
+			button.disabled = false;
 		} );
 	}
 
@@ -826,5 +1192,6 @@
 
 	buildLayout();
 	loadConversations();
+	loadHostCheck();
 	inputEl.focus();
 })();

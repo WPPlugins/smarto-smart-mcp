@@ -91,10 +91,7 @@ class Onboarding_Page {
 			),
 		);
 
-		Page_Helpers::render_header(
-			__( 'Getting Started', 'smarto-smart-mcp' ),
-			__( 'Set up Smart MCP in a few minutes. Each step is saved as you go, and you can change everything later.', 'smarto-smart-mcp' )
-		);
+		echo '<div class="wrap"><hr class="wp-header-end">';
 
 		echo '<div id="smartmcp-onboarding-state" data-settings="' . esc_attr( (string) wp_json_encode( $state ) ) . '"></div>';
 		echo '<div class="smartmcp-page smcp-onboarding" id="smartmcp-onboarding-root">';

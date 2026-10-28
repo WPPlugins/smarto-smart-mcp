@@ -139,6 +139,7 @@ final class Core {
 		// Admin UI.
 		if ( is_admin() ) {
 			( new Admin\Smart_MCP_Admin() )->register_hooks();
+			Admin\Page_Header::register();
 			( new Admin\Audit_Log_Page() )->register_hooks();
 			( new Admin\Mcp_Actor_Section() )->register_hooks();
 
@@ -471,6 +472,7 @@ final class Core {
 			Rest\Rest_OAuth_Controller::class,
 			Rest\Rest_Telegram_Controller::class,
 			Rest\Rest_Upload_Controller::class,
+			Rest\Rest_Host_Check_Controller::class,
 		);
 
 		foreach ( $controllers as $controller_class ) {

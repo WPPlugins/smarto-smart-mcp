@@ -39,12 +39,7 @@ class Context_Page {
 		echo '<div class="wrap">';
 		echo '<div class="smcp-ui smcp-context-page" id="smartmcp-context-page">';
 
-		echo '<header class="smcp-page-header">';
-		echo '<div class="smcp-page-title-group">';
-		echo '<h1>' . esc_html__( 'Context', 'smarto-smart-mcp' ) . '</h1>';
-		echo '<p>' . esc_html__( 'Review the system context agents receive, then add site-specific instructions that apply in every conversation.', 'smarto-smart-mcp' ) . '</p>';
-		echo '</div>';
-		echo '</header>';
+		echo '<hr class="wp-header-end">';
 
 		if ( $notice ) {
 			Page_Helpers::render_notice( $notice['message'], $notice['type'] );

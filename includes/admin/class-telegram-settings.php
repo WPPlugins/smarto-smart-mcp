@@ -114,8 +114,7 @@ class Telegram_Settings {
 
 		echo '<header class="smcp-telegram-header">';
 		echo '<div class="smcp-telegram-title-group">';
-		echo '<h1>' . esc_html__( 'Telegram Bot', 'smarto-smart-mcp' ) . '</h1>';
-		echo '<p>' . esc_html__( 'Chat with your site from Telegram. Only the chat you link can use the bot.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<hr class="wp-header-end">';
 		// Extensions that run long jobs in the background report it here.
 		if ( ! apply_filters( 'smartmcp_telegram_runs_in_background', false ) ) {
 			echo '<p class="description">' . esc_html__( 'Best for everyday tasks, one thing at a time. Very large jobs can hit the time limit for requests from your site. For long jobs, connect Claude, ChatGPT or another AI app on the Smart MCP > Connect page.', 'smarto-smart-mcp' ) . '</p>';

@@ -33,6 +33,7 @@ class Telegram_Channel extends Abstract_Channel {
 	 */
 	protected int $max_response_length = 3900;
 
+
 	/**
 	 * Channel id.
 	 */
@@ -198,8 +199,7 @@ class Telegram_Channel extends Abstract_Channel {
 			return;
 		}
 
-		// Process through AI with conversation continuity. The chat shows
-		// "typing..." the whole time (see Abstract_Channel::keep_typing()).
+		// The chat shows "typing..." the whole time (see Abstract_Channel::keep_typing()).
 		$result = $this->process_message( $text, $wp_user, $this->get_active_conversation( $chat_id ), $chat_id );
 
 		// Persist the conversation id for follow-up messages.
@@ -210,6 +210,7 @@ class Telegram_Channel extends Abstract_Channel {
 		// Send the response.
 		$this->send_message( $chat_id, $result['response'] );
 	}
+
 
 	/**
 	 * Bot commands. Reset commands delete the chat's conversation so the next

@@ -143,6 +143,7 @@ class Rest_Chat_Controller extends Rest_Base {
 		$audit     = new Audit_Logger();
 		$user      = wp_get_current_user();
 
+		\SmartMCP\Services\Host_Check::raise_time_limit( 300 );
 		$this->sse_start();
 
 		for ( $turn = 0; $turn < self::MAX_TURNS; $turn++ ) {
@@ -150,7 +151,13 @@ class Rest_Chat_Controller extends Rest_Base {
 			$pending_calls     = array();
 			$tool_results      = array();
 
-			foreach ( $provider->stream_chat( $messages, $tools, array( 'model' => $model ) ) as $event ) {
+			// Keep the connection busy while the AI writes a long reply or tool call,
+			// so proxies on shared hosts do not close an idle stream.
+			add_action( 'http_api_curl', array( $this, 'keep_alive_during_request' ) );
+			$events = iterator_to_array( $provider->stream_chat( $messages, $tools, array( 'model' => $model ) ), false );
+			remove_action( 'http_api_curl', array( $this, 'keep_alive_during_request' ) );
+
+			foreach ( $events as $event ) {
 				$type = $event['type'] ?? '';
 
 				if ( Provider_Interface::EVENT_ERROR === $type ) {
@@ -529,6 +536,31 @@ class Rest_Chat_Controller extends Rest_Base {
 		}
 
 		flush();
+	}
+
+	/**
+	 * While an AI request runs, send an SSE comment every 10 seconds.
+	 *
+	 * @param resource|\CurlHandle $handle cURL handle.
+	 */
+	public function keep_alive_during_request( $handle ): void {
+		if ( ! $this->stream_started || ! defined( 'CURLOPT_XFERINFOFUNCTION' ) ) {
+			return;
+		}
+		$last = time();
+		curl_setopt( $handle, CURLOPT_NOPROGRESS, false ); // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- Runs on the handle WordPress created for this request.
+		curl_setopt( // phpcs:ignore WordPress.WP.AlternativeFunctions.curl_curl_setopt -- See above.
+			$handle,
+			CURLOPT_XFERINFOFUNCTION,
+			static function () use ( &$last ): int {
+				if ( time() - $last >= 10 ) {
+					$last = time();
+					echo ": keepalive\n\n";
+					flush();
+				}
+				return 0;
+			}
+		);
 	}
 
 	/**

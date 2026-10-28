@@ -37,6 +37,12 @@
 	border-bottom: 1px solid var( --smcp-border );
 }
 
+.smcp-chat-header.smcp-chat-toolbar {
+	justify-content: flex-end;
+	padding-bottom: 0;
+	border-bottom: 0;
+}
+
 .smcp-chat-title h1 {
 	font-size: 24px;
 	font-weight: 700;
@@ -625,5 +631,233 @@
 		width: 100%;
 		flex: none;
 		max-height: 200px;
+	}
+}
+
+/* Problem card: what happened and what to do next */
+.smcp-chat-problem strong {
+	display: block;
+	margin-bottom: 4px;
+	color: #991b1b;
+	font-size: 14px;
+}
+
+.smcp-chat-problem p {
+	margin: 0;
+	color: #7f1d1d;
+	line-height: 1.5;
+}
+
+.smcp-chat-problem-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+/* System check button and banner */
+.smcp-chat-check-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin-left: auto;
+}
+
+.smcp-chat-check-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #94a3b8;
+}
+
+.smcp-chat-check-btn[data-status="ok"] .smcp-chat-check-dot {
+	background: #10b981;
+}
+
+.smcp-chat-check-btn[data-status="warn"] .smcp-chat-check-dot {
+	background: #f59e0b;
+}
+
+.smcp-chat-check-btn[data-status="fail"] .smcp-chat-check-dot {
+	background: #ef4444;
+}
+
+.smcp-chat-banner {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 14px;
+	border: 1px solid #fde68a;
+	border-radius: 10px;
+	background: #fffbeb;
+	color: #92400e;
+	font-size: 13px;
+}
+
+.smcp-chat-banner[hidden] {
+	display: none;
+}
+
+.smcp-chat-banner.is-fail {
+	border-color: #fecaca;
+	background: #fef2f2;
+	color: #991b1b;
+}
+
+.smcp-chat-banner span {
+	flex: 1 1 260px;
+}
+
+.smcp-chat-banner-close {
+	border: 0;
+	background: none;
+	color: inherit;
+	font-size: 20px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+/* System check dialog */
+.smcp-check-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 100000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+	background: rgba( 15, 23, 42, 0.55 );
+}
+
+.smcp-check-dialog {
+	width: 100%;
+	max-width: 820px;
+	max-height: calc( 100vh - 64px );
+	overflow: auto;
+	padding: 24px;
+	border-radius: 16px;
+	background: #fff;
+	box-shadow: 0 20px 50px rgba( 15, 23, 42, 0.25 );
+	color: #0f172a;
+}
+
+.smcp-check-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	margin-bottom: 16px;
+}
+
+.smcp-check-head h2 {
+	margin: 0;
+	font-size: 20px;
+}
+
+.smcp-check-head p {
+	margin: 4px 0 0;
+	color: #64748b;
+}
+
+.smcp-check-close {
+	border: 0;
+	background: none;
+	color: #64748b;
+	font-size: 26px;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.smcp-check-close:focus-visible {
+	outline: 2px solid #4f46e5;
+	outline-offset: 2px;
+}
+
+.smcp-check-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 13px;
+}
+
+.smcp-check-table th {
+	padding: 8px 10px;
+	border-bottom: 1px solid #e2e8f0;
+	color: #64748b;
+	font-weight: 600;
+	text-align: left;
+}
+
+.smcp-check-table td {
+	padding: 12px 10px;
+	border-bottom: 1px solid #f1f5f9;
+	vertical-align: top;
+}
+
+.smcp-check-table td p {
+	margin: 4px 0 0;
+	color: #64748b;
+	line-height: 1.5;
+}
+
+.smcp-check-icon {
+	display: inline-grid;
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: #ecfdf5;
+	color: #047857;
+	font-weight: 700;
+}
+
+.is-warn .smcp-check-icon {
+	background: #fffbeb;
+	color: #b45309;
+}
+
+.is-fail .smcp-check-icon {
+	background: #fef2f2;
+	color: #b91c1c;
+}
+
+.smcp-check-test {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	margin-top: 18px;
+	padding: 14px;
+	border-radius: 10px;
+	background: #f8fafc;
+}
+
+.smcp-check-test-status {
+	flex: 1 1 260px;
+	margin: 0;
+	color: #334155;
+}
+
+.smcp-check-foot {
+	margin: 14px 0 0;
+	color: #64748b;
+	font-size: 12px;
+}
+
+@media ( max-width: 600px ) {
+	.smcp-check-table thead {
+		display: none;
+	}
+
+	.smcp-check-table td {
+		display: block;
+		padding: 4px 10px;
+		border: 0;
+	}
+
+	.smcp-check-table tr {
+		display: block;
+		padding: 8px 0;
+		border-bottom: 1px solid #e2e8f0;
 	}
 }

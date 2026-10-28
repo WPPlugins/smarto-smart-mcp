@@ -52,7 +52,7 @@ class Connect_Page {
 		echo '<div class="wrap">';
 		echo '<div class="smcp-connect-page" id="smartmcp-connect-page">';
 
-		$this->render_header( $state );
+		echo '<hr class="wp-header-end">';
 
 		echo '<div id="smartmcp-connect-state" data-state="' . esc_attr( wp_json_encode( $state ) ) . '" data-endpoint="' . esc_attr( $endpoint ) . '" data-discovery="' . esc_attr( $discovery ) . '"></div>';
 		echo '<div id="smartmcp-connect-configs" data-configs="' . esc_attr( wp_json_encode( $configs ) ) . '"></div>';
@@ -74,27 +74,6 @@ class Connect_Page {
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- print_clipboard_script() outputs a static script with esc_js() on all dynamic strings.
 		Page_Helpers::print_clipboard_script();
-	}
-
-	/**
-	 * Modern page header with a live-looking status badge.
-	 *
-	 * @param array<string, mixed> $state Connect state.
-	 */
-	private function render_header( array $state ): void {
-		$active = ! empty( $state['mcp_enabled'] );
-
-		echo '<header class="smcp-connect-header">';
-		echo '<div class="smcp-connect-title-group">';
-		echo '<h1>' . esc_html__( 'Connect AI Clients', 'smarto-smart-mcp' ) . '</h1>';
-		echo '<p>' . esc_html__( 'Connect third-party AI assistants, IDE extensions, and tools to this site\'s MCP server.', 'smarto-smart-mcp' ) . '</p>';
-		echo '</div>';
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $active is a boolean coerced to a static class name.
-		echo '<div class="smcp-connect-status-badge ' . ( $active ? 'is-active' : 'is-off' ) . '">';
-		echo '<span class="smcp-connect-status-dot"></span>';
-		echo '<span>' . esc_html( $active ? __( 'MCP Server Active', 'smarto-smart-mcp' ) : __( 'MCP Server Off', 'smarto-smart-mcp' ) ) . '</span>';
-		echo '</div>';
-		echo '</header>';
 	}
 
 	/**

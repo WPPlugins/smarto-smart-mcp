@@ -83,12 +83,7 @@ class Settings_Page {
 		echo '<div class="wrap">';
 		echo '<div class="smcp-ui smcp-settings-page" id="smartmcp-settings-page">';
 
-		echo '<header class="smcp-page-header">';
-		echo '<div class="smcp-page-title-group">';
-		echo '<h1>' . esc_html__( 'Settings', 'smarto-smart-mcp' ) . '</h1>';
-		echo '<p>' . esc_html__( 'Decide what the AI may do without asking, and approve actions that are waiting.', 'smarto-smart-mcp' ) . '</p>';
-		echo '</div>';
-		echo '</header>';
+		echo '<hr class="wp-header-end">';
 
 		echo '<div id="smartmcp-settings-state" data-settings="' . esc_attr( wp_json_encode( $this->safe_settings( $settings ) ) ) . '" data-i18n="' . esc_attr( wp_json_encode( $i18n ) ) . '"></div>';
 

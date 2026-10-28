@@ -149,12 +149,7 @@ class Providers_Page {
 		echo '<div class="wrap">';
 		echo '<div class="smcp-ui smcp-providers-page" id="smartmcp-providers-page">';
 
-		echo '<header class="smcp-page-header">';
-		echo '<div class="smcp-page-title-group">';
-		echo '<h1>' . esc_html__( 'AI Providers', 'smarto-smart-mcp' ) . '</h1>';
-		echo '<p>' . esc_html__( 'Choose the AI that powers the Chat page and your Telegram bot, and manage your API keys.', 'smarto-smart-mcp' ) . '</p>';
-		echo '</div>';
-		echo '</header>';
+		echo '<hr class="wp-header-end">';
 
 		echo '<div id="smartmcp-providers-state" data-providers="' . esc_attr( wp_json_encode( $state ) ) . '" data-active="' . esc_attr( $active ) . '" data-i18n="' . esc_attr( wp_json_encode( $i18n ) ) . '"></div>';
 

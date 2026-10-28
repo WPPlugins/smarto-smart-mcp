@@ -1,0 +1,230 @@
+/* Smart MCP global header: shown on every Smart MCP admin screen. */
+
+.smcp-gh {
+	--smcp-gh-ink: #0f172a;
+	--smcp-gh-muted: #64748b;
+	--smcp-gh-line: #e2e8f0;
+	--smcp-gh-brand: #4f46e5;
+	margin: 0 0 20px -20px;
+	background: #fff;
+	border-bottom: 1px solid var( --smcp-gh-line );
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen-Sans, Ubuntu, Cantarell, "Helvetica Neue", sans-serif;
+}
+
+.smcp-gh-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	padding: 10px 28px;
+	background: var( --smcp-gh-ink );
+	color: #fff;
+}
+
+.smcp-gh-brand {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.smcp-gh-mark {
+	display: inline-grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	background: linear-gradient( 135deg, #6366f1, #4f46e5 );
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.02em;
+}
+
+.smcp-gh-name {
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.smcp-gh-version {
+	font-size: 12px;
+	color: #94a3b8;
+}
+
+.smcp-gh-pro {
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #fbbf24;
+	color: #1c1917;
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.04em;
+}
+
+.smcp-gh-links {
+	display: flex;
+	gap: 18px;
+}
+
+.smcp-gh-links a {
+	color: #cbd5e1;
+	font-size: 13px;
+	text-decoration: none;
+}
+
+.smcp-gh-links a:hover,
+.smcp-gh-links a:focus {
+	color: #fff;
+	text-decoration: underline;
+}
+
+.smcp-gh-links a:focus-visible,
+.smcp-gh-pill:focus-visible,
+.smcp-gh-action:focus-visible {
+	outline: 2px solid #a5b4fc;
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+.smcp-gh-main {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 20px;
+	padding: 22px 28px;
+}
+
+.smcp-gh-title {
+	display: flex;
+	align-items: flex-start;
+	gap: 14px;
+	min-width: 0;
+}
+
+.smcp-gh-icon.dashicons {
+	flex: none;
+	width: 42px;
+	height: 42px;
+	border-radius: 12px;
+	background: #eef2ff;
+	color: var( --smcp-gh-brand );
+	font-size: 22px;
+	line-height: 42px;
+	text-align: center;
+}
+
+.smcp-gh h1 {
+	margin: 0;
+	padding: 0;
+	color: var( --smcp-gh-ink );
+	font-size: 24px;
+	font-weight: 700;
+	line-height: 1.25;
+	letter-spacing: -0.01em;
+}
+
+.smcp-gh-title p {
+	max-width: 720px;
+	margin: 4px 0 0;
+	color: var( --smcp-gh-muted );
+	font-size: 14px;
+	line-height: 1.5;
+}
+
+.smcp-gh-side {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.smcp-gh-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	padding: 6px 12px;
+	border: 1px solid var( --smcp-gh-line );
+	border-radius: 999px;
+	background: #f8fafc;
+	color: #334155;
+	font-size: 12px;
+	font-weight: 600;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.smcp-gh-pill:hover {
+	border-color: #cbd5e1;
+	color: var( --smcp-gh-ink );
+}
+
+.smcp-gh-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #94a3b8;
+}
+
+.smcp-gh-pill.is-ok {
+	border-color: #a7f3d0;
+	background: #ecfdf5;
+	color: #065f46;
+}
+
+.smcp-gh-pill.is-ok .smcp-gh-dot {
+	background: #10b981;
+}
+
+.smcp-gh-pill.is-warn {
+	border-color: #fde68a;
+	background: #fffbeb;
+	color: #92400e;
+}
+
+.smcp-gh-pill.is-warn .smcp-gh-dot {
+	background: #f59e0b;
+}
+
+.smcp-gh-action {
+	display: inline-flex;
+	align-items: center;
+	padding: 7px 14px;
+	border-radius: 8px;
+	background: var( --smcp-gh-brand );
+	color: #fff;
+	font-size: 13px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.smcp-gh-action:hover,
+.smcp-gh-action:focus {
+	background: #4338ca;
+	color: #fff;
+}
+
+@media screen and ( max-width: 782px ) {
+	.smcp-gh {
+		margin-left: -10px;
+	}
+
+	.smcp-gh-bar,
+	.smcp-gh-main {
+		padding-right: 16px;
+		padding-left: 16px;
+	}
+
+	.smcp-gh-main {
+		flex-direction: column;
+		align-items: flex-start;
+	}
+
+	.smcp-gh-side {
+		justify-content: flex-start;
+	}
+
+	.smcp-gh-links {
+		gap: 12px;
+	}
+}
