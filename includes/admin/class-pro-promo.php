@@ -159,7 +159,7 @@ class Pro_Promo {
 				array( __( 'Malware scan, quarantine and restore', 'smarto-smart-mcp' ), '', false, true ),
 				array( __( 'Plugin vulnerability check and database backups', 'smarto-smart-mcp' ), '', false, true ),
 				array( __( 'File manager, PHP and WP-CLI', 'smarto-smart-mcp' ), '', false, true ),
-				array( __( 'Skills library and built-in skills for 20+ plugins and themes', 'smarto-smart-mcp' ), '', false, true ),
+				array( __( 'Skills library and built-in skills for popular plugins and themes', 'smarto-smart-mcp' ), '', false, true ),
 			),
 		);
 	}
@@ -198,7 +198,7 @@ class Pro_Promo {
 		<div class="wrap smcp-upgrade">
 			<div class="smcp-upgrade-hero">
 				<h1><?php esc_html_e( 'Do more with Smart MCP Pro', 'smarto-smart-mcp' ); ?></h1>
-				<p><?php esc_html_e( 'Smart MCP Pro is an optional add-on that installs next to this plugin. It adds 56 tools for running and maintaining your whole site, under the same permission and approval rules you already use.', 'smarto-smart-mcp' ); ?></p>
+				<p><?php esc_html_e( 'Smart MCP Pro is an optional add-on that installs next to this plugin. It adds tools for running and maintaining your whole site, under the same permission and approval rules you already use.', 'smarto-smart-mcp' ); ?></p>
 				<div class="smcp-upgrade-actions">
 					<a class="button button-primary button-hero" href="<?php echo esc_url( self::COMPARE_URL ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'See plans and pricing', 'smarto-smart-mcp' ); ?></a>
 				</div>
@@ -319,7 +319,7 @@ class Pro_Promo {
 		<div class="notice notice-info is-dismissible" id="smartmcp-pro-notice">
 			<p>
 				<strong><?php esc_html_e( 'Need more from Smart MCP?', 'smarto-smart-mcp' ); ?></strong>
-				<?php esc_html_e( 'Smart MCP Pro is an optional add-on with 56 more tools: plugin and theme management, security scans, backups, users and settings, plus a Skills library. Everything you use today stays free.', 'smarto-smart-mcp' ); ?>
+				<?php esc_html_e( 'Smart MCP Pro is an optional add-on with more tools: plugin and theme management, security scans, backups, users and settings, plus a Skills library. Everything you use today stays free.', 'smarto-smart-mcp' ); ?>
 				<a href="<?php echo esc_url( self::page_url() ); ?>"><?php esc_html_e( 'Compare Free and Pro', 'smarto-smart-mcp' ); ?></a>
 			</p>
 		</div>

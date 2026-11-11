@@ -142,7 +142,7 @@ class Elementor_Advanced_Tool extends Abstract_Tool {
 
 		return $this->success( array(
 			'post_id'    => $post_id,
-			'preview_url' => get_preview_post_link( $post_id ),
+			'preview_url' => Content_Access::site_scheme( (string) get_preview_post_link( $post_id ) ),
 			'view_url'   => get_permalink( $post_id ),
 			'edit_url'   => get_edit_post_link( $post_id, 'raw' ),
 		) );

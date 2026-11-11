@@ -64,6 +64,13 @@ class Settings_Page {
 			'saving'      => __( 'Saving…', 'smarto-smart-mcp' ),
 			'saved'       => __( 'Saved.', 'smarto-smart-mcp' ),
 			'saveFailed'  => __( 'Could not save. Try again.', 'smarto-smart-mcp' ),
+			'keyEmpty'    => __( 'Paste a Pixabay API key first.', 'smarto-smart-mcp' ),
+			'keyChecking' => __( 'Checking the key with Pixabay…', 'smarto-smart-mcp' ),
+			'keySaved'    => __( 'Key saved. Image search uses Pixabay.', 'smarto-smart-mcp' ),
+			'keyRemoved'  => __( 'Key removed. Image search uses Openverse.', 'smarto-smart-mcp' ),
+			'keyConfirm'  => __( 'Remove the Pixabay key? Image search will use Openverse.', 'smarto-smart-mcp' ),
+			'show'        => __( 'Show', 'smarto-smart-mcp' ),
+			'hide'        => __( 'Hide', 'smarto-smart-mcp' ),
 			'unsaved'     => __( 'You have unsaved changes.', 'smarto-smart-mcp' ),
 			'loading'     => __( 'Loading…', 'smarto-smart-mcp' ),
 			'none'        => __( 'Nothing is waiting for approval.', 'smarto-smart-mcp' ),
@@ -150,6 +157,9 @@ class Settings_Page {
 			$this->render_approvals();
 		}
 
+		$this->render_link_rules();
+		$this->render_image_search();
+
 		/**
 		 * Fires after the settings, for add-ons that offer settings for the
 		 * Chat page and Telegram.
@@ -158,6 +168,74 @@ class Settings_Page {
 
 		echo '</div>';
 		echo '</div>';
+	}
+
+	/**
+	 * Which post types may get internal and external links from the AI.
+	 */
+	private function render_link_rules(): void {
+		echo '<section class="smcp-card" id="smcp-link-rules">';
+		$this->render_card_header( __( 'Links in content', 'smarto-smart-mcp' ), __( 'When the AI writes or edits content, it adds internal links to related posts and pages like an SEO writer: a few per post, based on its length, on natural anchor text. Choose where links are allowed. Links a type does not allow are removed from what the AI writes.', 'smarto-smart-mcp' ) );
+		echo '<table class="widefat striped smcp-link-rules"><thead><tr>';
+		echo '<th scope="col">' . esc_html__( 'Content type', 'smarto-smart-mcp' ) . '</th>';
+		echo '<th scope="col">' . esc_html__( 'Internal links', 'smarto-smart-mcp' ) . '</th>';
+		echo '<th scope="col">' . esc_html__( 'External links', 'smarto-smart-mcp' ) . '</th>';
+		echo '</tr></thead><tbody>';
+		foreach ( \SmartMCP\Services\Link_Policy::post_types() as $type => $label ) {
+			$rule = \SmartMCP\Services\Link_Policy::rule( $type );
+			echo '<tr data-link-type="' . esc_attr( $type ) . '">';
+			echo '<td><strong>' . esc_html( $label ) . '</strong> <code>' . esc_html( $type ) . '</code></td>';
+			foreach ( array( 'internal', 'external' ) as $kind ) {
+				echo '<td><label class="smcp-switch"><input type="checkbox" data-link-kind="' . esc_attr( $kind ) . '" value="1" ' . checked( $rule[ $kind ], true, false ) . ' aria-label="' . esc_attr( $label . ': ' . ( 'internal' === $kind ? __( 'Internal links', 'smarto-smart-mcp' ) : __( 'External links', 'smarto-smart-mcp' ) ) ) . '"><span class="smcp-slider"></span></label></td>';
+			}
+			echo '</tr>';
+		}
+		echo '</tbody></table>';
+		echo '<p class="smcp-settings-note">' . esc_html__( 'By default posts and pages allow both, and products and other custom content types allow internal links only. The AI only adds external links to real sources it is sure of, and never more than a few.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<div class="smcp-prov-savebar">';
+		echo '<span id="smcp-links-status" class="smcp-prov-savebar-msg" role="status" aria-live="polite"></span>';
+		echo '<button type="button" class="smcp-btn smcp-btn-primary" id="smcp-links-save">' . esc_html__( 'Save link rules', 'smarto-smart-mcp' ) . '</button>';
+		echo '</div>';
+		echo '</section>';
+	}
+
+	/**
+	 * Optional Pixabay API key for the image search.
+	 */
+	private function render_image_search(): void {
+		$key     = \SmartMCP\Settings\Api_Key_Manager::get_instance()->get_key( 'pixabay' );
+		$has_key = '' !== $key;
+
+		echo '<section class="smcp-card" id="smcp-image-search">';
+		$this->render_card_header( __( 'Image search', 'smarto-smart-mcp' ), __( 'When you ask for an image without a link, the AI finds a free photo. It uses Openverse (WordPress.org) by default. Add a free Pixabay API key to search Pixabay instead and to upload images from Pixabay page links.', 'smarto-smart-mcp' ) );
+		echo '<div class="smcp-field">';
+		echo '<label for="smcp-pixabay-key">' . esc_html__( 'Pixabay API key (optional)', 'smarto-smart-mcp' ) . '</label>';
+
+		echo '<div class="smcp-prov-key-saved" id="smcp-pixabay-saved"' . ( $has_key ? '' : ' hidden' ) . '>';
+		echo '<code>' . esc_html( $has_key ? substr( $key, 0, 6 ) . '…' . substr( $key, -4 ) : '' ) . '</code>';
+		echo '<button type="button" class="smcp-btn smcp-btn-secondary smcp-btn-sm" id="smcp-pixabay-replace">' . esc_html__( 'Replace', 'smarto-smart-mcp' ) . '</button>';
+		echo '<button type="button" class="smcp-btn smcp-btn-danger-text smcp-btn-sm" id="smcp-pixabay-remove">' . esc_html__( 'Remove', 'smarto-smart-mcp' ) . '</button>';
+		echo '</div>';
+
+		echo '<div class="smcp-prov-key-new" id="smcp-pixabay-new"' . ( $has_key ? ' hidden' : '' ) . '>';
+		echo '<input type="password" id="smcp-pixabay-key" name="smcp_pixabay_key" class="smcp-prov-input" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" spellcheck="false" placeholder="' . esc_attr__( 'Paste your Pixabay API key', 'smarto-smart-mcp' ) . '">';
+		echo '<button type="button" class="smcp-btn smcp-btn-secondary smcp-btn-sm" id="smcp-pixabay-toggle">' . esc_html__( 'Show', 'smarto-smart-mcp' ) . '</button>';
+		echo '<button type="button" class="smcp-btn smcp-btn-primary smcp-btn-sm" id="smcp-pixabay-save">' . esc_html__( 'Save key', 'smarto-smart-mcp' ) . '</button>';
+		if ( $has_key ) {
+			echo '<button type="button" class="smcp-btn smcp-btn-text smcp-btn-sm" id="smcp-pixabay-cancel">' . esc_html__( 'Cancel', 'smarto-smart-mcp' ) . '</button>';
+		}
+		echo '</div>';
+
+		echo '<p class="description">';
+		printf(
+			/* translators: %s: Link to the Pixabay API page. */
+			esc_html__( 'Get a free key from %s. The key is checked with Pixabay before it is saved, and stored encrypted on this site.', 'smarto-smart-mcp' ),
+			'<a href="https://pixabay.com/api/docs/#api_search_images" target="_blank" rel="noopener noreferrer">Pixabay <span aria-hidden="true">&#8599;</span></a>'
+		);
+		echo '</p>';
+		echo '<p id="smcp-pixabay-status" class="smcp-prov-msg' . ( $has_key ? ' is-ok' : '' ) . '" role="status" aria-live="polite">' . esc_html( $has_key ? __( 'Image search uses Pixabay.', 'smarto-smart-mcp' ) : __( 'Image search uses Openverse.', 'smarto-smart-mcp' ) ) . '</p>';
+		echo '</div>';
+		echo '</section>';
 	}
 
 	/**

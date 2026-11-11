@@ -265,11 +265,11 @@ class Smart_MCP_Admin {
 	public function enqueue_page_assets( string $hook ): void {
 		$pages = array(
 			self::SLUG_CONNECT    => array( 'connect' ),
-			self::SLUG_PROVIDERS  => array( 'providers' ),
+			self::SLUG_PROVIDERS  => array( 'providers', 'model-picker' ),
 			self::SLUG_SETTINGS   => array( 'settings' ),
 			self::SLUG_CONTEXT    => array( 'context' ),
-			self::SLUG_ONBOARDING => array( 'onboarding' ),
-			'smart-mcp-telegram'  => array( 'telegram' ),
+			self::SLUG_ONBOARDING => array( 'onboarding', 'model-picker' ),
+			'smart-mcp-telegram'  => array( 'telegram', 'model-picker' ),
 		);
 
 		// Resolve the current page from the query arg — more reliable than the
@@ -362,6 +362,30 @@ class Smart_MCP_Admin {
 			'smartMcpAdmin',
 			$this->connect_localization()
 		);
+
+		if ( in_array( 'model-picker', $pages[ $current ], true ) ) {
+			wp_add_inline_script(
+				'smart-mcp-model-picker',
+				'window.smcpModelPicker = ' . wp_json_encode(
+					array(
+						'recommended' => \SmartMCP\Settings\Settings::recommended_models(),
+						'i18n'        => array(
+							'recommended' => __( 'Recommended', 'smarto-smart-mcp' ),
+							/* translators: %s: number of models. */
+							'total'       => __( '%s models. Type to search, words in any order.', 'smarto-smart-mcp' ),
+							/* translators: %s: number of models. */
+							'matches'     => __( '%s matching models', 'smarto-smart-mcp' ),
+							/* translators: %s: number of models not shown. */
+							'more'        => __( '%s more. Type more words to narrow the list.', 'smarto-smart-mcp' ),
+							/* translators: %s: what the user typed. */
+							'custom'      => __( 'No model matches. "%s" will be used as a custom model name.', 'smarto-smart-mcp' ),
+							'noList'      => __( 'No model list yet. Save the API key to load the models, or type a model name.', 'smarto-smart-mcp' ),
+						),
+					)
+				) . ';',
+				'before'
+			);
+		}
 	}
 
 	/**
@@ -464,6 +488,7 @@ class Smart_MCP_Admin {
 			'smart-mcp-chat',
 			'smartMcp',
 			array(
+				'siteHosts'    => array_values( array_unique( array_filter( array( wp_parse_url( home_url(), PHP_URL_HOST ), wp_parse_url( site_url(), PHP_URL_HOST ), wp_parse_url( admin_url(), PHP_URL_HOST ) ) ) ) ),
 				'restUrl'      => esc_url_raw( rest_url( 'smart-mcp/v1/' ) ),
 				'nonce'        => wp_create_nonce( 'wp_rest' ),
 				'adminUrl'     => esc_url_raw( admin_url() ),

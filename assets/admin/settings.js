@@ -81,6 +81,111 @@
 	} );
 	critical.addEventListener( 'change', markDirty );
 
+	// Link rules per content type.
+	var linksSave = document.getElementById( 'smcp-links-save' );
+	if ( linksSave ) {
+		var linksStatus = document.getElementById( 'smcp-links-status' );
+		document.querySelectorAll( '[data-link-kind]' ).forEach( function ( box ) {
+			box.addEventListener( 'change', function () {
+				linksStatus.textContent = t.unsaved;
+				linksStatus.className = 'smcp-prov-savebar-msg';
+			} );
+		} );
+		linksSave.addEventListener( 'click', function () {
+			var policy = {};
+			document.querySelectorAll( '[data-link-type]' ).forEach( function ( row ) {
+				policy[ row.dataset.linkType ] = {
+					internal: row.querySelector( '[data-link-kind="internal"]' ).checked ? 1 : 0,
+					external: row.querySelector( '[data-link-kind="external"]' ).checked ? 1 : 0
+				};
+			} );
+			linksSave.disabled = true;
+			linksStatus.textContent = t.saving;
+			api( 'settings', { method: 'POST', body: { link_policy: policy } } ).then( function () {
+				linksStatus.textContent = t.saved;
+				linksStatus.className = 'smcp-prov-savebar-msg is-ok';
+			} ).catch( function ( err ) {
+				linksStatus.textContent = err.message || t.saveFailed;
+				linksStatus.className = 'smcp-prov-savebar-msg is-error';
+			} ).then( function () {
+				linksSave.disabled = false;
+			} );
+		} );
+	}
+
+	// Pixabay key for the image search: checked with Pixabay and stored encrypted on the server.
+	var pixabayInput = document.getElementById( 'smcp-pixabay-key' );
+	if ( pixabayInput ) {
+		var pixabaySaved = document.getElementById( 'smcp-pixabay-saved' );
+		var pixabayNew = document.getElementById( 'smcp-pixabay-new' );
+		var pixabayStatus = document.getElementById( 'smcp-pixabay-status' );
+		var pixabayToggle = document.getElementById( 'smcp-pixabay-toggle' );
+
+		var pixabayMsg = function ( text, cls ) {
+			pixabayStatus.textContent = text || '';
+			pixabayStatus.className = 'smcp-prov-msg' + ( cls ? ' is-' + cls : '' );
+		};
+		var pixabaySend = function ( body, btn, okText ) {
+			btn.disabled = true;
+			api( 'settings', { method: 'POST', body: body } ).then( function () {
+				pixabayMsg( okText, 'ok' );
+				window.setTimeout( function () {
+					window.location.reload();
+				}, 700 );
+			} ).catch( function ( err ) {
+				pixabayMsg( err.message || t.saveFailed, 'error' );
+				btn.disabled = false;
+			} );
+		};
+
+		document.getElementById( 'smcp-pixabay-save' ).addEventListener( 'click', function () {
+			var key = pixabayInput.value.trim();
+			if ( ! key ) {
+				pixabayMsg( t.keyEmpty, 'warn' );
+				pixabayInput.focus();
+				return;
+			}
+			pixabayMsg( t.keyChecking );
+			pixabaySend( { api_keys: { pixabay: key } }, this, t.keySaved );
+		} );
+		pixabayInput.addEventListener( 'keydown', function ( e ) {
+			if ( 'Enter' === e.key ) {
+				e.preventDefault();
+				document.getElementById( 'smcp-pixabay-save' ).click();
+			}
+		} );
+		pixabayToggle.addEventListener( 'click', function () {
+			var hidden = 'password' === pixabayInput.type;
+			pixabayInput.type = hidden ? 'text' : 'password';
+			pixabayToggle.textContent = hidden ? t.hide : t.show;
+		} );
+
+		var replaceBtn = document.getElementById( 'smcp-pixabay-replace' );
+		if ( replaceBtn ) {
+			replaceBtn.addEventListener( 'click', function () {
+				pixabaySaved.hidden = true;
+				pixabayNew.hidden = false;
+				pixabayInput.focus();
+			} );
+		}
+		var cancelBtn = document.getElementById( 'smcp-pixabay-cancel' );
+		if ( cancelBtn ) {
+			cancelBtn.addEventListener( 'click', function () {
+				pixabayInput.value = '';
+				pixabayNew.hidden = true;
+				pixabaySaved.hidden = false;
+			} );
+		}
+		var removeBtn = document.getElementById( 'smcp-pixabay-remove' );
+		if ( removeBtn ) {
+			removeBtn.addEventListener( 'click', function () {
+				if ( window.confirm( t.keyConfirm ) ) {
+					pixabaySend( { remove_api_keys: [ 'pixabay' ] }, this, t.keyRemoved );
+				}
+			} );
+		}
+	}
+
 	document.getElementById( 'smcp-save' ).addEventListener( 'click', function () {
 		var btn = this;
 		btn.disabled = true;

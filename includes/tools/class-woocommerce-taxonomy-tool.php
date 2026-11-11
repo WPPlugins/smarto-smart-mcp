@@ -33,7 +33,7 @@ class WooCommerce_Taxonomy_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Manage WooCommerce taxonomies: product categories, tags, attributes, and attribute terms (CRUD).', 'smarto-smart-mcp' );
+		return __( 'Manage WooCommerce taxonomies: product categories, tags, attributes, and attribute terms (CRUD). Only for WooCommerce products, never for blog categories. To put a product in a category, pass the name in the categories field of woocommerce_product.', 'smarto-smart-mcp' );
 	}
 
 	/**

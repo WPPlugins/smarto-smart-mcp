@@ -219,7 +219,7 @@ class Safe_Edit_Tool extends Abstract_Tool {
 				'copy_id'     => $copy_id,
 				'post_id'     => $post_id,
 				'existing'    => $existing,
-				'preview_url' => get_preview_post_link( $copy_id ),
+				'preview_url' => Content_Access::site_scheme( (string) get_preview_post_link( $copy_id ) ),
 				'next'        => __( 'Edit copy_id with the normal tools, share preview_url, then call safe_edit publish or discard.', 'smarto-smart-mcp' ),
 			)
 		);

@@ -32,6 +32,10 @@ use SmartMCP\Tools\Settings_Read_Tool;
 use SmartMCP\Tools\Site_Health_Tool;
 use SmartMCP\Tools\Site_Info_Tool;
 use SmartMCP\Tools\Taxonomy_Manage_Tool;
+use SmartMCP\Tools\Image_Search_Tool;
+use SmartMCP\Tools\Post_Sections_Tool;
+use SmartMCP\Tools\Site_Structure_Tool;
+use SmartMCP\Tools\Internal_Links_Tool;
 use SmartMCP\Tools\Taxonomy_Read_Tool;
 use SmartMCP\Tools\Theme_Read_Info_Tool;
 use SmartMCP\Tools\Theme_Read_Templates_Tool;
@@ -390,6 +394,10 @@ final class Core {
 			// Taxonomies, menus, widgets.
 			new Taxonomy_Read_Tool(),
 			new Taxonomy_Manage_Tool(),
+			new Image_Search_Tool(),
+			new Post_Sections_Tool(),
+			new Site_Structure_Tool(),
+			new Internal_Links_Tool(),
 			new Menu_Manage_Tool(),
 			new Widget_Manage_Tool(),
 			// Elementor native tools.

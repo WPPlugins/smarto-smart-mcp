@@ -303,7 +303,7 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 					admin_url( 'post.php' )
 				),
 				'view_url'     => get_permalink( $page_id ),
-				'preview_url'  => get_preview_post_link( $page_id ),
+				'preview_url'  => Content_Access::site_scheme( (string) get_preview_post_link( $page_id ) ),
 				'verification' => $this->verify_saved( $page_id, $expected_count ),
 				'backup_meta'  => $existing || '' !== $raw ? '_smartmcp_elementor_data_backup' : '',
 				'message'      => 'append' === $mode ? __( 'Sections added to the existing page.', 'smarto-smart-mcp' ) : __( 'Page layout replaced. The previous layout is saved as a backup.', 'smarto-smart-mcp' ),

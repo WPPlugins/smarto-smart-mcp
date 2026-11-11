@@ -33,7 +33,7 @@ class Media_Upload_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Upload an image from a URL into the media library.', 'smarto-smart-mcp' );
+		return __( 'Upload an image from a URL into the media library. Use a URL the user gave or one you know exists; do not guess file names. Pixabay page links work when a Pixabay key is saved. Returns the attachment id to use as featured_image_id or in post_sections insert_image.', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -45,14 +45,22 @@ class Media_Upload_Tool extends Abstract_Tool {
 		return array(
 			'type'       => 'object',
 			'properties' => array(
-				'url'  => array(
+				'url'     => array(
 					'type'        => 'string',
 					'format'      => 'uri',
 					'description' => __( 'URL of the image to upload.', 'smarto-smart-mcp' ),
 				),
-				'name' => array(
+				'name'    => array(
 					'type'        => 'string',
 					'description' => __( 'Optional filename override.', 'smarto-smart-mcp' ),
+				),
+				'alt'     => array(
+					'type'        => 'string',
+					'description' => __( 'Alt text describing the image.', 'smarto-smart-mcp' ),
+				),
+				'caption' => array(
+					'type'        => 'string',
+					'description' => __( 'Caption, e.g. the photo credit from image_search.', 'smarto-smart-mcp' ),
 				),
 			),
 			'required'   => array( 'url' ),
@@ -99,6 +107,22 @@ class Media_Upload_Tool extends Abstract_Tool {
 	}
 
 	/**
+	 * Download an image URL into the media library.
+	 *
+	 * @param string $url  Image URL.
+	 * @param string $name Optional name.
+	 * @return int|\WP_Error Attachment id.
+	 */
+	private function sideload( string $url, string $name ) {
+		$path = (string) wp_parse_url( $url, PHP_URL_PATH );
+		if ( preg_match( '/\.(jpe?g|jpe|gif|png|webp|avif)$/i', $path ) ) {
+			return media_sideload_image( $url, 0, null, 'id' );
+		}
+		// Image CDNs often serve URLs without a file extension, which media_sideload_image() refuses.
+		return $this->sideload_without_extension( $url, $name );
+	}
+
+	/**
 	 * Execute.
 	 *
 	 * @param array<string, mixed> $arguments Arguments.
@@ -118,16 +142,33 @@ class Media_Upload_Tool extends Abstract_Tool {
 			require_once ABSPATH . 'wp-admin/includes/image.php';
 		}
 
-		$path = (string) wp_parse_url( $url, PHP_URL_PATH );
-		if ( preg_match( '/\.(jpe?g|jpe|gif|png|webp|avif)$/i', $path ) ) {
-			$attachment_id = media_sideload_image( $url, 0, null, 'id' );
-		} else {
-			// Image CDNs often serve URLs without a file extension, which media_sideload_image() refuses.
-			$attachment_id = $this->sideload_without_extension( $url, (string) ( $arguments['name'] ?? '' ) );
+		// A Pixabay page link: get the real image file through the Pixabay API.
+		if ( preg_match( '#^https?://(?:www\.)?pixabay\.com/(?:[a-z]{2}/)?(?:photos|illustrations|vectors)/[^/]*?-?(\d+)/?#i', $url, $m ) ) {
+			$image = Image_Search_Tool::pixabay_image( (int) $m[1] );
+			if ( is_string( $image ) ) {
+				return $this->error( $image );
+			}
+			$url = $image['url'];
+			if ( empty( $arguments['caption'] ) ) {
+				$arguments['caption'] = $image['caption'];
+			}
+		}
+
+		$attachment_id = $this->sideload( $url, (string) ( $arguments['name'] ?? '' ) );
+
+		// Wikimedia only serves its standard thumbnail sizes; fall back to the original file.
+		if ( is_wp_error( $attachment_id ) && preg_match( '#^(https://upload\.wikimedia\.org/wikipedia/[^/]+)/thumb/(\w/\w\w/[^/]+)/[^/]+$#', $url, $m ) ) {
+			$attachment_id = $this->sideload( $m[1] . '/' . $m[2], (string) ( $arguments['name'] ?? '' ) );
 		}
 
 		if ( is_wp_error( $attachment_id ) ) {
-			return $this->error( $attachment_id->get_error_message() );
+			return $this->error(
+				sprintf(
+					/* translators: %s: Error from the image server. */
+					__( 'The image was not uploaded (%s). The URL may not exist or the server refused it. Try another real image URL, or ask the user for one or to pick an image from the media library. Do not say an image was added.', 'smarto-smart-mcp' ),
+					$attachment_id->get_error_message()
+				)
+			);
 		}
 
 		if ( isset( $arguments['name'] ) && '' !== $arguments['name'] ) {
@@ -137,6 +178,18 @@ class Media_Upload_Tool extends Abstract_Tool {
 					'post_title' => sanitize_text_field( (string) $arguments['name'] ),
 				)
 			);
+		}
+
+		if ( ! empty( $arguments['caption'] ) ) {
+			wp_update_post(
+				array(
+					'ID'           => (int) $attachment_id,
+					'post_excerpt' => sanitize_text_field( (string) $arguments['caption'] ),
+				)
+			);
+		}
+		if ( ! empty( $arguments['alt'] ) ) {
+			update_post_meta( (int) $attachment_id, '_wp_attachment_image_alt', sanitize_text_field( (string) $arguments['alt'] ) );
 		}
 
 		return $this->success(

@@ -18,6 +18,28 @@ class Settings {
 	private const OPTION_NAME = 'smartmcp_settings';
 
 	/**
+	 * Default and recommended model per provider: fast, low cost and good with tools.
+	 */
+	public const RECOMMENDED_OPENAI_MODEL     = 'gpt-5.4-mini';
+	public const RECOMMENDED_ANTHROPIC_MODEL  = 'claude-sonnet-4-6';
+	public const RECOMMENDED_OPENROUTER_MODEL = '~deepseek/deepseek-v4-flash-latest';
+	public const RECOMMENDED_GEMINI_MODEL     = 'gemini-3.7-flash';
+
+	/**
+	 * Recommended model by provider id.
+	 *
+	 * @return array<string, string>
+	 */
+	public static function recommended_models(): array {
+		return array(
+			'openai'     => self::RECOMMENDED_OPENAI_MODEL,
+			'anthropic'  => self::RECOMMENDED_ANTHROPIC_MODEL,
+			'openrouter' => self::RECOMMENDED_OPENROUTER_MODEL,
+			'gemini'     => self::RECOMMENDED_GEMINI_MODEL,
+		);
+	}
+
+	/**
 	 * Singleton instance.
 	 *
 	 * @var Settings|null
@@ -32,7 +54,7 @@ class Settings {
 	public static function defaults(): array {
 		return array(
 			'provider'                   => 'openai',
-			'default_model'              => 'gpt-4o-mini',
+			'default_model'              => self::RECOMMENDED_OPENAI_MODEL,
 			'permission_policy'          => 'full_control', // full_control | standard | strict.
 			'allow_critical'             => 0, // Enable critical-risk tools (provided by add-ons).
 			'approval_expiry_hours'      => 24,
@@ -46,15 +68,17 @@ class Settings {
 			'mcp_oauth_client_id'        => '', // Client ID the plugin generates for the MCP OAuth server.
 			'mcp_oauth_client_secret'    => '', // Hashed client secret (empty = PKCE-only).
 			// Per-provider default model.
-			'openai_model'               => 'gpt-4o-mini',
-			'anthropic_model'            => 'claude-sonnet-4-5',
-			'openrouter_model'           => 'openai/gpt-4o-mini',
-			'gemini_model'               => 'gemini-2.0-flash',
+			'openai_model'               => self::RECOMMENDED_OPENAI_MODEL,
+			'anthropic_model'            => self::RECOMMENDED_ANTHROPIC_MODEL,
+			'openrouter_model'           => self::RECOMMENDED_OPENROUTER_MODEL,
+			'gemini_model'               => self::RECOMMENDED_GEMINI_MODEL,
 			'custom_model'               => '',
 			// Custom endpoint base URL (OpenAI-compatible).
 			'custom_base_url'            => '',
 			// Pinned/favorite models: list of {provider, model} objects.
 			'pinned_models'              => array(),
+			// Link rules per post type (empty: posts and pages allow internal and external links, other types internal only).
+			'link_policy'                => array(),
 			// Telegram bot.
 			'telegram_enabled'           => 0,
 			'telegram_bot_token'         => '',
@@ -219,6 +243,10 @@ class Settings {
 
 		if ( isset( $input['permission_policy'] ) && in_array( $input['permission_policy'], array( 'standard', 'strict', 'permissive', 'full_control' ), true ) ) {
 			$current['permission_policy'] = 'permissive' === $input['permission_policy'] ? 'full_control' : $input['permission_policy'];
+		}
+
+		if ( isset( $input['link_policy'] ) ) {
+			$current['link_policy'] = \SmartMCP\Services\Link_Policy::sanitize( $input['link_policy'] );
 		}
 
 		if ( isset( $input['allow_critical'] ) ) {

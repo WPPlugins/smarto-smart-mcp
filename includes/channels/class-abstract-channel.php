@@ -127,7 +127,7 @@ abstract class Abstract_Channel implements Channel_Interface {
 			$model = (string) $settings->get( $provider_id . '_model', '' );
 		}
 		if ( '' === $model ) {
-			$model = (string) $settings->get( 'default_model', 'gpt-4o-mini' );
+			$model = (string) $settings->get( 'default_model', \SmartMCP\Settings\Settings::RECOMMENDED_OPENAI_MODEL );
 		}
 
 		$provider = Provider_Factory::create( $provider_id, $model );
@@ -353,7 +353,7 @@ abstract class Abstract_Channel implements Channel_Interface {
 					'content' => wp_json_encode(
 						array(
 							'success' => false,
-							'error'   => __( 'Unknown tool.', 'smarto-smart-mcp' ),
+							'error'   => __( 'Unknown tool. Nothing was done. Use one of the tools you were given.', 'smarto-smart-mcp' ),
 						)
 					),
 				);
@@ -383,7 +383,7 @@ abstract class Abstract_Channel implements Channel_Interface {
 					'content' => wp_json_encode(
 						array(
 							'success' => false,
-							'error'   => $decision['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' ),
+							'error'   => ( $decision['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' ) ) . ' ' . __( 'This action did not run. Tell the user, and do not say it was done.', 'smarto-smart-mcp' ),
 						)
 					),
 				);

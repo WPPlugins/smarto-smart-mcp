@@ -106,7 +106,42 @@ final class Tool_Runner {
 			$result['style_warnings'] = array_slice( $warnings, 0, 15 );
 		}
 
+		$skipped = self::$stack ? array() : self::unsupported_fields( $tool, $arguments );
+		if ( $skipped ) {
+			$result['not_applied']      = $skipped;
+			$result['not_applied_note'] = sprintf(
+				/* translators: %s: field names. */
+				__( 'These fields are not supported by this tool or had an invalid value, so they were NOT changed: %s. Do not tell the user they were changed; use a tool that supports them or say it could not be done.', 'smarto-smart-mcp' ),
+				implode( ', ', $skipped )
+			);
+		}
+
 		return $touched && ! empty( $result['success'] ) ? self::after_change( $result, $touched ) : $result;
+	}
+
+	/**
+	 * Top-level arguments the tool's schema does not know, or whose value is not one of its allowed values.
+	 *
+	 * @param Tool_Interface       $tool      Tool.
+	 * @param array<string, mixed> $arguments Arguments.
+	 * @return string[]
+	 */
+	private static function unsupported_fields( Tool_Interface $tool, array $arguments ): array {
+		$schema = $tool->get_parameters();
+		$props  = isset( $schema['properties'] ) && is_array( $schema['properties'] ) ? $schema['properties'] : array();
+		if ( ! $props || ! empty( $schema['additionalProperties'] ) ) {
+			return array();
+		}
+
+		$skipped = array();
+		foreach ( $arguments as $key => $value ) {
+			if ( ! isset( $props[ $key ] ) ) {
+				$skipped[] = (string) $key;
+			} elseif ( isset( $props[ $key ]['enum'] ) && is_scalar( $value ) && ! in_array( $value, $props[ $key ]['enum'], false ) ) { // phpcs:ignore WordPress.PHP.StrictInArray.FoundNonStrictFalse -- Models send numbers as strings.
+				$skipped[] = $key . '=' . $value;
+			}
+		}
+		return $skipped;
 	}
 
 	/**

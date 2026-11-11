@@ -19,7 +19,8 @@ class Taxonomy_Manage_Tool extends Abstract_Tool {
 	 */
 	public function __construct() {
 		$this->permission = 'manage_categories';
-		$this->risk       = self::RISK_MEDIUM;		$this->internal   = true;	}
+		$this->risk       = self::RISK_MEDIUM;
+	}
 
 	/**
 	 * Tool name.
@@ -32,7 +33,7 @@ class Taxonomy_Manage_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Create, update, or delete taxonomy terms (categories, tags, custom taxonomies).', 'smarto-smart-mcp' );
+		return __( 'Create, update, or delete taxonomy terms (categories, tags, custom taxonomies). To put a post in a category, use the categories field of post_create or post_edit instead.', 'smarto-smart-mcp' );
 	}
 
 	/**

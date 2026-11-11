@@ -103,6 +103,9 @@ class Meta_Manage_Tool extends Abstract_Tool {
 		if ( '' === $key || strlen( $key ) > 255 ) {
 			return $this->error( __( 'Enter a field name.', 'smarto-smart-mcp' ) );
 		}
+		if ( 'post' === $type && in_array( strtolower( $key ), array( '_thumbnail_id', 'thumbnail', 'featured_image', 'featured_media', 'categories', 'category', 'tags', 'tag', 'post_tag' ), true ) ) {
+			return $this->error( __( 'Nothing was changed. Categories, tags and the featured image are not custom fields: use the categories, tags or featured_image_id fields of post_edit.', 'smarto-smart-mcp' ) );
+		}
 		if ( is_protected_meta( $key, $type ) ) {
 			return $this->error( __( 'Protected fields cannot be changed with this tool.', 'smarto-smart-mcp' ) );
 		}
@@ -125,8 +128,13 @@ class Meta_Manage_Tool extends Abstract_Tool {
 			} else {
 				return $this->error( __( 'Provide a value.', 'smarto-smart-mcp' ) );
 			}
-			// Meta functions expect slashed input.
-			update_metadata( $type, $id, wp_slash( $key ), wp_slash( $value ) );
+			$acf = 'post' === $type ? Post_Fields::acf_field_key( $key, $id ) : '';
+			if ( '' !== $acf ) {
+				update_field( $acf, $value, $id );
+			} else {
+				// Meta functions expect slashed input.
+				update_metadata( $type, $id, wp_slash( $key ), wp_slash( $value ) );
+			}
 			return $this->success(
 				array(
 					'object_type' => $type,

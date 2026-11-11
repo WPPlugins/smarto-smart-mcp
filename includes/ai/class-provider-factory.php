@@ -44,7 +44,7 @@ class Provider_Factory {
 	 */
 	public static function create( string $provider_id, string $model = '' ): Provider_Interface|WP_Error {
 		if ( '' === $model ) {
-			$model = (string) Settings::get_instance()->get( 'default_model', 'gpt-4o-mini' );
+			$model = (string) Settings::get_instance()->get( 'default_model', Settings::RECOMMENDED_OPENAI_MODEL );
 		}
 
 		return match ( $provider_id ) {

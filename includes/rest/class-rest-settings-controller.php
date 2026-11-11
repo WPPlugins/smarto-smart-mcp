@@ -214,6 +214,14 @@ class Rest_Settings_Controller extends Rest_Base {
 	public function update_settings( WP_REST_Request $request ): WP_REST_Response {
 		$body = $this->json_body( $request );
 
+		// Check a new Pixabay key with Pixabay before saving it.
+		if ( isset( $body['api_keys']['pixabay'] ) && '' !== $body['api_keys']['pixabay'] ) {
+			$problem = $this->pixabay_key_problem( sanitize_text_field( (string) $body['api_keys']['pixabay'] ) );
+			if ( '' !== $problem ) {
+				return new WP_REST_Response( array( 'message' => $problem ), 400 );
+			}
+		}
+
 		Settings::get_instance()->update_from_array( $body );
 
 		$key_manager = Api_Key_Manager::get_instance();
@@ -257,6 +265,37 @@ class Rest_Settings_Controller extends Rest_Base {
 			),
 			200
 		);
+	}
+
+	/**
+	 * Why Pixabay refuses a key, or '' when it works.
+	 *
+	 * @param string $key Pixabay API key.
+	 */
+	private function pixabay_key_problem( string $key ): string {
+		$response = wp_remote_get(
+			add_query_arg(
+				array(
+					'key'      => rawurlencode( $key ),
+					'q'        => 'flower',
+					'per_page' => 3,
+				),
+				'https://pixabay.com/api/'
+			),
+			array( 'timeout' => 15 )
+		);
+		if ( is_wp_error( $response ) ) {
+			/* translators: %s: Error message. */
+			return sprintf( __( 'Could not reach Pixabay to check the key: %s', 'smarto-smart-mcp' ), $response->get_error_message() );
+		}
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( 200 === $code ) {
+			return '';
+		}
+		if ( 429 === $code ) {
+			return __( 'Pixabay is limiting requests right now. Wait a minute and save again.', 'smarto-smart-mcp' );
+		}
+		return __( 'Pixabay did not accept this key. Copy it again from the Pixabay API page and paste the whole key.', 'smarto-smart-mcp' );
 	}
 
 	/**

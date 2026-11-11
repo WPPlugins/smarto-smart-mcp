@@ -42,7 +42,7 @@ class Anthropic_Provider implements Provider_Interface {
 	public function stream_chat( array $messages, array $tools = array(), array $options = array() ): Generator {
 		$model = isset( $options['model'] ) && '' !== $options['model']
 			? (string) $options['model']
-			: (string) Settings::get_instance()->get( 'anthropic_model', 'claude-sonnet-4-5' );
+			: (string) Settings::get_instance()->get( 'anthropic_model', Settings::RECOMMENDED_ANTHROPIC_MODEL );
 
 		$key = Api_Key_Manager::get_instance()->get_key( 'anthropic' );
 

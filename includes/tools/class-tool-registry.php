@@ -89,6 +89,9 @@ class Tool_Registry {
 	 * @param string|null    $channel Channel; the current one when null.
 	 */
 	public function is_available( Tool_Interface $tool, ?string $channel = null ): bool {
+		// Store tools only show up when WooCommerce runs, so the AI does not pick them for blog content.
+		$available = 0 !== strpos( $tool->get_name(), 'woocommerce_' ) || WooCommerce_Helper::is_active();
+
 		/**
 		 * Filters whether a tool is available in a channel.
 		 *
@@ -96,7 +99,7 @@ class Tool_Registry {
 		 * @param Tool_Interface $tool      Tool.
 		 * @param string         $channel   external, chat or telegram.
 		 */
-		return (bool) apply_filters( 'smartmcp_tool_available', true, $tool, $channel ?? $this->channel );
+		return (bool) apply_filters( 'smartmcp_tool_available', $available, $tool, $channel ?? $this->channel );
 	}
 
 	/**

@@ -33,7 +33,7 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Manage WooCommerce products: list, search, create, update, delete. Supports simple, variable, grouped, and external products.', 'smarto-smart-mcp' );
+		return __( 'Manage WooCommerce shop products only (not other listings such as properties or events): list, search, create, update, delete. Supports simple, variable, grouped, and external products. Pass category and tag names in categories and tags; missing ones are created, so there is no need to create them first.', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -133,13 +133,13 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 				),
 				'categories' => array(
 					'type'        => 'array',
-					'items'       => array( 'type' => 'integer' ),
-					'description' => __( 'Category IDs.', 'smarto-smart-mcp' ),
+					'items'       => array( 'type' => 'string' ),
+					'description' => __( 'Product category names or IDs. Missing categories are created.', 'smarto-smart-mcp' ),
 				),
 				'tags'      => array(
 					'type'        => 'array',
-					'items'       => array( 'type' => 'integer' ),
-					'description' => __( 'Tag IDs.', 'smarto-smart-mcp' ),
+					'items'       => array( 'type' => 'string' ),
+					'description' => __( 'Product tag names or IDs. Missing tags are created.', 'smarto-smart-mcp' ),
 				),
 				'featured'  => array(
 					'type'        => 'boolean',
@@ -335,10 +335,18 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			$product->set_weight( (string) $args['weight'] );
 		}
 		if ( isset( $args['categories'] ) && is_array( $args['categories'] ) ) {
-			$product->set_category_ids( WooCommerce_Helper::sanitize_ids( $args['categories'] ) );
+			$ids = Post_Fields::term_ids( $args['categories'], 'product_cat', wp_get_current_user() );
+			if ( is_string( $ids ) ) {
+				return $this->error( $ids );
+			}
+			$product->set_category_ids( $ids );
 		}
 		if ( isset( $args['tags'] ) && is_array( $args['tags'] ) ) {
-			$product->set_tag_ids( WooCommerce_Helper::sanitize_ids( $args['tags'] ) );
+			$ids = Post_Fields::term_ids( $args['tags'], 'product_tag', wp_get_current_user() );
+			if ( is_string( $ids ) ) {
+				return $this->error( $ids );
+			}
+			$product->set_tag_ids( $ids );
 		}
 		if ( isset( $args['featured'] ) ) {
 			$product->set_featured( (bool) $args['featured'] );
@@ -418,10 +426,18 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			$product->set_weight( (string) $args['weight'] );
 		}
 		if ( isset( $args['categories'] ) && is_array( $args['categories'] ) ) {
-			$product->set_category_ids( WooCommerce_Helper::sanitize_ids( $args['categories'] ) );
+			$ids = Post_Fields::term_ids( $args['categories'], 'product_cat', wp_get_current_user() );
+			if ( is_string( $ids ) ) {
+				return $this->error( $ids );
+			}
+			$product->set_category_ids( $ids );
 		}
 		if ( isset( $args['tags'] ) && is_array( $args['tags'] ) ) {
-			$product->set_tag_ids( WooCommerce_Helper::sanitize_ids( $args['tags'] ) );
+			$ids = Post_Fields::term_ids( $args['tags'], 'product_tag', wp_get_current_user() );
+			if ( is_string( $ids ) ) {
+				return $this->error( $ids );
+			}
+			$product->set_tag_ids( $ids );
 		}
 		if ( isset( $args['featured'] ) ) {
 			$product->set_featured( (bool) $args['featured'] );

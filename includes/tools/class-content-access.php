@@ -43,6 +43,46 @@ final class Content_Access {
 	}
 
 	/**
+	 * Give a link to this site the scheme of the saved site address. Behind a proxy
+	 * WordPress can think the request is not HTTPS and build http:// preview links.
+	 *
+	 * @param string $url URL.
+	 */
+	public static function site_scheme( string $url ): string {
+		$home = wp_parse_url( home_url() );
+		$host = wp_parse_url( $url, PHP_URL_HOST );
+		if ( ! empty( $home['scheme'] ) && $host && isset( $home['host'] ) && strtolower( $host ) === strtolower( $home['host'] ) ) {
+			return set_url_scheme( $url, $home['scheme'] );
+		}
+		return $url;
+	}
+
+	/**
+	 * Title, view link and edit link of an item, so the AI can name it as a link.
+	 * Drafts get a preview link, because their normal address is not public yet.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return array<string, string>
+	 */
+	public static function links( int $post_id ): array {
+		$post = get_post( $post_id );
+		if ( ! $post instanceof WP_Post ) {
+			return array();
+		}
+		$public = 'publish' === $post->post_status;
+		$title  = html_entity_decode( get_the_title( $post ), ENT_QUOTES );
+		$view   = self::site_scheme( (string) ( $public ? get_permalink( $post ) : get_preview_post_link( $post ) ) );
+		$edit   = self::site_scheme( (string) get_edit_post_link( $post->ID, 'raw' ) );
+		$label  = str_replace( array( '[', ']' ), array( '(', ')' ), '' !== $title ? $title : __( '(no title)', 'smarto-smart-mcp' ) );
+		return array(
+			'title'     => $title,
+			'view_link' => $view,
+			'edit_link' => $edit,
+			'link_md'   => '[' . $label . '](' . $view . ')' . ( '' !== $edit ? ' ([' . __( 'edit', 'smarto-smart-mcp' ) . '](' . $edit . '))' : '' ),
+		);
+	}
+
+	/**
 	 * Whether a post uses the Elementor builder, so block tools leave it alone.
 	 *
 	 * @param WP_Post $post Post.

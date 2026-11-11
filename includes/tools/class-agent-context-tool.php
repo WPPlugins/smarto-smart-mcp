@@ -121,7 +121,7 @@ class Agent_Context_Tool extends Abstract_Tool {
 		// Plugin settings summary.
 		$plugin_settings = array(
 			'provider'          => $settings->get( 'provider', 'openai' ),
-			'default_model'     => $settings->get( 'default_model', 'gpt-4o-mini' ),
+			'default_model'     => $settings->get( 'default_model', \SmartMCP\Settings\Settings::RECOMMENDED_OPENAI_MODEL ),
 			'permission_policy' => $settings->get( 'permission_policy', 'standard' ),
 			'allow_critical'    => (bool) $settings->get( 'allow_critical', 0 ),
 			'telegram_enabled'  => (bool) $settings->get( 'telegram_enabled', 0 ),

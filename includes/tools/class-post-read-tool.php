@@ -108,6 +108,15 @@ class Post_Read_Tool extends Abstract_Tool {
 		}
 
 		$query = new \WP_Query( $args );
+		$note  = '';
+		if ( ! $query->posts && 'any' !== $args['post_status'] && isset( $args['s'] ) ) {
+			// Nothing with that status: look in every status so a draft is not reported as missing.
+			$args['post_status'] = 'any';
+			$query               = new \WP_Query( $args );
+			if ( $query->posts ) {
+				$note = __( 'Nothing matched with the requested status, so these results include every status.', 'smarto-smart-mcp' );
+			}
+		}
 		$posts = array();
 
 		foreach ( $query->posts as $post ) {
@@ -121,6 +130,6 @@ class Post_Read_Tool extends Abstract_Tool {
 			);
 		}
 
-		return $this->success( array( 'posts' => $posts ) );
+		return $this->success( array( 'posts' => $posts ) + ( '' !== $note ? array( 'note' => $note ) : array() ) );
 	}
 }

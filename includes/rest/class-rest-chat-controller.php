@@ -64,6 +64,61 @@ class Rest_Chat_Controller extends Rest_Base {
 				'permission_callback' => array( $this, 'permission_callback' ),
 			)
 		);
+
+		$this->register_route(
+			'/chat/stop',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'stop' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+	}
+
+	/**
+	 * Ask a running chat request to stop after its current step.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function stop( WP_REST_Request $request ): WP_REST_Response {
+		$body            = $this->json_body( $request );
+		$conversation_id = (int) ( $body['conversation_id'] ?? 0 );
+		$repo            = new Conversation_Repository();
+		if ( $conversation_id > 0 && $repo->is_owner( $conversation_id, get_current_user_id() ) ) {
+			set_transient( 'smartmcp_stop_' . $conversation_id, 1, 10 * MINUTE_IN_SECONDS );
+		}
+		return new WP_REST_Response( array( 'stopping' => true ), 200 );
+	}
+
+	/**
+	 * Whether the user pressed Stop or closed the page.
+	 *
+	 * @param int $conversation_id Conversation id.
+	 */
+	private function stop_requested( int $conversation_id ): bool {
+		if ( connection_aborted() ) {
+			return true;
+		}
+		$key = 'smartmcp_stop_' . $conversation_id;
+		if ( ! wp_using_ext_object_cache() ) {
+			wp_cache_delete( '_transient_' . $key, 'options' );
+			wp_cache_delete( '_transient_timeout_' . $key, 'options' );
+		}
+		return (bool) get_transient( $key );
+	}
+
+	/**
+	 * End the reply after a stop request.
+	 *
+	 * @param Conversation_Repository $repo            Repository.
+	 * @param int                     $conversation_id Conversation id.
+	 * @param string                  $model           Model id.
+	 */
+	private function finish_stopped( Conversation_Repository $repo, int $conversation_id, string $model ): WP_REST_Response {
+		delete_transient( 'smartmcp_stop_' . $conversation_id );
+		$repo->add_message( $conversation_id, 'assistant', __( '(Stopped by the user.)', 'smarto-smart-mcp' ), $model );
+		$this->sse_send( 'done', array( 'stopped' => true ) );
+		return $this->stream_response();
 	}
 
 	/**
@@ -134,7 +189,7 @@ class Rest_Chat_Controller extends Rest_Base {
 			}
 		}
 
-		$registry  = Tool_Registry::get_instance();
+		$registry = Tool_Registry::get_instance();
 		$registry->set_channel( 'chat' );
 		\SmartMCP\Services\Change_Tracker::set_session( 'chat-' . $conversation_id );
 		$tools     = $registry->to_provider_definitions();
@@ -145,8 +200,14 @@ class Rest_Chat_Controller extends Rest_Base {
 
 		\SmartMCP\Services\Host_Check::raise_time_limit( 300 );
 		$this->sse_start();
+		delete_transient( 'smartmcp_stop_' . $conversation_id );
+		// Finish the current step when the page closes, then stop cleanly.
+		ignore_user_abort( true );
 
 		for ( $turn = 0; $turn < self::MAX_TURNS; $turn++ ) {
+			if ( $turn > 0 && $this->stop_requested( $conversation_id ) ) {
+				return $this->finish_stopped( $repo, $conversation_id, $model );
+			}
 			$assistant_content = '';
 			$pending_calls     = array();
 			$tool_results      = array();
@@ -197,14 +258,14 @@ class Rest_Chat_Controller extends Rest_Base {
 			}
 
 			// Deduplicate tool calls: same name + same arguments = one call.
-			$seen = array();
+			$seen         = array();
 			$unique_calls = array();
 			foreach ( $pending_calls as $call ) {
 				$name = sanitize_key( (string) ( $call['name'] ?? '' ) );
 				$args = is_array( $call['arguments'] ) ? $call['arguments'] : array();
 				$key  = $name . ':' . md5( (string) wp_json_encode( $args ) );
 				if ( ! isset( $seen[ $key ] ) ) {
-					$seen[ $key ] = true;
+					$seen[ $key ]   = true;
 					$unique_calls[] = $call;
 				}
 			}
@@ -212,6 +273,9 @@ class Rest_Chat_Controller extends Rest_Base {
 
 			// Process tool calls through the permission pipeline.
 			foreach ( $pending_calls as $call ) {
+				if ( $this->stop_requested( $conversation_id ) ) {
+					return $this->finish_stopped( $repo, $conversation_id, $model );
+				}
 				$call_id = (string) ( $call['id'] ?? '' );
 				$name    = sanitize_key( (string) $call['name'] );
 				$args    = is_array( $call['arguments'] ) ? $call['arguments'] : array();
@@ -227,7 +291,7 @@ class Rest_Chat_Controller extends Rest_Base {
 						'content' => wp_json_encode(
 							array(
 								'success' => false,
-								'error'   => __( 'Unknown tool.', 'smarto-smart-mcp' ),
+								'error'   => __( 'Unknown tool. Nothing was done. Use one of the tools you were given.', 'smarto-smart-mcp' ),
 							)
 						),
 					);
@@ -251,7 +315,7 @@ class Rest_Chat_Controller extends Rest_Base {
 						'content' => wp_json_encode(
 							array(
 								'success' => false,
-								'error'   => $decision['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' ),
+								'error'   => ( $decision['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' ) ) . ' ' . __( 'This action did not run. Tell the user, and do not say it was done.', 'smarto-smart-mcp' ),
 							)
 						),
 					);
@@ -462,6 +526,21 @@ class Rest_Chat_Controller extends Rest_Base {
 			"\n",
 			array(
 				'Working on the site:',
+				'- Never publish, schedule, unpublish or trash anything unless the user asked for it. If the user asked for a draft, it stays a draft.',
+				'- Writing blog posts like an SEO writer: a clear title, a short intro, H2/H3 sections, short paragraphs, the main topic used naturally, and an excerpt. After a blog post is saved, call internal_links suggest and add the recommended number of internal links with internal_links apply: descriptive anchors already in the text, spread over different sections, each page linked once. Do this automatically for new blog posts; for other content only when the user asks or the content clearly needs it.',
+				'- When the user asks for internal links on existing posts or pages, use internal_links suggest then apply, one post at a time; for many posts work in small batches. Use internal_links audit to check links or find broken ones. When the user only asks to check, report what you found and offer to fix it; do not change anything yet.',
+				'- External links: only where the link rules allow them, only to real, well-known sources you are sure exist or links the user gave, at most 2 or 3 per post, and never guessed deep links.',
+				'- Link rules per content type right now: ' . \SmartMCP\Services\Link_Policy::summary() . '. If the user wants links where a type does not allow them, say they can change it in Smart MCP > Settings > Links in content.',
+				'- After you create or change a post, page, product or other item, name it with its link. When the tool result has link_md, copy link_md into your reply exactly as it is, for example: I created [Spring Garden Tips](https://...) ([edit](https://...)). Otherwise write the title as the link text (never "here"), using the links in the tool result (view_url, permalink, edit_url). Never make up a link.',
+				'- Today is ' . wp_date( 'l, Y-m-d H:i' ) . ' in the site time zone. Use it for dates such as tomorrow or next week.',
+				'- Find the exact item first (post_read, media_read, content_search) and only change that item. If you cannot find it, ask the user instead of changing something else.',
+				'- Use the content tools for posts, pages, media, menus and terms. Do not use PHP, file or database tools as a workaround for them.',
+				'- Only say something is done when its tool result has "success": true. If a tool failed, was blocked or does not exist, nothing happened: say so plainly and try another available tool if one fits. Never invent IDs, links or results.',
+				'- To put a post in a category, add tags or set a featured image, use the categories, tags and featured_image_id fields of post_create or post_edit. Upload the image with media_upload first to get its ID. If the user gave no image URL, find a real one with image_search; never guess image URLs.',
+				'- To change one heading, paragraph or section, or to place images inside a post, call post_sections outline first, then change only that unit or section: one sentence or paragraph with replace on that unit (or post_find_replace), a whole section only when asked. Never rewrite the whole post for a small change. For Elementor pages use the Elementor tools on the one element.',
+				'- Images inside a post: at most one per section, after the first paragraph, relevant to that section heading, with alt text and the credit as caption. Find them with image_search, upload with media_upload, place with post_sections insert_image using the heading text (index numbers shift after each insert).',
+				'- On sites with custom post types, custom fields, custom plugins or code snippets: when the user mentions content you do not recognize (such as properties, courses or events), custom fields, or asks what is custom, call site_structure first. List what you found in plain words when asked, then work with post_type, terms and fields. Never edit plugin, theme or snippet code to change content.',
+				'- Never change the content of a post unless the user asked for it. To change only the title, status, categories, tags or featured image, leave content out of post_edit.',
 				'- Before building or redesigning a page, call agent_context once and use its site_profile: the builder pages use, brand colors, fonts, design tokens and classes. Reuse them instead of typing new colors or fonts.',
 				'- When a tool result has self_check issues, fix the ones your change caused before you reply, and mention the rest in one short sentence.',
 				'- If a result says editor_open, tell the user to reload the editor before saving there.',

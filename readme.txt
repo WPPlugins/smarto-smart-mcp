@@ -4,7 +4,7 @@ Tags: ai, chat, mcp, assistant, claude
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.5
+Stable tag: 1.0.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -22,9 +22,6 @@ Smart MCP: AI Chat for WordPress + MCP Server for Claude, ChatGPT & Cursor
 
 https://www.youtube.com/watch?v=8PnRToqJPYk
 
-How to Connect a Telegram Bot to WordPress: Chat with Your Site’s AI (Smart MCP, Free)
-
-https://youtu.be/pWnBJ_nltuM
 
 = What you can do =
 
@@ -44,6 +41,12 @@ https://youtu.be/pWnBJ_nltuM
 * **Telegram bot**: chat with your site from Telegram through a bot.
 * **Multiple AI providers**: OpenAI, Anthropic (Claude), Google Gemini, OpenRouter and any OpenAI-compatible endpoint. API keys are encrypted at rest with sodium and never shown again.
 
+
+How to Connect a Telegram Bot to WordPress: Chat with Your Site’s AI (Smart MCP, Free)
+
+https://youtu.be/pWnBJ_nltuM
+
+
 = How approvals work =
 
 When the AI wants to run a medium or high-risk tool, such as creating a post, moderating a comment or uploading media, the action pauses and appears as an approval request in the chat. Approve it in one click and the AI continues. You stay in control of everything the AI does.
@@ -54,13 +57,13 @@ Every available tool requires the appropriate WordPress capability, and actions 
 
 = Smart MCP Pro =
 
-The free plugin is complete on its own. Smart MCP Pro is an optional add-on, sold separately on wpsmarto.com, for people who want the AI to help run and maintain the whole site. It adds 56 tools under the same permission and approval rules:
+The free plugin is complete on its own. Smart MCP Pro is an optional add-on, sold separately on wpsmarto.com, for people who want the AI to help run and maintain the whole site. It adds these tools under the same permission and approval rules:
 
 * Install, update, roll back and remove plugins and themes, and run core updates
 * Malware scan and quarantine, plugin vulnerability checks and database backups
 * Users and roles, site settings, theme editing and maintenance mode
 * File manager, PHP and WP-CLI tools for developers
-* A Skills library and built-in skills for 20+ popular plugins and themes
+* A Skills library, with built-in skills for page builders, Elementor addons, themes, WooCommerce, forms, custom fields and SEO plugins
 * Administrator access for external MCP clients through an application password
 
 [Compare Free and Pro](https://wpsmarto.com/smart-mcp/#compare)
@@ -133,6 +136,14 @@ If you enable the Telegram bot, the plugin sends and receives messages through t
 
 When you search for or read details about plugins and themes from chat, the plugin queries the public WordPress.org API at `api.wordpress.org` for metadata such as name, version, ratings and compatibility. It sends only the plugin or theme slug. It does not download or install anything. See the [WordPress.org privacy policy](https://wordpress.org/about/privacy/) and [Terms of service](https://wordpress.org/about/terms/).
 
+= Openverse image search =
+
+When you ask the AI for an image without giving a URL, the image_search tool queries the Openverse API at `api.openverse.org`, a free library of openly licensed images run by WordPress.org. It sends only the search words the AI chose, for example "san diego beach". The image you pick is then downloaded from its original host (such as Flickr or Wikimedia Commons) into your media library. See the [Openverse terms of use](https://docs.openverse.org/terms_of_service.html) and the [WordPress.org privacy policy](https://wordpress.org/about/privacy/).
+
+= Pixabay image search (optional) =
+
+Only if you save a Pixabay API key on the Settings page: the image_search tool sends your key and the search words to the Pixabay API at `pixabay.com/api/`, and a Pixabay page link you give the AI is looked up there by its image ID. The chosen image is then downloaded into your media library. Results are cached on your site for 24 hours. See the [Pixabay terms of service](https://pixabay.com/service/terms/), [API documentation](https://pixabay.com/api/docs/) and [privacy policy](https://pixabay.com/service/privacy/).
+
 = MCP clients =
 
 When you connect an external MCP client (Claude Desktop, Claude Code, Cursor, etc.), the client connects directly to your site's MCP endpoint. The plugin does not relay your data through any third-party server. The connection uses the credentials you generate in the plugin.
@@ -151,3 +162,4 @@ When you connect an external MCP client (Claude Desktop, Claude Code, Cursor, et
 8. Telegram Bot setup: connect your bot with its BotFather token, and the webhook is connected for you.
 9. Link your chat: send your bot a message and link that chat with one click, so only you can use the bot.
 10. Audit Log: every chat message and tool call from the Chat page, AI clients and Telegram, with filters, results and CSV export.
+

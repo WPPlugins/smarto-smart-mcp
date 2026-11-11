@@ -163,7 +163,13 @@
 				el( 'span', { class: 'smcp-chat-hint' }, 'Enter to send · Shift+Enter for a new line · Split big jobs into smaller steps' ),
 				sendBtn = el( 'button', {
 					class: 'smcp-btn smcp-btn-primary',
-					onclick: sendMessage
+					onclick: function () {
+						if ( state.streaming ) {
+							stopMessage();
+						} else {
+							sendMessage();
+						}
+					}
 				}, 'Send' )
 			] )
 		] );
@@ -451,21 +457,50 @@
 		return frag;
 	}
 
+	// Only links to this site are clickable; links to other sites are shown as text for safety.
+	var siteHosts = window.smartMcp && window.smartMcp.siteHosts ? window.smartMcp.siteHosts : [ window.location.hostname ];
+
+	function isSiteLink( url ) {
+		try {
+			var parsed = new URL( url.replace( /&amp;/g, '&' ) );
+			return ( 'https:' === parsed.protocol || 'http:' === parsed.protocol ) && siteHosts.indexOf( parsed.hostname ) !== -1;
+		} catch ( e ) {
+			return false;
+		}
+	}
+
+	// url and label are already HTML-escaped.
+	function linkMarkup( label, url ) {
+		if ( isSiteLink( url ) ) {
+			return '<a href="' + url.replace( /"/g, '%22' ).replace( /'/g, '%27' ) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+		}
+		return '<span class="smcp-chat-extlink" title="External link, shown as text for safety">' + label + ( label === url ? '' : ' (' + url + ')' ) + '</span>';
+	}
+
 	function inlineMarkup( line ) {
-		// Escape first. Code spans are set aside so nothing inside them is formatted.
-		var codes = [];
-		var out = esc( line ).replace( /`([^`]+)`/g, function ( m, inner ) {
-			codes.push( '<code>' + inner + '</code>' );
-			return '\u0000' + ( codes.length - 1 ) + '\u0000';
-		} );
+		// Escape first. Code spans and links are set aside so nothing inside them is formatted.
+		var held = [];
+		var hold = function ( html ) {
+			held.push( html );
+			return '\u0000' + ( held.length - 1 ) + '\u0000';
+		};
+		var out = esc( line )
+			.replace( /`([^`]+)`/g, function ( m, inner ) {
+				return hold( '<code>' + inner + '</code>' );
+			} )
+			.replace( /\[([^\]]+)\]\((https?:\/\/[^\s)"'<>]+)\)/g, function ( m, label, url ) {
+				return hold( linkMarkup( label, url ) );
+			} )
+			.replace( /(^|[\s(])(https?:\/\/[^\s<>()"']+?)(?=[.,!?:;]?(?:\s|\)|$))/g, function ( m, before, url ) {
+				return before + hold( isSiteLink( url ) ? linkMarkup( url, url ) : url );
+			} );
 		out = out
 			.replace( /\*\*([^*]+?)\*\*/g, '<strong>$1</strong>' )
 			.replace( /__([^_]+?)__/g, '<strong>$1</strong>' )
 			.replace( /(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>' )
-			.replace( /(^|[\s(])_([^_\s][^_]*?)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>' )
-			.replace( /\[([^\]]+)\]\((https?:\/\/[^\s)"]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>' );
+			.replace( /(^|[\s(])_([^_\s][^_]*?)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>' );
 		return out.replace( /\u0000(\d+)\u0000/g, function ( m, i ) {
-			return codes[ Number( i ) ];
+			return held[ Number( i ) ];
 		} );
 	}
 
@@ -531,6 +566,7 @@
 
 		var controller = new AbortController();
 		state.streamAbort = controller;
+		state.streamConversation = conversationId || null;
 		state.startedAt = Date.now();
 		startWorkingTimer();
 
@@ -570,6 +606,7 @@
 				}
 				return handleEvent( event, data, contentEl, function ( newId ) {
 					conversationId = newId;
+					state.streamConversation = newId;
 				} );
 			} );
 		} ).then( function () {
@@ -578,6 +615,11 @@
 			}
 		} ).catch( function ( err ) {
 			if ( err.name === 'AbortError' ) {
+				if ( state.stopped ) {
+					clearThinking( contentEl );
+					closeTextBlock( contentEl );
+					contentEl.appendChild( el( 'p', { class: 'smcp-chat-stopped' }, 'Stopped. Anything finished before you stopped is saved, and you can ask the AI to undo it.' ) );
+				}
 				return;
 			}
 			clearThinking( contentEl );
@@ -591,6 +633,8 @@
 				state.messages.push( { role: 'assistant', content: full } );
 			}
 			state.streaming = false;
+			state.stopped = false;
+			state.streamConversation = null;
 			flushFollowups();
 			state.streamAbort = null;
 			setSendDisabled( false );
@@ -940,9 +984,33 @@
 		} );
 	}
 
-	function setSendDisabled( disabled ) {
-		sendBtn.disabled = disabled;
-		sendBtn.textContent = disabled ? '…' : 'Send';
+	function setSendDisabled( busy ) {
+		sendBtn.disabled = false;
+		sendBtn.textContent = busy ? 'Stop' : 'Send';
+		sendBtn.classList.toggle( 'smcp-btn-primary', ! busy );
+		sendBtn.classList.toggle( 'smcp-btn-secondary', busy );
+		sendBtn.setAttribute( 'aria-label', busy ? 'Stop the AI' : 'Send message' );
+	}
+
+	/**
+	 * Stop the running reply: ask the server to stop after the current step, then close the stream.
+	 */
+	function stopMessage() {
+		if ( ! state.streaming || state.stopped ) {
+			return;
+		}
+		state.stopped = true;
+		sendBtn.disabled = true;
+		var finish = function () {
+			if ( state.streamAbort ) {
+				state.streamAbort.abort();
+			}
+		};
+		if ( state.streamConversation ) {
+			api( 'POST', 'chat/stop', { conversation_id: state.streamConversation } ).then( finish, finish );
+		} else {
+			finish();
+		}
 	}
 
 	function pump( reader, buffer, contentEl, onEvent ) {

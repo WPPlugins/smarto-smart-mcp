@@ -77,7 +77,7 @@ class Post_Preview_Link_Tool extends Abstract_Tool {
 			array(
 				'post_id'      => $post->ID,
 				'status'       => $post->post_status,
-				'preview_link' => get_preview_post_link( $post ),
+				'preview_link' => Content_Access::site_scheme( (string) get_preview_post_link( $post ) ),
 				'public_link'  => 'publish' === $post->post_status ? get_permalink( $post ) : null,
 				'edit_link'    => admin_url( 'post.php?post=' . $post->ID . '&action=edit' ),
 			)

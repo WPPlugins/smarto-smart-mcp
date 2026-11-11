@@ -353,6 +353,6 @@ abstract class Abstract_OpenAI_Compatible_Provider implements Provider_Interface
 		$key   = $this->get_id() . '_model';
 		$model = (string) Settings::get_instance()->get( $key, '' );
 
-		return '' !== $model ? $model : (string) Settings::get_instance()->get( 'default_model', 'gpt-4o-mini' );
+		return '' !== $model ? $model : (string) Settings::get_instance()->get( 'default_model', Settings::RECOMMENDED_OPENAI_MODEL );
 	}
 }

@@ -659,3 +659,84 @@
 .smartmcp-context-form .submit {
 	margin-top: 12px;
 }
+/* Searchable model picker (model-picker.js) */
+.smcp-mp {
+	position: relative;
+	display: block;
+	max-width: 100%;
+}
+
+.smcp-mp > input {
+	width: 100%;
+	box-sizing: border-box;
+}
+
+.smcp-mp-panel {
+	position: absolute;
+	top: calc( 100% + 4px );
+	left: 0;
+	right: 0;
+	z-index: 1000;
+	max-height: 320px;
+	overflow-y: auto;
+	background: #fff;
+	color: var( --smcp-text-main, #1e1e1e );
+	border: 1px solid var( --smcp-border, #dcdcde );
+	border-radius: var( --smcp-radius-md, 8px );
+	box-shadow: 0 8px 24px rgba( 0, 0, 0, 0.12 );
+	padding: 4px;
+	color-scheme: light;
+}
+
+.smcp-mp-count,
+.smcp-mp-more,
+.smcp-mp-empty {
+	padding: 6px 10px;
+	font-size: 12px;
+	color: var( --smcp-text-muted, #646970 );
+}
+
+.smcp-mp-item {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 7px 10px;
+	border-radius: var( --smcp-radius-sm, 6px );
+	font-size: 13px;
+	line-height: 1.4;
+	cursor: pointer;
+	word-break: break-all;
+}
+
+.smcp-mp-item:hover,
+.smcp-mp-item.is-active {
+	background: var( --smcp-primary-light, #eef0ff );
+}
+
+.smcp-mp-item.is-selected {
+	font-weight: 600;
+	color: var( --smcp-primary, #4f46e5 );
+}
+
+.smcp-mp-vendor {
+	color: var( --smcp-text-muted, #646970 );
+}
+
+.smcp-mp-item mark {
+	background: #fff3bf;
+	color: inherit;
+	padding: 0;
+	border-radius: 2px;
+}
+
+.smcp-mp-tag {
+	margin-left: auto;
+	flex-shrink: 0;
+	padding: 1px 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var( --smcp-success, #00a32a );
+	background: var( --smcp-success-light, #edfaef );
+	border: 1px solid var( --smcp-success-border, #b8e6bf );
+}

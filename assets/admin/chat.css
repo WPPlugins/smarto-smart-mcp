@@ -275,7 +275,7 @@
 	margin-bottom: 14px;
 	border-radius: 16px;
 	color: #fff;
-	background: linear-gradient( 135deg, var( --smcp-primary ), #7c3aed );
+	background: var(--smcp-primary);
 	box-shadow: 0 8px 20px -6px rgba( 79, 70, 229, 0.45 );
 }
 
@@ -860,4 +860,17 @@
 		padding: 8px 0;
 		border-bottom: 1px solid #e2e8f0;
 	}
+}
+
+.smcp-chat-stopped {
+	margin: 8px 0 0;
+	color: var( --smcp-text-muted );
+	font-style: italic;
+}
+
+/* Links to other sites are shown as text, not clickable */
+.smcp-chat-extlink {
+	color: var( --smcp-text-muted );
+	word-break: break-all;
+	cursor: help;
 }

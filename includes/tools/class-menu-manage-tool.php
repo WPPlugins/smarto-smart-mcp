@@ -20,7 +20,6 @@ class Menu_Manage_Tool extends Abstract_Tool {
 	public function __construct() {
 		$this->permission = 'edit_theme_options';
 		$this->risk       = self::RISK_MEDIUM;
-		$this->internal   = true;
 	}
 
 	/**
@@ -34,7 +33,7 @@ class Menu_Manage_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Create navigation menus and add, update, or remove menu items (pages, posts, custom links).', 'smarto-smart-mcp' );
+		return __( 'Create navigation menus and add, update, or remove menu items (pages, posts, custom links). Create the menu first, then add each item with its menu_id.', 'smarto-smart-mcp' );
 	}
 
 	/**
