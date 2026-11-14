@@ -43,6 +43,36 @@ class Mcp_Auth {
 	private bool $external = false;
 
 	/**
+	 * Which credential authenticated the request: "key:<id>", "oauth",
+	 * "other" (an extension credential) or "" (same-site or none).
+	 *
+	 * @var string
+	 */
+	private string $credential = '';
+
+	/**
+	 * The Authorization header. Some hosts (Apache with CGI or FastCGI) move
+	 * it to REDIRECT_HTTP_AUTHORIZATION or only expose it via getallheaders().
+	 */
+	public static function authorization_header(): string {
+		foreach ( array( 'HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION' ) as $server_key ) {
+			if ( ! empty( $_SERVER[ $server_key ] ) ) {
+				return sanitize_text_field( wp_unslash( $_SERVER[ $server_key ] ) );
+			}
+		}
+
+		if ( function_exists( 'getallheaders' ) ) {
+			foreach ( (array) getallheaders() as $name => $value ) {
+				if ( 'authorization' === strtolower( (string) $name ) ) {
+					return sanitize_text_field( (string) $value );
+				}
+			}
+		}
+
+		return '';
+	}
+
+	/**
 	 * Authenticate the current request.
 	 *
 	 * @return int|false Authenticated user id (0 = same-site current user or
@@ -50,7 +80,8 @@ class Mcp_Auth {
 	 *                   when unauthenticated.
 	 */
 	public function authenticate(): int|false {
-		$this->external = false;
+		$this->external   = false;
+		$this->credential = '';
 
 		// Same-site admin via REST nonce.
 		if ( wp_validate_auth_cookie( '', 'logged_in' ) || is_user_logged_in() ) {
@@ -61,16 +92,16 @@ class Mcp_Auth {
 			}
 		}
 
-		$authorization = isset( $_SERVER['HTTP_AUTHORIZATION'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_AUTHORIZATION'] ) ) : '';
+		$authorization = self::authorization_header();
 
 		if ( 1 === (int) Settings::get_instance()->get( 'allow_external_mcp', 0 ) ) {
 			// External client via Bearer key.
 			if ( 0 === strpos( $authorization, 'Bearer ' ) ) {
-				$token    = trim( substr( $authorization, 7 ) );
-				$expected = (string) Settings::get_instance()->get( 'mcp_api_key', '' );
+				$key_id = Mcp_Keys::match( trim( substr( $authorization, 7 ) ) );
 
-				if ( '' !== $expected && hash_equals( $expected, (string) wp_hash( $token, 'smartmcp_mcp' ) ) ) {
+				if ( '' !== $key_id ) {
 					$this->external              = true;
+					$this->credential            = 'key:' . $key_id;
 					$this->authenticated_user_id = 0;
 
 					return 0;
@@ -89,6 +120,7 @@ class Mcp_Auth {
 
 			if ( $user_id > 0 ) {
 				$this->external              = true;
+				$this->credential            = 'other';
 				$this->authenticated_user_id = $user_id;
 
 				return $user_id;
@@ -102,6 +134,7 @@ class Mcp_Auth {
 			$user_id = ( new OAuth_Manager() )->validate_access_token( $token );
 			if ( $user_id > 0 ) {
 				$this->external              = true;
+				$this->credential            = 'oauth';
 				$this->authenticated_user_id = $user_id;
 
 				return $user_id;
@@ -126,6 +159,13 @@ class Mcp_Auth {
 	 */
 	public function is_external(): bool {
 		return $this->external;
+	}
+
+	/**
+	 * Which credential authenticated the request ("key:<id>", "oauth", "other" or "").
+	 */
+	public function credential(): string {
+		return $this->credential;
 	}
 
 	/**
@@ -372,16 +412,15 @@ class Mcp_Auth {
 	}
 
 	/**
-	 * Generate a new MCP API key (plaintext) and store its hash.
+	 * Create a new MCP API key and return it in plain text (shown once).
+	 * Other apps' keys keep working.
 	 *
+	 * @param string $name Name shown in the key list.
+	 * @param string $app  Connect client id, or ''.
 	 * @return string Plaintext key.
 	 */
-	public function generate_key(): string {
-		// Letters and digits only: "%" plus two hex digits would be removed by header sanitizing.
-		$plain = wp_generate_password( 40, false, false );
-		Settings::get_instance()->set( 'mcp_api_key', (string) wp_hash( $plain, 'smartmcp_mcp' ) );
-
-		return $plain;
+	public function generate_key( string $name = '', string $app = '' ): string {
+		return Mcp_Keys::create( $name, $app )['plain'];
 	}
 
 	/**

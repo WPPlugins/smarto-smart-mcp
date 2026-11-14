@@ -7,7 +7,9 @@
 
 namespace SmartMCP\Rest;
 
+use SmartMCP\Mcp\Mcp_Activity;
 use SmartMCP\Mcp\Mcp_Auth;
+use SmartMCP\Mcp\Mcp_Keys;
 use SmartMCP\Mcp\Mcp_Server;
 use SmartMCP\OAuth\OAuth_Metadata;
 use WP_REST_Request;
@@ -185,6 +187,10 @@ class Rest_Mcp_Controller extends Rest_Base {
 
 		// Notifications return 202 Accepted with no body.
 		$method = isset( $body['method'] ) ? (string) $body['method'] : '';
+
+		if ( $auth->is_external() ) {
+			$this->record_activity( $auth->credential(), $method, $body );
+		}
 		if ( 0 === strpos( $method, 'notifications/' ) ) {
 			( new Mcp_Server() )->handle( $body, $user );
 
@@ -210,6 +216,26 @@ class Rest_Mcp_Controller extends Rest_Base {
 	 * @param Mcp_Auth $auth Authentication result.
 	 * @return WP_User
 	 */
+	/**
+	 * Note the request for the Connect page check and the key list.
+	 *
+	 * @param string               $credential Credential id.
+	 * @param string               $method     JSON-RPC method.
+	 * @param array<string, mixed> $body       Request body.
+	 */
+	private function record_activity( string $credential, string $method, array $body ): void {
+		$client = '';
+		if ( 'initialize' === $method && isset( $body['params']['clientInfo']['name'] ) && is_string( $body['params']['clientInfo']['name'] ) ) {
+			$client = sanitize_text_field( $body['params']['clientInfo']['name'] );
+		}
+
+		Mcp_Activity::record( '' !== $credential ? $credential : 'other', $method, $client );
+
+		if ( 0 === strpos( $credential, 'key:' ) ) {
+			Mcp_Keys::touch( substr( $credential, 4 ), $client );
+		}
+	}
+
 	private function resolve_actor( Mcp_Auth $auth ): WP_User {
 		if ( ! $auth->is_external() ) {
 			return wp_get_current_user();

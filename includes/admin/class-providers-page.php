@@ -50,7 +50,7 @@ class Providers_Page {
 				'name'         => __( 'Google Gemini', 'smarto-smart-mcp' ),
 				'model_key'    => 'gemini_model',
 				'has_base_url' => false,
-				'key_url'      => 'https://aistudio.google.com/apikey',
+				'key_url'      => 'https://aistudio.google.com/api-keys',
 				'hint'         => __( 'Gemini models from Google.', 'smarto-smart-mcp' ),
 			),
 			'custom'     => array(
@@ -96,6 +96,8 @@ class Providers_Page {
 		if ( ! isset( $providers[ $active ] ) ) {
 			$active = (string) array_key_first( $providers );
 		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only picks which card starts open.
+		$focus = isset( $_GET['provider'] ) ? sanitize_key( wp_unslash( $_GET['provider'] ) ) : '';
 
 		$state = array();
 		foreach ( $providers as $id => $def ) {
@@ -206,8 +208,8 @@ class Providers_Page {
 		echo '<div class="smcp-prov-list">';
 		foreach ( $providers as $id => $def ) {
 			$has_key = $state[ $id ]['has_key'];
-			$open    = $id === $active && ! $has_key;
-			echo '<div class="smcp-prov-item' . ( $open ? ' is-open' : '' ) . '" data-item="' . esc_attr( $id ) . '">';
+			$open    = $focus === $id || ( '' === $focus && $id === $active && ! $has_key );
+			echo '<div class="smcp-prov-item' . ( $open ? ' is-open' : '' ) . '" data-item="' . esc_attr( $id ) . '"' . ( $focus === $id ? ' data-focus="1"' : '' ) . '>';
 
 			echo '<button type="button" class="smcp-prov-item-head" aria-expanded="' . ( $open ? 'true' : 'false' ) . '" aria-controls="smcp-prov-body-' . esc_attr( $id ) . '">';
 			echo '<span class="smcp-prov-avatar" aria-hidden="true">' . esc_html( strtoupper( substr( $def['name'], 0, 1 ) ) ) . '</span>';

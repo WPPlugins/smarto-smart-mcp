@@ -29,6 +29,9 @@ delete_option( 'smartmcp_settings' );
 delete_option( 'smartmcp_api_keys' );
 delete_option( 'smartmcp_db_version' );
 delete_option( 'smartmcp_undo_sessions' );
+delete_option( 'smartmcp_mcp_keys' );
+delete_option( 'smartmcp_mcp_key_usage' );
+delete_option( 'smartmcp_mcp_activity' );
 
 // Remove restore points saved for undo.
 delete_post_meta_by_key( '_smartmcp_undo' );

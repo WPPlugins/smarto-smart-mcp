@@ -1,4 +1,4 @@
-/* SmartMCP Connect page — modern design system. */
+/* SmartMCP Connect page: modern design system. */
 
 .smcp-connect-page {
 	--smcp-primary: #4f46e5;
@@ -994,4 +994,744 @@
 		animation: none !important;
 		transition: none !important;
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* Connect page steps (1.0.7)                                          */
+/* ------------------------------------------------------------------ */
+
+.smcp-cx {
+	--smcp-danger: #dc2626;
+	--smcp-warning-light: #fffbeb;
+	max-width: 880px;
+}
+
+.smcp-cx-muted {
+	color: var( --smcp-text-muted );
+	margin: 4px 0;
+}
+
+.smcp-cx-error {
+	color: var( --smcp-danger );
+	margin: 8px 0 0;
+}
+
+/* Readiness */
+.smcp-cx-ready {
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	padding: 16px 20px;
+	margin-bottom: 20px;
+}
+
+.smcp-cx-ready-title {
+	margin: 0 0 10px;
+	font-weight: 600;
+}
+
+.smcp-cx-ready-title.is-ok::before {
+	content: "\2713";
+	color: var( --smcp-success );
+	margin-right: 8px;
+}
+
+.smcp-cx-ready.is-collapsed .smcp-cx-ready-title {
+	margin: 0;
+}
+
+.smcp-cx-ready.is-collapsed .smcp-cx-checks {
+	display: none;
+}
+
+.smcp-cx-checks {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-cx-checks li {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	margin: 0;
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.smcp-cx-checks li > span:nth-child( 2 ) {
+	flex: 1;
+}
+
+.smcp-cx-dot {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	margin-top: 5px;
+	border-radius: 50%;
+	background: var( --smcp-success );
+}
+
+.smcp-cx-checks .is-warn .smcp-cx-dot {
+	background: var( --smcp-warning );
+}
+
+.smcp-cx-checks .is-fail .smcp-cx-dot {
+	background: var( --smcp-danger );
+}
+
+.smcp-cx-fix {
+	flex: none;
+	padding: 4px 12px;
+	font-size: 12px;
+}
+
+/* Steps */
+.smcp-cx-step,
+.smcp-cx-card {
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	padding: 22px 24px;
+	margin-bottom: 20px;
+	box-shadow: var( --smcp-shadow-sm );
+}
+
+.smcp-cx-step.is-locked {
+	opacity: 0.55;
+}
+
+.smcp-cx-step.is-locked .smcp-cx-step-body,
+.smcp-cx-step.is-done .smcp-cx-step-body {
+	display: none;
+}
+
+.smcp-cx-step-title {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0 0 16px;
+	font-size: 18px;
+	font-weight: 700;
+}
+
+.smcp-cx-step.is-done .smcp-cx-step-title {
+	margin-bottom: 6px;
+}
+
+.smcp-cx-num {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 30px;
+	height: 30px;
+	border-radius: 50%;
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+	font-size: 14px;
+}
+
+.smcp-cx-step.is-done .smcp-cx-num {
+	background: var( --smcp-success );
+	color: #fff;
+}
+
+.smcp-cx-change {
+	margin-left: auto;
+	padding: 4px 10px;
+	border: 0;
+	background: none;
+	color: var( --smcp-primary );
+	font-size: 14px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.smcp-cx-summary {
+	margin: 0 0 0 42px;
+	font-weight: 600;
+}
+
+.smcp-cx-group {
+	margin: 4px 0 10px;
+	font-size: 12px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var( --smcp-text-muted );
+}
+
+/* App cards */
+.smcp-cx-apps {
+	display: grid;
+	grid-template-columns: repeat( auto-fill, minmax( 240px, 1fr ) );
+	gap: 10px;
+	margin-bottom: 18px;
+}
+
+.smcp-cx-apps-small {
+	grid-template-columns: repeat( auto-fill, minmax( 170px, 1fr ) );
+}
+
+.smcp-cx-app {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: 64px;
+	padding: 12px 14px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #fff;
+	text-align: left;
+	cursor: pointer;
+	transition: var( --smcp-transition );
+}
+
+.smcp-cx-app.is-small {
+	min-height: 48px;
+	padding: 8px 12px;
+}
+
+.smcp-cx-app:hover,
+.smcp-cx-app.active {
+	border-color: var( --smcp-primary-border );
+	background: var( --smcp-primary-light );
+}
+
+.smcp-cx-app.active {
+	border-color: var( --smcp-primary );
+	box-shadow: 0 0 0 1px var( --smcp-primary );
+}
+
+.smcp-cx-app:focus-visible,
+.smcp-cx-other:focus-visible,
+.smcp-cx-change:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-cx-app[hidden] {
+	display: none;
+}
+
+.smcp-cx-app-icon {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 36px;
+	height: 36px;
+	border-radius: 10px;
+	background: var( --smcp-text-main );
+	color: #fff;
+	font-weight: 700;
+}
+
+.smcp-cx-app.is-small .smcp-cx-app-icon {
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	font-size: 12px;
+}
+
+.smcp-cx-app-text {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.smcp-cx-app-name {
+	font-size: 14px;
+	font-weight: 600;
+	color: var( --smcp-text-main );
+}
+
+.smcp-cx-app-hint {
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-cx-more summary,
+.smcp-cx-others summary,
+.smcp-cx-manual summary,
+.smcp-cx-alt summary,
+.smcp-cx-advanced summary {
+	cursor: pointer;
+	font-weight: 600;
+	color: var( --smcp-primary );
+}
+
+.smcp-cx-search {
+	display: block;
+	width: 100%;
+	max-width: 320px;
+	margin: 12px 0;
+}
+
+/* Method */
+.smcp-cx-method-current {
+	padding: 14px 16px;
+	border: 1px solid var( --smcp-primary-border );
+	border-radius: var( --smcp-radius-md );
+	background: var( --smcp-primary-light );
+}
+
+.smcp-cx-method-title {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 700;
+}
+
+.smcp-cx-others {
+	margin: 10px 0 0;
+}
+
+.smcp-cx-other-list {
+	display: grid;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.smcp-cx-other {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 10px 14px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #fff;
+	text-align: left;
+	cursor: pointer;
+}
+
+.smcp-cx-other span {
+	color: var( --smcp-text-muted );
+	font-size: 13px;
+}
+
+.smcp-cx-other:hover {
+	border-color: var( --smcp-primary-border );
+}
+
+/* Credential */
+#smcp-cx-credential {
+	margin: 16px 0;
+}
+
+.smcp-cx-create label {
+	display: block;
+	margin-bottom: 6px;
+	font-weight: 600;
+}
+
+.smcp-cx-create-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+.smcp-cx-create-row input {
+	flex: 1 1 220px;
+	min-height: 40px;
+}
+
+.smcp-cx-note {
+	margin: 10px 0;
+	padding: 12px 14px;
+	border-radius: var( --smcp-radius-md );
+	background: var( --smcp-warning-light );
+	border: 1px solid #fde68a;
+}
+
+.smcp-cx-note.is-ok {
+	background: var( --smcp-success-light );
+	border-color: var( --smcp-success-border );
+}
+
+.smcp-cx-note p {
+	margin: 0 0 8px;
+}
+
+/* Guide */
+.smcp-cx-prompt {
+	margin: 0 0 16px;
+	padding: 18px;
+	border: 1px solid var( --smcp-primary-border );
+	border-radius: var( --smcp-radius-lg );
+	background: linear-gradient( 180deg, var( --smcp-primary-light ) 0%, #fff 70% );
+}
+
+.smcp-cx-prompt-title {
+	margin: 0 0 4px;
+	font-size: 15px;
+	font-weight: 700;
+	color: var( --smcp-text-main );
+}
+
+.smcp-cx-prompt > p {
+	color: var( --smcp-text-muted );
+}
+
+.smcp-cx-code {
+	margin: 10px 0;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #f8fafc;
+	box-shadow: var( --smcp-shadow-sm );
+	overflow: hidden;
+}
+
+.smcp-cx-code.is-primary {
+	border-color: var( --smcp-primary-border );
+}
+
+.smcp-cx-code-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 40px;
+	padding: 6px 8px 6px 14px;
+	background: #fff;
+	border-bottom: 1px solid var( --smcp-border );
+}
+
+.smcp-cx-code-label {
+	font-size: 12px;
+	font-weight: 600;
+	color: var( --smcp-text-muted );
+	letter-spacing: 0.01em;
+}
+
+.smcp-cx-copy {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 12px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-sm );
+	background: #fff;
+	color: var( --smcp-text-main );
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.4;
+	cursor: pointer;
+	transition: var( --smcp-transition );
+}
+
+.smcp-cx-copy:hover {
+	border-color: var( --smcp-primary );
+	color: var( --smcp-primary );
+	background: var( --smcp-primary-light );
+}
+
+.smcp-cx-copy:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-cx-code.is-primary .smcp-cx-copy {
+	padding: 7px 14px;
+	border-color: var( --smcp-primary );
+	background: var( --smcp-primary );
+	color: #fff;
+}
+
+.smcp-cx-code.is-primary .smcp-cx-copy:hover {
+	border-color: var( --smcp-primary-hover );
+	background: var( --smcp-primary-hover );
+	color: #fff;
+}
+
+.smcp-cx-copy.is-copied,
+.smcp-cx-code.is-primary .smcp-cx-copy.is-copied {
+	border-color: var( --smcp-success );
+	background: var( --smcp-success );
+	color: #fff;
+}
+
+.smcp-cx-copied-icon,
+.smcp-cx-copy.is-copied .smcp-cx-copy-icon {
+	display: none;
+}
+
+.smcp-cx-copy.is-copied .smcp-cx-copied-icon {
+	display: inline;
+}
+
+.smcp-cx-code pre {
+	margin: 0;
+	padding: 14px 16px;
+	background: transparent;
+	color: #1e293b;
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+	font-size: 12.5px;
+	line-height: 1.65;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	max-height: 340px;
+	overflow: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var( --smcp-border-hover ) transparent;
+}
+
+.smcp-cx-code .smartmcp-placeholder {
+	background: #fef3c7;
+	color: #92400e;
+	border: 1px dashed #f59e0b;
+	border-radius: 4px;
+	padding: 0 4px;
+}
+
+@media ( max-width: 640px ) {
+	.smcp-cx-prompt {
+		padding: 14px;
+	}
+
+	.smcp-cx-code pre {
+		padding: 12px;
+		font-size: 12px;
+	}
+}
+
+.smcp-cx-steps {
+	margin: 12px 0 0 20px;
+}
+
+.smcp-cx-steps li {
+	margin-bottom: 14px;
+}
+
+.smcp-cx-steps p {
+	margin: 2px 0;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-cx-manual,
+.smcp-cx-alt {
+	margin-top: 12px;
+}
+
+.smcp-cx-paths-title {
+	margin: 10px 0 4px;
+	font-weight: 600;
+}
+
+.smcp-cx-paths {
+	margin: 0;
+}
+
+/* Check */
+.smcp-cx-waiting {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.smcp-cx-spinner {
+	flex: none;
+	width: 16px;
+	height: 16px;
+	border: 2px solid var( --smcp-primary-border );
+	border-top-color: var( --smcp-primary );
+	border-radius: 50%;
+	animation: smcp-cx-spin 0.8s linear infinite;
+}
+
+@keyframes smcp-cx-spin {
+	to {
+		transform: rotate( 360deg );
+	}
+}
+
+.smcp-cx-success,
+.smcp-cx-timeout {
+	padding: 14px 16px;
+	border-radius: var( --smcp-radius-md );
+}
+
+.smcp-cx-success {
+	background: var( --smcp-success-light );
+	border: 1px solid var( --smcp-success-border );
+}
+
+.smcp-cx-success p {
+	margin: 0 0 6px;
+}
+
+.smcp-cx-timeout {
+	background: var( --smcp-warning-light );
+	border: 1px solid #fde68a;
+}
+
+.smcp-cx-timeout ul {
+	margin: 8px 0 12px 20px;
+	list-style: disc;
+}
+
+/* Connected apps */
+.smcp-cx-card h2 {
+	margin: 0 0 4px;
+	font-size: 18px;
+}
+
+.smcp-cx-card h3 {
+	margin: 18px 0 8px;
+	font-size: 14px;
+}
+
+.smcp-cx-keylist,
+.smcp-cx-recent {
+	margin: 12px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-cx-keylist li,
+.smcp-cx-recent li {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 0;
+	padding: 10px 0;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-cx-keymeta {
+	display: block;
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+}
+
+/* Advanced */
+.smcp-cx-advanced[open] summary {
+	margin-bottom: 14px;
+}
+
+.smcp-cx-save {
+	min-height: 1.4em;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-cx-oauth-client {
+	margin-top: 18px;
+}
+
+@media ( max-width: 640px ) {
+	.smcp-cx-step,
+	.smcp-cx-card {
+		padding: 18px 16px;
+	}
+
+	.smcp-cx-summary {
+		margin-left: 0;
+	}
+
+	.smcp-cx-keylist li,
+	.smcp-cx-recent li {
+		align-items: flex-start;
+		flex-direction: column;
+	}
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	.smcp-cx-spinner {
+		animation: none;
+	}
+}
+
+/* MCP server master switch */
+.smcp-cx-power {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	margin: 0 0 16px;
+	padding: 14px 18px;
+	border: 1px solid var( --smcp-success-border );
+	border-radius: var( --smcp-radius-md );
+	background: var( --smcp-success-light );
+}
+
+.smcp-cx-power.is-off {
+	border-color: #fecaca;
+	background: #fef2f2;
+}
+
+.smcp-cx-power-dot {
+	flex-shrink: 0;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: var( --smcp-success );
+	box-shadow: 0 0 0 4px rgba( 16, 185, 129, 0.18 );
+}
+
+.smcp-cx-power.is-off .smcp-cx-power-dot {
+	background: #dc2626;
+	box-shadow: 0 0 0 4px rgba( 220, 38, 38, 0.15 );
+}
+
+.smcp-cx-power-text {
+	display: flex;
+	flex: 1;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 10px;
+	min-width: 0;
+}
+
+.smcp-cx-power-title {
+	font-size: 14px;
+	font-weight: 700;
+	color: var( --smcp-text-main );
+	cursor: pointer;
+}
+
+.smcp-cx-power-status {
+	font-size: 13px;
+	color: #065f46;
+}
+
+.smcp-cx-power.is-off .smcp-cx-power-status {
+	color: #991b1b;
+	font-weight: 600;
+}
+
+.smcp-cx-power-save {
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-switch input:focus-visible + .smcp-slider {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-cx-addresses {
+	margin-top: 16px;
+}
+
+@media ( max-width: 640px ) {
+	.smcp-cx-power {
+		padding: 12px 14px;
+	}
+}
+
+/* Buttons that are links keep their colors after a click. */
+.smcp-cx a.smcp-btn-primary:visited,
+.smcp-cx a.smcp-btn-primary:focus,
+.smcp-cx a.smcp-btn-primary:active {
+	color: #fff;
+}
+
+.smcp-cx a.smcp-btn-primary:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+.smcp-cx-provider-hint {
+	margin: 10px 0;
 }

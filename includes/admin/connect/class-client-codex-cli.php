@@ -41,7 +41,7 @@ class Client_Codex_Cli extends Abstract_Client {
 					array(
 						'title' => __( 'Add the server', 'smarto-smart-mcp' ),
 						'body'  => __( 'Run this command:', 'smarto-smart-mcp' ),
-						'code'  => 'codex mcp add ' . self::SERVER_NAME . ' -- ' . $endpoint,
+						'code'  => 'codex mcp add ' . self::SERVER_NAME . ' --url ' . $endpoint,
 					),
 					array(
 						'title' => __( 'Sign in with OAuth', 'smarto-smart-mcp' ),
@@ -52,13 +52,19 @@ class Client_Codex_Cli extends Abstract_Client {
 			);
 		}
 
-		$header = $this->auth_header( $mode );
-
 		return array(
-			'code' => 'codex mcp add ' . self::SERVER_NAME . ' -- ' . $endpoint . ' --header "Authorization: ' . $header . '"',
-			'hint' => __( 'Run in your terminal; config at ~/.codex/config.toml.', 'smarto-smart-mcp' ),
-			'paths' => array(),
-			'is_shell' => true,
+			'steps' => array(
+				array(
+					'title' => __( 'Add this to config.toml', 'smarto-smart-mcp' ),
+					'body'  => __( 'Open the file below in a text editor and add:', 'smarto-smart-mcp' ),
+					'code'  => $this->codex_toml( $endpoint, $this->auth_header( $mode ) ),
+				),
+				array(
+					'title' => __( 'Start Codex again', 'smarto-smart-mcp' ),
+					'body'  => __( 'Open a new Codex session so it loads the Smart MCP tools.', 'smarto-smart-mcp' ),
+				),
+			),
+			'paths' => $this->codex_paths(),
 		);
 	}
 }

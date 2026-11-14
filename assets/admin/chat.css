@@ -874,3 +874,535 @@
 	word-break: break-all;
 	cursor: help;
 }
+
+/* ------------------------------------------------------------------ */
+/* Desktop-app layout (1.0.7): sidebar, centered thread, round composer */
+/* ------------------------------------------------------------------ */
+
+.smcp-chat {
+	--smcp-side-bg: #f7f7f8;
+	--smcp-hover: #ececf1;
+	max-width: none;
+	margin: 8px 0 0;
+	gap: 0;
+}
+
+.smcp-chat .smcp-chat-body {
+	position: relative;
+	gap: 0;
+	height: calc( 100vh - 190px );
+	min-height: 480px;
+	max-height: none;
+	background: #fff;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	overflow: hidden;
+}
+
+/* Sidebar */
+.smcp-chat .smcp-chat-sidebar {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	width: 264px;
+	flex: 0 0 264px;
+	padding: 12px 10px;
+	background: var( --smcp-side-bg );
+	border: 0;
+	border-right: 1px solid var( --smcp-border );
+	border-radius: 0;
+	box-shadow: none;
+	overflow: hidden;
+}
+
+.smcp-chat.is-side-closed .smcp-chat-sidebar {
+	display: none;
+}
+
+.smcp-chat-new,
+.smcp-chat-side-link {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 8px 10px;
+	border: 0;
+	border-radius: 10px;
+	background: transparent;
+	color: var( --smcp-text-main );
+	font-size: 14px;
+	font-weight: 500;
+	text-align: left;
+	cursor: pointer;
+}
+
+.smcp-chat-new {
+	font-weight: 600;
+}
+
+.smcp-chat-new:hover,
+.smcp-chat-side-link:hover {
+	background: var( --smcp-hover );
+}
+
+.smcp-chat-search-wrap {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 2px 0 6px;
+	padding: 0 10px;
+	border-radius: 10px;
+	background: #fff;
+	border: 1px solid var( --smcp-border );
+	color: var( --smcp-text-muted );
+}
+
+.smcp-chat .smcp-chat-search {
+	flex: 1;
+	min-width: 0;
+	min-height: 34px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	box-shadow: none;
+	font-size: 13.5px;
+}
+
+.smcp-chat .smcp-chat-search:focus {
+	box-shadow: none;
+	outline: none;
+}
+
+.smcp-chat-search-wrap:focus-within {
+	border-color: var( --smcp-primary-border );
+}
+
+.smcp-chat .smcp-chat-sidebar-title {
+	margin: 8px 10px 4px;
+	padding: 0;
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0;
+	text-transform: none;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-chat .smcp-chat-list {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	margin: 0;
+}
+
+.smcp-chat .smcp-chat-list-item {
+	border-radius: 8px;
+	margin: 0 0 1px;
+}
+
+.smcp-chat .smcp-chat-list-item:hover {
+	background: var( --smcp-hover );
+}
+
+.smcp-chat .smcp-chat-list-item.is-active {
+	background: #e6e7ec;
+}
+
+.smcp-chat .smcp-chat-list-link {
+	padding: 7px 10px;
+	font-size: 13.5px;
+	color: var( --smcp-text-main );
+	background: transparent;
+}
+
+.smcp-chat-side-foot {
+	margin-top: auto;
+	padding-top: 8px;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-chat .smcp-chat-check-btn {
+	box-shadow: none;
+}
+
+/* Main column */
+.smcp-chat .smcp-chat-main {
+	position: relative;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	background: #fff;
+}
+
+.smcp-chat-topbar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 52px;
+	padding: 0 12px;
+}
+
+.smcp-chat .smcp-chat-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	font-size: 14px;
+	font-weight: 600;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.smcp-chat-icon-btn {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	border: 0;
+	border-radius: 9px;
+	background: transparent;
+	color: var( --smcp-text-muted );
+	cursor: pointer;
+}
+
+.smcp-chat-icon-btn:hover {
+	background: var( --smcp-hover );
+	color: var( --smcp-text-main );
+}
+
+.smcp-chat-new-mini {
+	display: none;
+}
+
+.smcp-chat.is-side-closed .smcp-chat-new-mini {
+	display: grid;
+}
+
+.smcp-chat .smcp-chat-banner {
+	margin: 0 16px 8px;
+}
+
+.smcp-chat .smcp-chat-messages {
+	padding: 8px 16px 24px;
+	scroll-behavior: auto;
+}
+
+.smcp-chat-thread {
+	max-width: 760px;
+	margin: 0 auto;
+}
+
+/* Messages */
+.smcp-chat .smcp-chat-msg {
+	margin: 0 0 24px;
+}
+
+.smcp-chat .smcp-chat-bubble-meta {
+	display: none;
+}
+
+.smcp-chat .smcp-chat-msg.is-user {
+	justify-content: flex-end;
+}
+
+.smcp-chat .smcp-chat-msg.is-user .smcp-chat-bubble {
+	max-width: 80%;
+	padding: 10px 16px;
+	border: 0;
+	border-radius: 20px;
+	background: #f1f2f5;
+	color: var( --smcp-text-main );
+	box-shadow: none;
+}
+
+.smcp-chat .smcp-chat-msg.is-assistant .smcp-chat-bubble {
+	max-width: 100%;
+	width: 100%;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	box-shadow: none;
+}
+
+.smcp-chat .smcp-chat-bubble-content {
+	font-size: 15px;
+	line-height: 1.65;
+}
+
+/* Welcome screen */
+.smcp-chat.is-empty .smcp-chat-messages {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+}
+
+.smcp-chat .smcp-chat-empty {
+	padding: 24px 0;
+	text-align: center;
+}
+
+.smcp-chat .smcp-chat-empty h2 {
+	margin: 0 0 8px;
+	font-size: 28px;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+.smcp-chat .smcp-chat-empty p {
+	margin: 0 0 22px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-chat-suggestions {
+	display: grid;
+	grid-template-columns: repeat( 2, minmax( 0, 1fr ) );
+	gap: 10px;
+	max-width: 620px;
+	margin: 0 auto;
+}
+
+.smcp-chat-suggestion {
+	padding: 12px 14px;
+	border: 1px solid var( --smcp-border );
+	border-radius: 14px;
+	background: #fff;
+	color: var( --smcp-text-main );
+	font-size: 13.5px;
+	line-height: 1.45;
+	text-align: left;
+	cursor: pointer;
+	transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.smcp-chat-suggestion:hover {
+	background: var( --smcp-side-bg );
+	border-color: #d4d7de;
+}
+
+/* Composer */
+.smcp-chat-composer-wrap {
+	padding: 0 16px 12px;
+}
+
+.smcp-chat .smcp-chat-composer {
+	max-width: 760px;
+	margin: 0 auto;
+	padding: 12px 12px 8px 16px;
+	border: 1px solid #d9dce3;
+	border-radius: 24px;
+	background: #fff;
+	box-shadow: 0 2px 14px rgba( 15, 23, 42, 0.06 );
+}
+
+.smcp-chat .smcp-chat-composer:focus-within {
+	border-color: #b9bdc7;
+}
+
+.smcp-chat .smcp-chat-input {
+	display: block;
+	width: 100%;
+	min-height: 26px;
+	max-height: 220px;
+	padding: 2px 0;
+	border: 0;
+	background: transparent;
+	box-shadow: none;
+	font-size: 15px;
+	line-height: 1.55;
+	resize: none;
+}
+
+.smcp-chat .smcp-chat-input:focus {
+	border: 0;
+	box-shadow: none;
+	outline: none;
+}
+
+.smcp-chat .smcp-chat-composer-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	margin-top: 6px;
+	padding: 0;
+	border: 0;
+}
+
+.smcp-chat-model {
+	max-width: 60%;
+	overflow: hidden;
+	padding: 4px 8px;
+	border-radius: 8px;
+	color: var( --smcp-text-muted );
+	font-size: 12.5px;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	text-decoration: none;
+}
+
+.smcp-chat-model:hover,
+.smcp-chat-model:focus {
+	background: var( --smcp-hover );
+	color: var( --smcp-text-main );
+}
+
+.smcp-chat-send {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: var( --smcp-text-main );
+	color: #fff;
+	cursor: pointer;
+	transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.smcp-chat-send:hover {
+	background: #000;
+	transform: scale( 1.05 );
+}
+
+.smcp-chat-send:disabled {
+	opacity: 0.5;
+	cursor: default;
+	transform: none;
+}
+
+.smcp-chat-send:focus-visible,
+.smcp-chat-icon-btn:focus-visible,
+.smcp-chat-new:focus-visible,
+.smcp-chat-side-link:focus-visible,
+.smcp-chat-suggestion:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-chat .smcp-chat-hint {
+	max-width: 760px;
+	margin: 8px auto 0;
+	font-size: 12px;
+	text-align: center;
+	color: var( --smcp-text-muted );
+}
+
+/* Steps: one line that opens to show each tool, like the desktop apps */
+.smcp-chat-activity {
+	margin: 2px 0 14px;
+}
+
+.smcp-chat-activity-summary {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 8px 3px 4px;
+	border-radius: 8px;
+	color: var( --smcp-text-muted );
+	font-size: 13.5px;
+	list-style: none;
+	cursor: pointer;
+}
+
+.smcp-chat-activity-summary::-webkit-details-marker {
+	display: none;
+}
+
+.smcp-chat-activity-summary:hover {
+	background: var( --smcp-side-bg );
+	color: var( --smcp-text-main );
+}
+
+.smcp-chat-activity-summary svg {
+	transition: transform 0.15s ease;
+}
+
+.smcp-chat-activity[open] > .smcp-chat-activity-summary svg {
+	transform: rotate( 90deg );
+}
+
+.smcp-chat-activity.is-running > .smcp-chat-activity-summary span {
+	animation: smcp-chat-pulse 1.4s ease-in-out infinite;
+}
+
+.smcp-chat-activity-list {
+	margin: 6px 0 0 11px;
+	padding: 2px 0 2px 16px;
+	border-left: 2px solid var( --smcp-border );
+	list-style: none;
+}
+
+.smcp-chat-activity-list li {
+	margin: 0 0 4px;
+	font-size: 13px;
+	color: var( --smcp-text-main );
+}
+
+.smcp-chat-activity-list summary {
+	cursor: pointer;
+}
+
+.smcp-chat-step-mark {
+	display: inline-block;
+	width: 16px;
+	margin-right: 4px;
+	font-weight: 700;
+	color: #10b981;
+}
+
+.is-fail > details > summary .smcp-chat-step-mark {
+	color: #dc2626;
+}
+
+.smcp-chat-activity-list .smcp-chat-tool-card-body {
+	max-height: 260px;
+	margin: 6px 0 8px;
+	overflow: auto;
+}
+
+.smcp-chat-activity-list .smcp-chat-progress {
+	margin: 0 0 4px;
+	padding: 0;
+	background: none;
+	border: 0;
+	color: var( --smcp-text-muted );
+}
+
+/* Narrow screens: the sidebar slides over the chat */
+@media ( max-width: 960px ) {
+	.smcp-chat .smcp-chat-body {
+		flex-direction: row;
+	}
+
+	.smcp-chat .smcp-chat-sidebar {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: 0;
+		z-index: 5;
+		max-height: none;
+		box-shadow: 0 10px 30px rgba( 15, 23, 42, 0.18 );
+	}
+
+	.smcp-chat .smcp-chat-main {
+		height: auto;
+		min-height: 0;
+	}
+}
+
+@media ( max-width: 782px ) {
+	.smcp-chat .smcp-chat-body {
+		height: calc( 100vh - 150px );
+		min-height: 440px;
+	}
+
+	.smcp-chat-suggestions {
+		grid-template-columns: 1fr;
+	}
+
+	.smcp-chat .smcp-chat-msg.is-user .smcp-chat-bubble {
+		max-width: 90%;
+	}
+}

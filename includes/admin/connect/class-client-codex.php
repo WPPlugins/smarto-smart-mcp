@@ -1,6 +1,6 @@
 <?php
 /**
- * ChatGPT (Codex) app connect client.
+ * Codex app (ChatGPT desktop) connect client.
  *
  * @package SmartMCP
  */
@@ -8,8 +8,8 @@
 namespace SmartMCP\Admin\Connect;
 
 /**
- * The ChatGPT / Codex desktop app connects via its developer-mode MCP
- * settings (config.toml style steps).
+ * The Codex desktop app reads MCP servers from ~/.codex/config.toml. It can
+ * also write that file itself when asked in a chat.
  */
 class Client_Codex extends Abstract_Client {
 
@@ -24,7 +24,7 @@ class Client_Codex extends Abstract_Client {
 	 * Label.
 	 */
 	public function get_label(): string {
-		return __( 'Codex', 'smarto-smart-mcp' );
+		return __( 'ChatGPT desktop (Codex app)', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -35,30 +35,40 @@ class Client_Codex extends Abstract_Client {
 	 * @return array<string, mixed>
 	 */
 	public function get_config( string $endpoint, string $mode ): array {
+		$restart = array(
+			'title' => __( 'Restart Codex', 'smarto-smart-mcp' ),
+			'body'  => __( 'Quit and reopen the app, then start a new chat so it loads the Smart MCP tools.', 'smarto-smart-mcp' ),
+		);
+
 		if ( 'oauth' === $mode ) {
 			return array(
-				'kind'  => 'steps',
 				'steps' => array(
 					array(
-						'title' => __( 'Open MCP servers', 'smarto-smart-mcp' ),
-						'body'  => __( 'In ChatGPT desktop, enable developer mode and open Settings → MCP servers.', 'smarto-smart-mcp' ),
+						'title' => __( 'Add this to config.toml', 'smarto-smart-mcp' ),
+						'body'  => __( 'Open the file below in a text editor and add:', 'smarto-smart-mcp' ),
+						'code'  => $this->codex_toml( $endpoint, '' ),
 					),
 					array(
-						'title' => __( 'Add a remote server', 'smarto-smart-mcp' ),
-						'body'  => __( 'Add this URL as a remote MCP server:', 'smarto-smart-mcp' ),
-						'code'  => $endpoint,
+						'title' => __( 'Sign in', 'smarto-smart-mcp' ),
+						'body'  => __( 'Run this in a terminal and approve in your browser:', 'smarto-smart-mcp' ),
+						'code'  => 'codex mcp login ' . self::SERVER_NAME,
 					),
-					$this->sign_in_step( true ),
+					$restart,
 				),
+				'paths' => $this->codex_paths(),
 			);
 		}
 
-		$header = $this->auth_header( $mode );
-
 		return array(
-			'code' => $this->mcp_servers_json( $endpoint, $header ),
-			'hint' => __( 'Add the remote server in ChatGPT desktop developer mode.', 'smarto-smart-mcp' ),
-			'paths' => array(),
+			'steps' => array(
+				array(
+					'title' => __( 'Add this to config.toml', 'smarto-smart-mcp' ),
+					'body'  => __( 'Open the file below in a text editor and add:', 'smarto-smart-mcp' ),
+					'code'  => $this->codex_toml( $endpoint, $this->auth_header( $mode ) ),
+				),
+				$restart,
+			),
+			'paths' => $this->codex_paths(),
 		);
 	}
 }

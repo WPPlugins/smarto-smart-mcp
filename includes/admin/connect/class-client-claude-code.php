@@ -40,8 +40,8 @@ class Client_Claude_Code extends Abstract_Client {
 				'steps' => array(
 					array(
 						'title' => __( 'Add the server', 'smarto-smart-mcp' ),
-						'body'  => __( 'Run this command in your terminal inside your project directory:', 'smarto-smart-mcp' ),
-						'code'  => 'claude mcp add --transport http ' . self::SERVER_NAME . ' ' . $endpoint,
+						'body'  => __( 'Run this command in any terminal, then type /mcp in Claude Code to sign in:', 'smarto-smart-mcp' ),
+						'code'  => 'claude mcp add --transport http --scope user ' . self::SERVER_NAME . ' ' . $endpoint,
 					),
 					$this->sign_in_step( true ),
 				),
@@ -51,10 +51,17 @@ class Client_Claude_Code extends Abstract_Client {
 		$header = $this->auth_header( $mode );
 
 		return array(
-			'code' => 'claude mcp add --transport http ' . self::SERVER_NAME . ' ' . $endpoint . ' --header "Authorization: ' . $header . '"',
-			'hint' => __( 'Run in your terminal inside your project directory.', 'smarto-smart-mcp' ),
-			'paths' => array(),
-			'is_shell' => true,
+			'steps' => array(
+				array(
+					'title' => __( 'Run this command', 'smarto-smart-mcp' ),
+					'body'  => __( 'In any terminal. --scope user makes Smart MCP work in all your projects.', 'smarto-smart-mcp' ),
+					'code'  => 'claude mcp add --transport http --scope user ' . self::SERVER_NAME . ' ' . $endpoint . ' --header "Authorization: ' . $header . '"',
+				),
+				array(
+					'title' => __( 'Start a new session', 'smarto-smart-mcp' ),
+					'body'  => __( 'Sessions that were already running do not see new tools. Type /mcp to check that smart-mcp is connected.', 'smarto-smart-mcp' ),
+				),
+			),
 		);
 	}
 }

@@ -375,4 +375,12 @@
 			refreshModels( id );
 		}
 	} );
+
+	// ?provider= (from the Connect page): bring that provider's card into view.
+	var focused = document.querySelector( '.smcp-prov-item[data-focus]' );
+	if ( focused ) {
+		focused.scrollIntoView( { block: 'center' } );
+		var keyInput = focused.querySelector( '.smcp-prov-key' );
+		if ( keyInput && ! keyInput.closest( '[hidden]' ) ) { keyInput.focus( { preventScroll: true } ); }
+	}
 } )();

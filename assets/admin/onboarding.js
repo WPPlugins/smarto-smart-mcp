@@ -116,9 +116,6 @@
 		if ( 3 === n ) {
 			return request( '/settings', { permission_policy: S.permission_policy, allow_critical: S.allow_critical ? 1 : 0 } );
 		}
-		if ( 4 === n ) {
-			return request( '/settings', { mcp_enabled: S.allow_external ? 1 : 0, allow_external_mcp: S.allow_external ? 1 : 0 } );
-		}
 		return Promise.resolve();
 	}
 
@@ -273,12 +270,6 @@
 		S.allow_critical = critical.checked ? 1 : 0;
 	} );
 
-	// ---------- Apps step.
-	var external = $( '#smcp-onboarding-external' );
-	external.addEventListener( 'change', function () {
-		S.allow_external = external.checked ? 1 : 0;
-	} );
-
 	// ---------- Summary.
 	function renderSummary() {
 		var list = $( '#smcp-onboarding-summary' );
@@ -292,7 +283,7 @@
 		if ( S.has_critical ) {
 			rows.push( [ t.critical, S.allow_critical ? t.yes : t.no, 3 ] );
 		}
-		rows.push( [ t.clients, S.allow_external ? t.yes : t.no, 4 ] );
+		rows.push( [ t.clients, S.apps_connected ? String( S.apps_connected ) : t.noneYet, 4 ] );
 		rows.forEach( function ( row ) {
 			var li = document.createElement( 'li' );
 			li.className = 'smcp-onboarding-summary-row';
@@ -323,7 +314,6 @@
 	select( policyCards, 'data-policy', S.permission_policy );
 	critical.checked = !! S.allow_critical;
 	$( '.smcp-toggle-group' ).hidden = ! S.has_critical;
-	external.checked = !! S.allow_external;
 	updateProvider();
 	show( 1 );
 } )();

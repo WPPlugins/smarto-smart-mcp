@@ -1,6 +1,6 @@
 <?php
 /**
- * Connect admin page: connect third-party AI clients to the MCP server.
+ * Connect admin page: connect AI apps to the MCP server.
  *
  * @package SmartMCP
  */
@@ -8,17 +8,45 @@
 namespace SmartMCP\Admin;
 
 use SmartMCP\Admin\Connect\Client_Registry;
+use SmartMCP\Mcp\Mcp_Keys;
 use SmartMCP\Settings\Settings;
 
 /**
- * Renders the Connect subpage: a redesigned step wizard that lets an admin
- * connect AI clients (Claude Code, Claude Desktop, Claude.ai, Cursor,
- * VS Code, Codex, …) to the Smart MCP server.
+ * One question at a time: which app, set it up (with the method that works
+ * best for that app already chosen), then a live check that the app reached
+ * the site. connect.js drives the steps; this class renders the frame and
+ * the data.
  *
- * The page markup is purely presentational: the same ids, classes, and
- * data attributes are preserved so connect.js keeps the existing behavior.
+ * Extensions keep their hooks: credential tabs and panes, method cards and
+ * page sections still render, and window.smartMcpConnect keeps its API.
  */
 class Connect_Page {
+
+	/**
+	 * Per app: group (chat or code), shown first, recommended method and
+	 * whether the app can add the server itself from a pasted message.
+	 * Apps that are not listed are coding tools with the API key.
+	 */
+	private const APPS = array(
+		'claude-desktop' => array( 'chat', true, 'key', true ),
+		'codex'          => array( 'chat', true, 'key', true ),
+		'claude-ai'      => array( 'chat', true, 'oauth', false ),
+		'chatgpt'        => array( 'chat', true, 'oauth', false ),
+		'claude-code'    => array( 'code', true, 'key', true ),
+		'cursor'         => array( 'code', true, 'key', true ),
+		'vscode'         => array( 'code', false, 'key', true ),
+		'github-copilot' => array( 'code', false, 'key', true ),
+		'codex-cli'      => array( 'code', false, 'key', true ),
+		'windsurf'       => array( 'code', false, 'key', true ),
+		'antigravity'    => array( 'code', false, 'key', true ),
+		'antigravity-cli' => array( 'code', false, 'key', true ),
+		'cline'          => array( 'code', false, 'key', true ),
+		'roo'            => array( 'code', false, 'key', true ),
+		'kilo-code'      => array( 'code', false, 'key', true ),
+		'opencode'       => array( 'code', false, 'key', true ),
+		'amazon-q'       => array( 'code', false, 'key', true ),
+		'zed'            => array( 'code', false, 'key', false ),
+	);
 
 	/**
 	 * Render the page.
@@ -32,32 +60,40 @@ class Connect_Page {
 		$endpoint  = esc_url_raw( rest_url( 'smart-mcp/v1/mcp' ) );
 		$discovery = esc_url_raw( rest_url( 'smart-mcp/v1/.well-known/mcp.json' ) );
 
-		$registry     = new Client_Registry();
-		$capabilities = $registry->capabilities( $endpoint );
-		$configs      = $registry->configs( $endpoint );
-		$clients      = $registry->all();
-
-		$oauth_recommended = is_ssl() || 'local' === wp_get_environment_type();
+		$registry = new Client_Registry();
+		$configs  = $registry->configs( $endpoint );
+		$apps     = $this->apps( $registry->all(), $configs );
 
 		$state = array(
-			'mcp_enabled'       => (int) ( $settings['mcp_enabled'] ?? 1 ),
-			'allow_external'    => (int) ( $settings['allow_external_mcp'] ?? 0 ),
-			'oauth_enabled'     => (int) ( $settings['mcp_oauth_enabled'] ?? 0 ),
-			'has_key'           => ! empty( $settings['mcp_api_key'] ),
-			'has_oauth'         => ! empty( $settings['mcp_oauth_client_id'] ),
-			'username'          => wp_get_current_user()->user_login ?? '',
-			'oauth_recommended' => $oauth_recommended,
+			'mcp_enabled'    => (int) ( $settings['mcp_enabled'] ?? 1 ),
+			'allow_external' => (int) ( $settings['allow_external_mcp'] ?? 0 ),
+			'oauth_enabled'  => (int) ( $settings['mcp_oauth_enabled'] ?? 0 ),
+			'has_key'        => Mcp_Keys::exists(),
+			'has_oauth'      => ! empty( $settings['mcp_oauth_client_id'] ),
+			'username'       => wp_get_current_user()->user_login ?? '',
 		);
 
 		echo '<div class="wrap">';
-		echo '<div class="smcp-connect-page" id="smartmcp-connect-page">';
-
+		echo '<div class="smcp-connect-page smcp-cx" id="smartmcp-connect-page">';
 		echo '<hr class="wp-header-end">';
 
-		echo '<div id="smartmcp-connect-state" data-state="' . esc_attr( wp_json_encode( $state ) ) . '" data-endpoint="' . esc_attr( $endpoint ) . '" data-discovery="' . esc_attr( $discovery ) . '"></div>';
-		echo '<div id="smartmcp-connect-configs" data-configs="' . esc_attr( wp_json_encode( $configs ) ) . '"></div>';
+		echo '<div id="smartmcp-connect-state" hidden'
+			. ' data-state="' . esc_attr( (string) wp_json_encode( $state ) ) . '"'
+			. ' data-endpoint="' . esc_attr( $endpoint ) . '"'
+			. ' data-discovery="' . esc_attr( $discovery ) . '"'
+			. ' data-apps="' . esc_attr( (string) wp_json_encode( $apps ) ) . '"'
+			. ' data-text="' . esc_attr( (string) wp_json_encode( $this->text() ) ) . '"></div>';
+		echo '<div id="smartmcp-connect-configs" hidden data-configs="' . esc_attr( (string) wp_json_encode( $configs ) ) . '"></div>';
 
-		$this->render_step_access( $state );
+		$this->render_power( ! empty( $state['mcp_enabled'] ) );
+
+		echo '<section class="smcp-cx-ready" id="smcp-cx-ready" aria-live="polite"><p class="smcp-cx-muted">' . esc_html__( 'Checking your site…', 'smarto-smart-mcp' ) . '</p></section>';
+
+		$this->render_step_app( $apps );
+		$this->render_step_setup();
+		$this->render_step_check();
+		$this->render_apps_list();
+
 		( new Mcp_Actor_Section() )->render();
 
 		/**
@@ -65,9 +101,8 @@ class Connect_Page {
 		 * that offer settings for external AI clients.
 		 */
 		do_action( 'smartmcp_connect_page_sections' );
-		$this->render_step_clients( $clients, $capabilities );
-		$this->render_step_auth( $oauth_recommended );
-		$this->render_step_connect( $endpoint, $discovery );
+
+		$this->render_advanced( $state );
 
 		echo '</div>';
 		echo '</div>';
@@ -77,218 +112,217 @@ class Connect_Page {
 	}
 
 	/**
-	 * Step 1: enable external access.
+	 * App list for the script.
 	 *
-	 * @param array<string, mixed> $state Connect state.
+	 * @param array<string, object>               $clients Client id => client.
+	 * @param array<string, array<string, mixed>> $configs Configs per client and mode.
+	 * @return array<int, array<string, mixed>>
 	 */
-	private function render_step_access( array $state ): void {
-		echo '<section class="smcp-connect-step-card">';
-		$this->render_step_heading( 1, __( 'Enable external access', 'smarto-smart-mcp' ), __( 'External clients need a few settings enabled. Configure them once here.', 'smarto-smart-mcp' ) );
+	private function apps( array $clients, array $configs ): array {
+		$out = array();
+		foreach ( $clients as $id => $client ) {
+			$meta  = self::APPS[ $id ] ?? array( 'code', false, 'key', false );
+			$modes = array_keys( array_filter( (array) ( $configs[ $id ] ?? array() ) ) );
+			if ( ! $modes ) {
+				continue;
+			}
+			$out[] = array(
+				'id'        => (string) $id,
+				'label'     => (string) $client->get_label(),
+				'group'     => $meta[0],
+				'popular'   => $meta[1],
+				'recommend' => in_array( $meta[2], $modes, true ) ? $meta[2] : $modes[0],
+				'prompt'    => $meta[3] && in_array( 'key', $modes, true ),
+				'modes'     => $modes,
+			);
+		}
+		return $out;
+	}
 
-		echo '<div class="smcp-toggle-group">';
+	/**
+	 * Step 1: which app.
+	 *
+	 * @param array<int, array<string, mixed>> $apps Apps.
+	 */
+	private function render_step_app( array $apps ): void {
+		echo '<section class="smcp-cx-step" id="smcp-cx-step-app">';
+		$this->render_step_title( 1, __( 'Which app do you use?', 'smarto-smart-mcp' ) );
+		echo '<div class="smcp-cx-step-body">';
 
-		$this->render_toggle(
-			'smcp-connect-mcp-enabled',
-			__( 'MCP Server', 'smarto-smart-mcp' ),
-			__( 'Enable background MCP core server listeners', 'smarto-smart-mcp' ),
-			! empty( $state['mcp_enabled'] )
+		$groups = array(
+			'chat' => __( 'Chat apps', 'smarto-smart-mcp' ),
+			'code' => __( 'Coding tools', 'smarto-smart-mcp' ),
 		);
+		foreach ( $groups as $group => $label ) {
+			$popular = array_filter( $apps, static fn ( $app ) => $group === $app['group'] && $app['popular'] );
+			if ( ! $popular ) {
+				continue;
+			}
+			echo '<p class="smcp-cx-group">' . esc_html( $label ) . '</p>';
+			echo '<div class="smcp-cx-apps">';
+			foreach ( $popular as $app ) {
+				$this->render_app_button( $app, true );
+			}
+			echo '</div>';
+		}
 
-		$this->render_toggle(
-			'smcp-connect-external',
-			__( 'External access', 'smarto-smart-mcp' ),
-			__( 'Allow external MCP clients to request connection', 'smarto-smart-mcp' ),
-			! empty( $state['allow_external'] )
-		);
-
-		$this->render_toggle(
-			'smcp-connect-oauth',
-			__( 'OAuth Authentication', 'smarto-smart-mcp' ),
-			__( 'Enable OAuth 2.0 authorization endpoints', 'smarto-smart-mcp' ),
-			! empty( $state['oauth_enabled'] )
-		);
+		$more = array_filter( $apps, static fn ( $app ) => ! $app['popular'] );
+		if ( $more ) {
+			echo '<details class="smcp-cx-more" id="smcp-cx-more">';
+			/* translators: %d: number of apps. */
+			echo '<summary>' . esc_html( sprintf( _n( '%d more app', '%d more apps', count( $more ), 'smarto-smart-mcp' ), count( $more ) ) ) . '</summary>';
+			echo '<label class="screen-reader-text" for="smcp-cx-search">' . esc_html__( 'Search apps', 'smarto-smart-mcp' ) . '</label>';
+			echo '<input type="search" id="smcp-cx-search" class="smcp-cx-search" placeholder="' . esc_attr__( 'Search apps', 'smarto-smart-mcp' ) . '">';
+			echo '<div class="smcp-cx-apps smcp-cx-apps-small">';
+			foreach ( $more as $app ) {
+				$this->render_app_button( $app, false );
+			}
+			echo '</div>';
+			echo '</details>';
+		}
 
 		echo '</div>';
+		echo '<div class="smcp-cx-summary" hidden></div>';
+		echo '</section>';
+	}
 
-		echo '<div class="smcp-connect-subtab">';
-		echo '<div class="smcp-tab-buttons" role="tablist" aria-label="' . esc_attr__( 'Credential to generate', 'smarto-smart-mcp' ) . '">';
-		echo '<button type="button" class="smcp-credential-tab smcp-tab-btn is-active" id="smcp-tab-key" role="tab" aria-selected="true" aria-controls="smcp-credential-panel" data-credential="key">' . esc_html__( 'API Key', 'smarto-smart-mcp' ) . '</button>';
-		echo '<button type="button" class="smcp-credential-tab smcp-tab-btn" id="smcp-tab-oauth" role="tab" aria-selected="false" aria-controls="smcp-credential-panel" data-credential="oauth">' . esc_html__( 'OAuth Client', 'smarto-smart-mcp' ) . '</button>';
+	/**
+	 * One app button.
+	 *
+	 * @param array<string, mixed> $app   App.
+	 * @param bool                 $large Big card with a description.
+	 */
+	private function render_app_button( array $app, bool $large ): void {
+		$label   = (string) $app['label'];
+		$initial = strtoupper( substr( preg_replace( '/[^a-z]/i', '', $label ), 0, 1 ) );
+		$hint    = 'oauth' === $app['recommend'] ? __( 'Sign in through the browser', 'smarto-smart-mcp' ) : ( $app['prompt'] ? __( 'Paste one message into the app', 'smarto-smart-mcp' ) : __( 'With an API key', 'smarto-smart-mcp' ) );
 
-		/**
-		 * Fires after the built-in credential tabs on the Connect page.
-		 * Extensions can add a `.smcp-credential-tab` button here.
-		 */
-		do_action( 'smartmcp_connect_credential_tabs' );
-		echo '</div>';
+		echo '<button type="button" class="smartmcp-client-tab smcp-cx-app' . ( $large ? '' : ' is-small' ) . '" data-client="' . esc_attr( (string) $app['id'] ) . '" data-search="' . esc_attr( strtolower( $label ) ) . '" aria-pressed="false">';
+		echo '<span class="smcp-cx-app-icon" aria-hidden="true">' . esc_html( $initial ) . '</span>';
+		echo '<span class="smcp-cx-app-text"><span class="smcp-cx-app-name">' . esc_html( $label ) . '</span>';
+		if ( $large ) {
+			echo '<span class="smcp-cx-app-hint">' . esc_html( $hint ) . '</span>';
+		}
+		echo '</span></button>';
+	}
 
-		echo '<div class="smcp-credential-panel" id="smcp-credential-panel" role="tabpanel" aria-labelledby="smcp-tab-key">';
+	/**
+	 * Step 2: set it up. Filled by connect.js for the chosen app.
+	 */
+	private function render_step_setup(): void {
+		echo '<section class="smcp-cx-step is-locked" id="smcp-cx-step-setup">';
+		$this->render_step_title( 2, __( 'Set it up', 'smarto-smart-mcp' ) );
+		echo '<div class="smcp-cx-step-body">';
+		echo '<p class="smcp-cx-muted smcp-cx-wait">' . esc_html__( 'Choose your app first.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<div id="smcp-cx-method"></div>';
+		echo '<div id="smcp-cx-credential"></div>';
 
-		// API Key pane.
-		echo '<div class="smcp-credential-pane" data-pane="key">';
-		echo '<div class="smcp-tab-action-box">';
-		echo '<button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-connect-gen-key">' . esc_html__( 'Generate MCP API key', 'smarto-smart-mcp' ) . ' <span id="smcp-connect-key-status" class="smcp-status"></span></button>';
-		echo '</div>';
-		echo wp_kses_post(
-			'<div id="smcp-connect-key-box" class="smcp-secret-box hidden"><p><strong>' . esc_html__( 'API Key', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-key-value"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-key-value' ) . '<p class="description">' . esc_html__( 'Shown once. Copy it now.', 'smarto-smart-mcp' ) . '</p></div>'
-		);
-		echo '</div>';
-
-		// OAuth pane.
-		echo '<div class="smcp-credential-pane" data-pane="oauth" hidden>';
-		echo '<div class="smcp-tab-action-box">';
-		echo '<button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-connect-gen-oauth">' . esc_html__( 'Generate OAuth Client', 'smarto-smart-mcp' ) . ' <span id="smcp-connect-oauth-status" class="smcp-status"></span></button>';
-		echo '</div>';
-		echo wp_kses_post(
-			'<div id="smcp-connect-oauth-box" class="smcp-secret-box hidden"><p><strong>' . esc_html__( 'Client ID', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-oauth-client"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-oauth-client' ) . '<p><strong>' . esc_html__( 'Client Secret', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-oauth-secret"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-oauth-secret' ) . '<p class="description">' . esc_html__( 'Copy these now. The secret will not be shown again.', 'smarto-smart-mcp' ) . '</p></div>'
-		);
-		echo '</div>';
-
+		// Credential panes from extensions (for example an application password).
+		echo '<div id="smcp-cx-ext-panes" hidden>';
 		/**
 		 * Fires after the built-in credential panes on the Connect page.
 		 * Extensions can add a matching `.smcp-credential-pane` here.
 		 */
 		do_action( 'smartmcp_connect_credential_panes' );
-
-		echo '</div>';
 		echo '</div>';
 
-		echo '<div class="smcp-connect-save-row">';
-		echo '<button type="button" class="smcp-btn smcp-btn-primary" id="smcp-connect-save-access">' . esc_html__( 'Save access settings', 'smarto-smart-mcp' ) . '</button>';
-		echo '<span id="smcp-connect-save-status" class="smcp-save-status"></span>';
+		echo '<div id="smcp-cx-guide"></div>';
 		echo '</div>';
-
 		echo '</section>';
 	}
 
 	/**
-	 * Step 2: choose an AI client.
-	 *
-	 * @param array<string, object> $clients      Client id => client object.
-	 * @param array<string, mixed>  $capabilities Per-client capability flags.
+	 * Step 3: live check.
 	 */
-	private function render_step_clients( array $clients, array $capabilities ): void {
-		echo '<section class="smcp-connect-step-card">';
-		$this->render_step_heading( 2, __( 'Choose your AI client', 'smarto-smart-mcp' ), __( 'Select the AI client or IDE you want to connect to construct custom setups.', 'smarto-smart-mcp' ) );
-
-		echo '<div class="smcp-client-grid">';
-
-		foreach ( $clients as $id => $client ) {
-			$cap = $capabilities[ $id ];
-
-			// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $cap flags are booleans coerced to 'true'/'false'; $id is esc_attr()'d.
-			echo '<button type="button" class="smartmcp-client-tab smcp-client-chip" data-client="' . esc_attr( $id ) . '"'
-				. ' data-key-supported="' . ( $cap['key'] ? 'true' : 'false' ) . '"'
-				. ' data-oauth-supported="' . ( $cap['oauth'] ? 'true' : 'false' ) . '"'
-				. ' aria-pressed="false">';
-			echo '<span class="smcp-client-icon" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="4"></rect><path d="M9 12h6M12 9v6"></path></svg></span>';
-			echo '<span class="smcp-client-name">' . esc_html( $client->get_label() ) . '</span>';
-			echo '</button>';
-		}
-
-		echo '</div>';
-		echo '<p id="smcp-connect-selected-client" class="smcp-connect-selected-client"></p>';
-
+	private function render_step_check(): void {
+		echo '<section class="smcp-cx-step is-locked" id="smcp-cx-step-check">';
+		$this->render_step_title( 3, __( 'Check that it works', 'smarto-smart-mcp' ) );
+		echo '<div class="smcp-cx-step-body"><div id="smcp-cx-check" aria-live="polite"><p class="smcp-cx-muted">' . esc_html__( 'After setup, this shows when your app reaches your site.', 'smarto-smart-mcp' ) . '</p></div></div>';
 		echo '</section>';
 	}
 
 	/**
-	 * Step 3: choose authentication method.
-	 *
-	 * @param bool $oauth_recommended Whether OAuth is recommended.
+	 * Keys per app and recent connections.
 	 */
-	private function render_step_auth( bool $oauth_recommended ): void {
-		$oauth_badge = $oauth_recommended ? ' <span class="smcp-rec-tag">' . esc_html__( 'Recommended', 'smarto-smart-mcp' ) . '</span>' : '';
+	private function render_apps_list(): void {
+		echo '<section class="smcp-cx-card" id="smcp-cx-connected">';
+		echo '<h2>' . esc_html__( 'Connected apps', 'smarto-smart-mcp' ) . '</h2>';
+		echo '<p class="smcp-cx-muted">' . esc_html__( 'Each app has its own key. Removing a key disconnects only that app.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<div id="smcp-cx-keys"><p class="smcp-cx-muted">' . esc_html__( 'Loading…', 'smarto-smart-mcp' ) . '</p></div>';
+		echo '<h3>' . esc_html__( 'Recent connections', 'smarto-smart-mcp' ) . '</h3>';
+		echo '<div id="smcp-cx-recent"></div>';
+		echo '</section>';
+	}
 
-		echo '<section class="smcp-connect-step-card">';
-		$this->render_step_heading( 3, __( 'Choose authentication method', 'smarto-smart-mcp' ), __( 'Choose how your selected client authorizes requests to your WordPress server.', 'smarto-smart-mcp' ) );
+	/**
+	 * The MCP server master switch, always in view at the top.
+	 *
+	 * @param bool $on Server on.
+	 */
+	private function render_power( bool $on ): void {
+		echo '<section class="smcp-cx-power ' . ( $on ? 'is-on' : 'is-off' ) . '" id="smcp-cx-power">';
+		echo '<span class="smcp-cx-power-dot" aria-hidden="true"></span>';
+		echo '<div class="smcp-cx-power-text">';
+		echo '<label class="smcp-cx-power-title" for="smcp-connect-mcp-enabled">' . esc_html__( 'MCP server', 'smarto-smart-mcp' ) . '</label>';
+		echo '<span class="smcp-cx-power-status" id="smcp-cx-power-status">' . esc_html( $on ? __( 'On. AI apps can connect.', 'smarto-smart-mcp' ) : __( 'Off. No AI app can connect until you turn it back on.', 'smarto-smart-mcp' ) ) . '</span>';
+		echo '</div>';
+		echo '<span class="smcp-cx-power-save" id="smcp-cx-power-save" aria-live="polite"></span>';
+		echo '<label class="smcp-switch">';
+		echo '<input type="checkbox" id="smcp-connect-mcp-enabled" value="1" aria-describedby="smcp-cx-power-status" ' . checked( $on, true, false ) . '>';
+		echo '<span class="smcp-slider" aria-hidden="true"></span>';
+		echo '</label>';
+		echo '</section>';
+	}
 
-		echo '<div class="smcp-auth-grid">';
+	/**
+	 * Advanced settings: access switches, the fixed OAuth client and
+	 * extension hooks.
+	 *
+	 * @param array<string, mixed> $state Connect state.
+	 */
+	private function render_advanced( array $state ): void {
+		echo '<details class="smcp-cx-card smcp-cx-advanced" id="smcp-cx-advanced">';
+		echo '<summary>' . esc_html__( 'Advanced settings', 'smarto-smart-mcp' ) . '</summary>';
 
-		echo '<button type="button" class="smartmcp-method-card smcp-auth-card" data-method="key" data-transport-available="true" disabled aria-disabled="true">';
-		echo '<span class="smcp-auth-header"><span class="smcp-auth-title">' . esc_html__( 'API Key', 'smarto-smart-mcp' ) . '</span><span class="smcp-radio-circle" aria-hidden="true"></span></span>';
-		echo '<span class="smcp-auth-desc">' . esc_html__( 'Simplest: paste the Bearer key directly into your client config file.', 'smarto-smart-mcp' ) . '</span>';
-		echo '</button>';
+		echo '<div class="smcp-toggle-group">';
+		$this->render_toggle( 'smcp-connect-external', __( 'Access for AI apps', 'smarto-smart-mcp' ), __( 'Lets apps outside wp-admin connect with a key or sign-in. Turned on for you when you create a key.', 'smarto-smart-mcp' ), ! empty( $state['allow_external'] ) );
+		$this->render_toggle( 'smcp-connect-oauth', __( 'Browser sign-in (OAuth)', 'smarto-smart-mcp' ), __( 'Needed for the Claude.ai and ChatGPT websites. Turned on for you when you choose it.', 'smarto-smart-mcp' ), ! empty( $state['oauth_enabled'] ) );
+		echo '</div>';
+		echo '<p class="smcp-cx-save" id="smcp-connect-save-status" aria-live="polite"></p>';
 
-		echo '<button type="button" class="smartmcp-method-card smcp-auth-card" data-method="oauth" data-transport-available="true" disabled aria-disabled="true">';
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $oauth_badge is built from esc_html__() and is a static, trusted string.
-		echo '<span class="smcp-auth-header"><span class="smcp-auth-title">' . esc_html__( 'OAuth', 'smarto-smart-mcp' ) . $oauth_badge . '</span><span class="smcp-radio-circle" aria-hidden="true"></span></span>';
-		echo '<span class="smcp-auth-desc">' . esc_html__( 'Sign in securely through the browser, no static passwords or keys to copy.', 'smarto-smart-mcp' ) . '</span>';
-		echo '</button>';
+		echo '<div class="smcp-cx-oauth-client">';
+		echo '<p><strong>' . esc_html__( 'Fixed OAuth client', 'smarto-smart-mcp' ) . '</strong> ' . esc_html__( 'Only for apps that ask for a client ID and secret. Most apps register themselves.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-connect-gen-oauth">' . esc_html__( 'Create client ID and secret', 'smarto-smart-mcp' ) . '</button> <span id="smcp-connect-oauth-status" class="smcp-status"></span>';
+		echo wp_kses_post(
+			'<div id="smcp-connect-oauth-box" class="smcp-secret-box hidden"><p><strong>' . esc_html__( 'Client ID', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-oauth-client"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-oauth-client' ) . '<p><strong>' . esc_html__( 'Client Secret', 'smarto-smart-mcp' ) . '</strong></p><code id="smcp-connect-oauth-secret"></code> ' . Page_Helpers::copy_button_html( 'smcp-connect-oauth-secret' ) . '<p class="description">' . esc_html__( 'Copy these now. The secret will not be shown again.', 'smarto-smart-mcp' ) . '</p></div>'
+		);
+		echo '</div>';
 
+		// Earlier extension hooks. Their output is read by connect.js, not shown as is.
+		echo '<div hidden id="smcp-cx-ext-legacy">';
+		/**
+		 * Fires after the built-in credential tabs on the Connect page.
+		 * Extensions can add a `.smcp-credential-tab` button here.
+		 */
+		do_action( 'smartmcp_connect_credential_tabs' );
 		/**
 		 * Fires after the built-in authentication method cards on the
 		 * Connect page. Extensions can add a `.smartmcp-method-card` here.
 		 */
 		do_action( 'smartmcp_connect_auth_cards' );
-
 		echo '</div>';
-		echo '<div id="smcp-connect-no-methods" class="smcp-connect-no-methods" hidden><p></p></div>';
 
-		echo '</section>';
+		echo '</details>';
 	}
 
 	/**
-	 * Step 4: connect the selected client.
+	 * Step heading.
 	 *
-	 * @param string $endpoint  MCP endpoint URL.
-	 * @param string $discovery Discovery URL.
+	 * @param int    $number Step number.
+	 * @param string $title  Title.
 	 */
-	private function render_step_connect( string $endpoint, string $discovery ): void {
-		echo '<section class="smcp-connect-step-card">';
-		$this->render_step_heading( 4, __( 'Connect your client', 'smarto-smart-mcp' ), __( 'Follow the quick steps below to pair your client with this server.', 'smarto-smart-mcp' ) );
-
-		echo '<div id="smcp-connect-snippet-box" class="hidden">';
-
-		// OAuth content.
-		echo '<div id="smcp-connect-oauth-content" style="display:none;">';
-		echo '<div id="smcp-connect-oauth-connector-wrap" style="display:none; margin-bottom:12px;">';
-		echo '<a id="smcp-connect-oauth-connector-btn" class="smcp-btn smcp-btn-primary" href="#" target="_blank" rel="noopener">' . esc_html__( 'Add the connector', 'smarto-smart-mcp' ) . '</a>';
-		echo '</div>';
-		echo '<div id="smcp-connect-oauth-deeplink-wrap" style="display:none; margin-bottom:12px;">';
-		echo '<a id="smcp-connect-oauth-deeplink-btn" class="smcp-btn smcp-btn-primary" href="#">' . esc_html__( 'One-click install', 'smarto-smart-mcp' ) . '</a>';
-		echo '</div>';
-		echo '<div id="smcp-connect-oauth-hint" class="smcp-connect-hint"></div>';
-		echo '<div id="smcp-connect-oauth-steps" style="display:none;"><ol class="smcp-connect-steps"></ol></div>';
-		echo '<div id="smcp-connect-oauth-manual-btn-wrap" style="display:none;">';
-		echo '<hr class="smcp-connect-divider">';
-		echo '<button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-connect-oauth-manual-toggle">' . esc_html__( 'Manual configuration', 'smarto-smart-mcp' ) . '</button>';
-		echo '</div>';
-		echo '<div id="smcp-connect-oauth-manual" style="display:none;"></div>';
-		echo '</div>';
-
-		// API key (and extension auth mode) content.
-		echo '<div id="smcp-connect-key-config" style="display:none;">';
-		echo '<div id="smcp-connect-panel"></div>';
-		echo '<p class="smcp-credential-warning hidden" id="smcp-connect-cred-warning">' . esc_html__( 'Warning: this snippet contains a credential that grants access to your site. Do not share it.', 'smarto-smart-mcp' ) . '</p>';
-		echo '</div>';
-
-		echo '</div>';
-
-		echo '<div class="smcp-url-row-group">';
-		$this->render_url_row( __( 'Endpoint', 'smarto-smart-mcp' ), 'smcp-connect-endpoint', $endpoint );
-		$this->render_url_row( __( 'Discovery URL', 'smarto-smart-mcp' ), 'smcp-connect-discovery', $discovery );
-		echo '</div>';
-
-		echo '</section>';
-	}
-
-	/**
-	 * Step card heading.
-	 *
-	 * @param int    $number      Step number.
-	 * @param string $title       Step title (may contain safe HTML).
-	 * @param string $description Step description.
-	 */
-	private function render_step_heading( int $number, string $title, string $description ): void {
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $number/$title/$description are escaped with esc_html().
-		echo '<div class="smcp-connect-step-header">';
-		echo '<div class="smcp-connect-step-number">' . esc_html( (string) $number ) . '</div>';
-		echo '<div class="smcp-connect-step-title-area">';
-		echo '<h2>' . esc_html( $title ) . '</h2>';
-		echo '<p>' . esc_html( $description ) . '</p>';
-		echo '</div>';
-		echo '</div>';
+	private function render_step_title( int $number, string $title ): void {
+		echo '<h2 class="smcp-cx-step-title"><span class="smcp-cx-num" aria-hidden="true">' . esc_html( (string) $number ) . '</span><span class="smcp-cx-step-label">' . esc_html( $title ) . '</span><button type="button" class="smcp-cx-change" hidden>' . esc_html__( 'Change', 'smarto-smart-mcp' ) . '</button></h2>';
 	}
 
 	/**
@@ -300,27 +334,117 @@ class Connect_Page {
 	 * @param bool   $checked Initial checked state.
 	 */
 	private function render_toggle( string $id, string $label, string $sub, bool $checked ): void {
-		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $label/$sub are escaped with esc_html(); $id with esc_attr().
 		echo '<div class="smcp-toggle-row">';
-		echo '<div class="smcp-toggle-info"><span class="smcp-toggle-label">' . esc_html( $label ) . '</span><span class="smcp-toggle-sub">' . esc_html( $sub ) . '</span></div>';
+		echo '<div class="smcp-toggle-info"><label class="smcp-toggle-label" for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label><span class="smcp-toggle-sub">' . esc_html( $sub ) . '</span></div>';
+		// A label, so clicking the switch itself toggles the checkbox.
 		echo '<label class="smcp-switch">';
 		echo '<input type="checkbox" id="' . esc_attr( $id ) . '" value="1" ' . checked( $checked, true, false ) . '>';
-		echo '<span class="smcp-slider"></span>';
+		echo '<span class="smcp-slider" aria-hidden="true"></span>';
 		echo '</label>';
 		echo '</div>';
 	}
 
 	/**
-	 * URL row with a copy button.
+	 * Text used by connect.js.
 	 *
-	 * @param string $label   Row label.
-	 * @param string $id      Element id (copy target).
-	 * @param string $url     URL value.
+	 * @return array<string, string>
 	 */
-	private function render_url_row( string $label, string $id, string $url ): void {
-		echo '<div class="smcp-url-row">';
-		echo '<div class="smcp-url-meta"><span class="smcp-url-label">' . esc_html( $label ) . '</span><span class="smcp-url-text" id="' . esc_attr( $id ) . '">' . esc_html( $url ) . '</span></div>';
-		echo '<button type="button" class="smcp-copy-sm smartmcp-copy-btn" data-copy-target="' . esc_attr( $id ) . '">' . esc_html__( 'Copy', 'smarto-smart-mcp' ) . '</button>';
-		echo '</div>';
+	private function text(): array {
+		return array(
+			'copy'           => __( 'Copy', 'smarto-smart-mcp' ),
+			'copied'         => __( 'Copied', 'smarto-smart-mcp' ),
+			'copyMessage'    => __( 'Copy message', 'smarto-smart-mcp' ),
+			/* translators: %s: AI provider name. */
+			'providerHint'   => __( '%s runs inside WordPress with your API key, not as an app. Add the key under AI Providers, then use the Chat page.', 'smarto-smart-mcp' ),
+			'providerCta'    => __( 'Add the key', 'smarto-smart-mcp' ),
+			'providersUrl'   => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_PROVIDERS ),
+			'powerOn'        => __( 'On. AI apps can connect.', 'smarto-smart-mcp' ),
+			'powerOff'       => __( 'Off. No AI app can connect until you turn it back on.', 'smarto-smart-mcp' ),
+			'confirmOff'     => __( 'Turn off the MCP server? Every connected AI app stops working until you turn it back on.', 'smarto-smart-mcp' ),
+			'addresses'      => __( 'Addresses', 'smarto-smart-mcp' ),
+			'serverAddress'  => __( 'MCP server address', 'smarto-smart-mcp' ),
+			'discoveryAddress' => __( 'Discovery address', 'smarto-smart-mcp' ),
+			'labelMessage'   => __( 'Message for your app', 'smarto-smart-mcp' ),
+			'labelKey'       => __( 'Your new key', 'smarto-smart-mcp' ),
+			'labelCommand'   => __( 'Terminal command', 'smarto-smart-mcp' ),
+			'labelUrl'       => __( 'Server address', 'smarto-smart-mcp' ),
+			'recommended'    => __( 'Recommended', 'smarto-smart-mcp' ),
+			'otherWays'      => __( 'Other ways to connect', 'smarto-smart-mcp' ),
+			'methodKey'      => __( 'API key', 'smarto-smart-mcp' ),
+			'methodKeyDesc'  => __( 'A key made only for this app. No browser sign-in.', 'smarto-smart-mcp' ),
+			'methodOauth'    => __( 'Browser sign-in (OAuth)', 'smarto-smart-mcp' ),
+			'methodOauthDesc' => __( 'You approve the app in your browser. Needs a public https:// site.', 'smarto-smart-mcp' ),
+			'whyKey'         => __( 'Works on every plan and on local sites, with no browser sign-in.', 'smarto-smart-mcp' ),
+			'whyOauth'       => __( 'The website signs in through your browser. No key to copy.', 'smarto-smart-mcp' ),
+			'keyName'        => __( 'Key name', 'smarto-smart-mcp' ),
+			'createKey'      => __( 'Create key and fill in the steps', 'smarto-smart-mcp' ),
+			'creating'       => __( 'Creating…', 'smarto-smart-mcp' ),
+			/* translators: %s: app name. */
+			'keyReady'       => __( 'Key created for %s. It is already filled in below. It is shown only once; copy it now if you want to keep it.', 'smarto-smart-mcp' ),
+			'keyNeeded'      => __( 'Create a key above first. It fills in here by itself.', 'smarto-smart-mcp' ),
+			'turnedOn'       => __( 'Access for AI apps was off, so it was turned on.', 'smarto-smart-mcp' ),
+			'oauthOn'        => __( 'Browser sign-in is on.', 'smarto-smart-mcp' ),
+			'oauthTurnedOn'  => __( 'Browser sign-in was off, so it was turned on.', 'smarto-smart-mcp' ),
+			'easiest'        => __( 'Easiest: paste this message into the app', 'smarto-smart-mcp' ),
+			'copyMessage'    => __( 'Copy message', 'smarto-smart-mcp' ),
+			'promptAfter'    => __( 'When the app says it is connected, start a new chat. Tools only load in new chats.', 'smarto-smart-mcp' ),
+			'promptWhereClaude' => __( 'Open Claude Desktop, switch to the Code tab, paste this message and send it. Allow the command it asks to run. For regular Claude chats, use "Add as a Claude connector" below.', 'smarto-smart-mcp' ),
+			'promptWhereCodex' => __( 'Open the Codex app, start a new chat, paste this message and send it. Allow the change it asks for.', 'smarto-smart-mcp' ),
+			/* translators: %s: app name. */
+			'promptWhere'    => __( 'Paste this message into the chat of %s and send it. Allow the change it asks for.', 'smarto-smart-mcp' ),
+			/* translators: %s: MCP server config (JSON). */
+			'prompt'         => __( "Connect this WordPress site to you as an MCP server so I can use its tools in new chats.\n\nAdd a remote HTTP MCP server named smart-mcp for my user account (all projects, not only this folder), using this config:\n\n%s\n\nThen check that it connects, and tell me if I need to restart you or open a new chat.", 'smarto-smart-mcp' ),
+			'manual'         => __( 'Set it up yourself instead', 'smarto-smart-mcp' ),
+			'manualClaude'   => __( 'Add as a Claude connector (for regular Claude chats)', 'smarto-smart-mcp' ),
+			'steps'          => __( 'Steps', 'smarto-smart-mcp' ),
+			'fileAt'         => __( 'File location', 'smarto-smart-mcp' ),
+			'open'           => __( 'Open', 'smarto-smart-mcp' ),
+			'checkIdle'      => __( 'Finish the setup in your app. This page notices when the app reaches your site.', 'smarto-smart-mcp' ),
+			'checkStart'     => __( 'Start checking', 'smarto-smart-mcp' ),
+			/* translators: %s: app name. */
+			'checkWaiting'   => __( 'Waiting for %s to connect… Finish the steps above and start a new chat in the app.', 'smarto-smart-mcp' ),
+			/* translators: 1: app name, 2: time. */
+			'checkOk'        => __( 'Connected. %1$s reached your site at %2$s.', 'smarto-smart-mcp' ),
+			'checkOkTools'   => __( 'It loaded the Smart MCP tools.', 'smarto-smart-mcp' ),
+			'checkTry'       => __( 'Now try it in a new chat: "What can you do on my WordPress site?"', 'smarto-smart-mcp' ),
+			'checkTimeout'   => __( 'Nothing arrived yet. Check these:', 'smarto-smart-mcp' ),
+			'checkAgain'     => __( 'Keep waiting', 'smarto-smart-mcp' ),
+			'tipNewChat'     => __( 'Start a new chat or session in the app; open chats do not see new tools.', 'smarto-smart-mcp' ),
+			'tipRestart'     => __( 'Quit and reopen the app if you edited a config file.', 'smarto-smart-mcp' ),
+			'tipKeyCopy'     => __( 'Make sure the whole key was pasted. If unsure, create a new key; old ones keep working until you remove them.', 'smarto-smart-mcp' ),
+			'tipReady'       => __( 'Fix anything marked in red at the top of this page.', 'smarto-smart-mcp' ),
+			'tipPublic'      => __( 'Websites and Claude connectors reach your site from the internet, so local or password-protected sites do not work with them.', 'smarto-smart-mcp' ),
+			'tipSignIn'      => __( 'Finish the sign-in in your browser: log in to WordPress as an administrator and click Approve.', 'smarto-smart-mcp' ),
+			'tipPlan'        => __( 'On the free Claude plan, only one custom connector is allowed.', 'smarto-smart-mcp' ),
+			'tipNode'        => __( 'The config file method needs Node.js installed on your computer.', 'smarto-smart-mcp' ),
+			'noKeys'         => __( 'No keys yet. Create one in step 2.', 'smarto-smart-mcp' ),
+			'remove'         => __( 'Remove', 'smarto-smart-mcp' ),
+			/* translators: %s: key name. */
+			'removeConfirm'  => __( 'Remove "%s"? Apps using this key stop working until you give them a new key.', 'smarto-smart-mcp' ),
+			/* translators: %s: date. */
+			'created'        => __( 'Created %s', 'smarto-smart-mcp' ),
+			/* translators: %s: date. */
+			'lastUsed'       => __( 'Last used %s', 'smarto-smart-mcp' ),
+			/* translators: 1: date, 2: app name. */
+			'lastUsedBy'     => __( 'Last used %1$s by %2$s', 'smarto-smart-mcp' ),
+			'neverUsed'      => __( 'Not used yet', 'smarto-smart-mcp' ),
+			'noRecent'       => __( 'No connections yet.', 'smarto-smart-mcp' ),
+			'unknownApp'     => __( 'An app', 'smarto-smart-mcp' ),
+			/* translators: %s: app name. */
+			'via'            => __( 'with %s', 'smarto-smart-mcp' ),
+			'justNow'        => __( 'just now', 'smarto-smart-mcp' ),
+			/* translators: %d: number of minutes. */
+			'minutesAgo'     => __( '%d min ago', 'smarto-smart-mcp' ),
+			/* translators: %d: number of hours. */
+			'hoursAgo'       => __( '%d h ago', 'smarto-smart-mcp' ),
+			'fix'            => __( 'Turn on', 'smarto-smart-mcp' ),
+			'fixActor'       => __( 'Choose account', 'smarto-smart-mcp' ),
+			'readyAll'       => __( 'Your site is ready for AI apps.', 'smarto-smart-mcp' ),
+			'readySome'      => __( 'A few things to check before connecting:', 'smarto-smart-mcp' ),
+			'saving'         => __( 'Saving…', 'smarto-smart-mcp' ),
+			'saved'          => __( 'Saved.', 'smarto-smart-mcp' ),
+			/* translators: %s: error message. */
+			'error'          => __( 'Something went wrong: %s', 'smarto-smart-mcp' ),
+		);
 	}
 }

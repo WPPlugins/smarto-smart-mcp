@@ -174,13 +174,16 @@ class Page_Helpers {
 					var el = document.getElementById( btn.getAttribute( "data-copy-target" ) );
 					if ( ! el ) { return; }
 					var text = el.dataset.copyValue !== undefined ? el.dataset.copyValue : el.textContent;
+					// Buttons with an icon keep it; only their label changes.
+					var label = btn.querySelector( ".smartmcp-copy-label" ) || btn;
+					var orig = label.textContent;
 					copyText( text ).then( function () {
-						var orig = btn.textContent;
-						btn.textContent = ' . wp_json_encode( __( 'Copied!', 'smarto-smart-mcp' ) ) . ';
-						setTimeout( function () { btn.textContent = orig; }, 1500 );
+						label.textContent = ' . wp_json_encode( __( 'Copied!', 'smarto-smart-mcp' ) ) . ';
+						btn.classList.add( "is-copied" );
+						setTimeout( function () { label.textContent = orig; btn.classList.remove( "is-copied" ); }, 1800 );
 					} ).catch( function () {
-						btn.textContent = ' . wp_json_encode( __( 'Copy failed', 'smarto-smart-mcp' ) ) . ';
-						setTimeout( function () { btn.textContent = ' . wp_json_encode( __( 'Copy', 'smarto-smart-mcp' ) ) . '; }, 1500 );
+						label.textContent = ' . wp_json_encode( __( 'Copy failed', 'smarto-smart-mcp' ) ) . ';
+						setTimeout( function () { label.textContent = orig; }, 1800 );
 					} );
 				} );
 			})();'

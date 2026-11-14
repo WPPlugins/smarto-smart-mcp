@@ -1,4 +1,9 @@
 /* global smartMcpAdmin */
+/**
+ * Connect page: pick an app, set it up with the method that suits it, then
+ * watch for the app's first request. Extensions add auth modes through
+ * window.smartMcpConnect.registerAuthMode().
+ */
 (function () {
 	'use strict';
 
@@ -6,75 +11,49 @@
 	if ( ! stateEl ) { return; }
 
 	var state = JSON.parse( stateEl.dataset.state || '{}' );
-	var i18n = window.smartMcpAdmin ? window.smartMcpAdmin.i18n : {};
+	var apps = JSON.parse( stateEl.dataset.apps || '[]' );
+	var T = JSON.parse( stateEl.dataset.text || '{}' );
+	var endpoint = stateEl.dataset.endpoint || '';
 	var configsEl = document.getElementById( 'smartmcp-connect-configs' );
 	var configs = configsEl ? JSON.parse( configsEl.dataset.configs || '{}' ) : {};
 
-	// If OAuth is recommended, pre-select it as the default method.
-	var defaultMethod = state.oauth_recommended ? 'oauth' : 'key';
+	var CHECK_SECONDS = 180;
+	var POLL_MS = 3000;
 
-	// Live secret values held in memory only.
-	var liveKey = '';
-	var liveOauthClientId = '';
-	var liveOauthSecret = '';
-	// Tracks whether the user has generated (or edited) a secret in THIS page
-	// load. A fresh value must always win over the sessionStorage hydration,
-	// otherwise the step-4 snippet can show an older secret.
-	var generatedThisLoad = {
-		key: false,
-		oauthClient: false
-	};
+	var app = null;
+	var method = '';
+	var keyId = '';
+	var authModes = {};
+	var keyNames = {};
+	var check = { timer: 0, since: 0, started: 0 };
 
-	var selectedClient = localStorage.getItem( 'smartmcpSelectedClient' ) || '';
-	var selectedMethod = '';
-
-	var SS_KEY = 'smartmcp:connect:apikey';
-	var SS_OAUTH_ID = 'smartmcp:connect:oauthid';
-	var SS_OAUTH_SECRET = 'smartmcp:connect:oauthsecret';
-
-	function ssGet( key ) {
-		try { return window.sessionStorage.getItem( key ) || ''; } catch ( e ) { return ''; }
-	}
-	function ssSet( key, value ) {
-		try { window.sessionStorage.setItem( key, value ); } catch ( e ) { /* ignore */ }
-	}
+	// --- Helpers ---
 
 	function el( id ) { return document.getElementById( id ); }
 
-	function setStatus( id, text, cls ) {
-		var s = el( id );
-		if ( ! s ) { return; }
-		s.textContent = text || '';
-		s.className = 'smcp-status ' + ( cls || '' );
-	}
-
-	function showBox( id, show ) {
-		var b = el( id );
-		if ( b ) { b.classList.toggle( 'hidden', ! show ); }
-	}
-
-	function setDisplay( id, show ) {
-		var node = el( id );
-		if ( ! node ) { return; }
-		node.style.display = show ? '' : 'none';
-		if ( show ) { node.classList.remove( 'hidden' ); }
-	}
-
-	function fillValue( elId, value ) {
-		var node = el( elId );
-		if ( ! node ) { return; }
-		node.textContent = value;
-		node.dataset.copyValue = value;
-	}
-
-	function escapeHtml( s ) {
-		return String( s )
+	function esc( s ) {
+		return String( s === undefined || s === null ? '' : s )
 			.replace( /&/g, '&amp;' )
 			.replace( /</g, '&lt;' )
 			.replace( />/g, '&gt;' )
 			.replace( /"/g, '&quot;' )
 			.replace( /'/g, '&#039;' );
 	}
+
+	// sprintf for %s, %d and numbered %1$s placeholders.
+	function fmt( text ) {
+		var args = Array.prototype.slice.call( arguments, 1 );
+		var i = 0;
+		return String( text || '' ).replace( /%(\d+\$)?[sd]/g, function ( m, n ) {
+			var v = n ? args[ parseInt( n, 10 ) - 1 ] : args[ i++ ];
+			return v === undefined ? '' : String( v );
+		} );
+	}
+
+	function ssGet( k ) { try { return window.sessionStorage.getItem( k ) || ''; } catch ( e ) { return ''; } }
+	function ssSet( k, v ) { try { window.sessionStorage.setItem( k, v ); } catch ( e ) { /* private mode */ } }
+	function lsGet( k ) { try { return window.localStorage.getItem( k ) || ''; } catch ( e ) { return ''; } }
+	function lsSet( k, v ) { try { window.localStorage.setItem( k, v ); } catch ( e ) { /* private mode */ } }
 
 	function api( path, options ) {
 		options = options || {};
@@ -92,317 +71,562 @@
 		} );
 	}
 
-	function refreshStatus() {
-		setStatus( 'smcp-connect-key-status', state.has_key ? '✓ ' + ( i18n.keyExists || '' ) : '', 'success' );
-		setStatus( 'smcp-connect-oauth-status', state.has_oauth ? '✓ ' + ( i18n.clientExists || '' ) : '', 'success' );
+	function setStatus( id, text, cls ) {
+		var s = el( id );
+		if ( ! s ) { return; }
+		s.textContent = text || '';
+		s.className = 'smcp-status ' + ( cls || '' );
 	}
 
-	// Extra auth modes registered by extensions through
-	// window.smartMcpConnect.registerAuthMode(). Each handler provides:
-	//   slot        — placeholder token in the snippet (e.g. '__SMARTMCP_X__')
-	//   value()     — live secret to fill, or '' when not generated yet
-	//   placeholder — text shown when value() is empty
-	//   notes()     — optional HTML shown above the snippet
-	var authModes = {};
+	function showBox( id, show ) {
+		var b = el( id );
+		if ( b ) { b.classList.toggle( 'hidden', ! show ); }
+	}
 
-	function fillCode( code, auth ) {
-		var placeholder = null;
-		var filled = String( code );
-		var mode = authModes[ auth ];
+	function fillValue( id, value ) {
+		var node = el( id );
+		if ( ! node ) { return; }
+		node.textContent = value;
+		node.dataset.copyValue = value;
+	}
 
+	function ago( time ) {
+		var secs = Math.max( 0, Math.floor( Date.now() / 1000 ) - time );
+		if ( secs < 60 ) { return T.justNow; }
+		if ( secs < 3600 ) { return fmt( T.minutesAgo, Math.floor( secs / 60 ) ); }
+		if ( secs < 86400 ) { return fmt( T.hoursAgo, Math.floor( secs / 3600 ) ); }
+		return new Date( time * 1000 ).toLocaleDateString();
+	}
+
+	function appById( id ) {
+		for ( var i = 0; i < apps.length; i++ ) {
+			if ( apps[ i ].id === id ) { return apps[ i ]; }
+		}
+		return null;
+	}
+
+	var copySeq = 0;
+	// opts: label (shown in the bar), button (button text), primary (main action).
+	function codeBlock( html, plain, opts ) {
+		opts = opts || {};
+		copySeq += 1;
+		var id = 'smcp-cx-code-' + copySeq;
+		return '<div class="smcp-cx-code' + ( opts.primary ? ' is-primary' : '' ) + '">' +
+			'<div class="smcp-cx-code-bar"><span class="smcp-cx-code-label">' + esc( opts.label || '' ) + '</span>' +
+			'<button type="button" class="smcp-cx-copy smartmcp-copy-btn" data-copy-target="' + id + '"><svg class="smcp-cx-copy-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><svg class="smcp-cx-copied-icon" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="smartmcp-copy-label">' + esc( opts.button || T.copy ) + '</span></button></div>' +
+			'<pre id="' + id + '"' + ( plain !== undefined ? ' data-copy-value="' + esc( plain ) + '"' : '' ) + '>' + html + '</pre></div>';
+	}
+
+	// --- Credentials ---
+
+	function liveKey() {
+		return app ? ssGet( 'smartmcp:connect:key:' + app.id ) : '';
+	}
+
+	function header() {
+		var mode = authModes[ method ];
 		if ( mode ) {
-			var value = mode.value ? mode.value() : '';
-			if ( value ) {
-				filled = filled.split( mode.slot ).join( value );
-			} else {
-				placeholder = mode.placeholder || 'YOUR_CREDENTIAL';
-				filled = filled.split( mode.slot ).join( placeholder );
-			}
-		} else {
-			if ( liveKey ) {
-				filled = filled.split( '__SMARTMCP_KEY__' ).join( liveKey );
-			} else {
-				placeholder = 'YOUR_SMART_MCP_API_KEY';
-				filled = filled.split( '__SMARTMCP_KEY__' ).join( placeholder );
-			}
+			var v = mode.value ? mode.value() : '';
+			return v ? { text: v, ok: true } : { text: mode.placeholder || 'YOUR_CREDENTIAL', ok: false };
 		}
-
-		var html = escapeHtml( filled );
-		if ( placeholder ) {
-			html = html.split( placeholder ).join( '<span class="smartmcp-placeholder">' + placeholder + '</span>' );
-		}
-		return html;
+		var key = liveKey();
+		return key ? { text: key, ok: true } : { text: 'YOUR_SMART_MCP_KEY', ok: false };
 	}
 
-	function copyButtonHtml( targetId ) {
-		return '<button type="button" class="button smartmcp-copy-btn" data-copy-target="' + targetId + '">' + escapeHtml( i18n.copy || 'Copy' ) + '</button>';
+	// Fill the credential slot; placeholders are highlighted.
+	function fill( code ) {
+		var mode = authModes[ method ];
+		var slot = mode ? mode.slot : '__SMARTMCP_KEY__';
+		var h = header();
+		var plain = String( code ).split( slot ).join( h.text );
+		var html = esc( plain );
+		if ( ! h.ok ) {
+			html = html.split( esc( h.text ) ).join( '<span class="smartmcp-placeholder">' + esc( h.text ) + '</span>' );
+		}
+		return { html: html, plain: plain, ok: h.ok };
 	}
 
-	// --- OAuth steps rendering ---
+	// --- Readiness ---
 
-	function renderOauthConfig() {
-		var clientConfigs = selectedClient ? configs[ selectedClient ] : null;
-		if ( ! clientConfigs ) {
-			showBox( 'smcp-connect-snippet-box', false );
-			return;
-		}
-
-		var cfg = clientConfigs[ 'oauth' ];
-		if ( ! cfg ) {
-			showBox( 'smcp-connect-snippet-box', false );
-			return;
-		}
-
-		showBox( 'smcp-connect-snippet-box', true );
-		setDisplay( 'smcp-connect-oauth-content', true );
-		setDisplay( 'smcp-connect-key-config', false );
-
-		var isConnector = cfg.kind === 'connector';
-		var hasDeeplink = !!cfg.deeplink;
-		var hasSteps = !!( cfg.steps && cfg.steps.length );
-		var hasCode = !!cfg.code;
-		var hasManual = hasSteps || hasCode;
-		var hasPrimary = isConnector || hasDeeplink;
-
-		var label = '';
-		var tab = document.querySelector( '.smartmcp-client-tab[data-client="' + selectedClient + '"]' );
-		if ( tab ) { label = tab.textContent.trim(); }
-
-		setDisplay( 'smcp-connect-oauth-connector-wrap', isConnector );
-		if ( isConnector && cfg.connector ) {
-			var connBtn = el( 'smcp-connect-oauth-connector-btn' );
-			connBtn.setAttribute( 'href', cfg.connector );
-			connBtn.textContent = ( i18n.addConnector || 'Add the connector to' ) + ' ' + label;
-		}
-
-		setDisplay( 'smcp-connect-oauth-deeplink-wrap', hasDeeplink );
-		if ( hasDeeplink && cfg.deeplink ) {
-			var dlBtn = el( 'smcp-connect-oauth-deeplink-btn' );
-			dlBtn.setAttribute( 'href', cfg.deeplink );
-			dlBtn.textContent = ( i18n.oneClickInstall || 'One-click install in' ) + ' ' + label;
-		}
-
-		var hintEl = el( 'smcp-connect-oauth-hint' );
-		if ( hintEl ) {
-			hintEl.innerHTML = ( hasPrimary && cfg.hint ) ? cfg.hint : '';
-			hintEl.style.display = ( hasPrimary && cfg.hint ) ? '' : 'none';
-		}
-
-		if ( hasSteps ) {
-			renderOauthSteps( cfg.steps );
-		} else if ( hasCode ) {
-			renderOauthSteps( buildOauthConfigSteps( cfg ) );
-		}
-		setDisplay( 'smcp-connect-oauth-steps', hasManual );
-
-		setDisplay( 'smcp-connect-oauth-manual-btn-wrap', hasManual && hasPrimary );
-		setDisplay( 'smcp-connect-oauth-manual', hasManual && !hasPrimary );
-	}
-
-	function renderOauthSteps( steps ) {
-		var ol = document.querySelector( '#smcp-connect-oauth-steps ol' );
-		if ( ! ol ) { return; }
-		var html = '';
-		var seq = 0;
-		steps.forEach( function ( s ) {
-			seq += 1;
-			var codeId = 'smcp-oauth-code-' + seq;
-			html += '<li style="margin:0 0 12px;"><strong>' + escapeHtml( s.title || '' ) + '</strong>';
-			if ( s.body ) {
-				html += '<div style="margin-top:2px;">' + escapeHtml( s.body ) + '</div>';
-			}
-			if ( s.code ) {
-				html += '<div class="smartmcp-config-block" style="margin-top:6px;"><pre id="' + codeId + '">' + escapeHtml( s.code ) + '</pre>' + copyButtonHtml( codeId ) + '</div>';
-			}
-			html += '</li>';
+	function loadChecks() {
+		var box = el( 'smcp-cx-ready' );
+		api( 'connect/checks' ).then( function ( res ) {
+			state.oauth_enabled = res.oauth ? 1 : 0;
+			var bad = res.checks.filter( function ( c ) { return 'ok' !== c.status; } );
+			var html = '<p class="smcp-cx-ready-title ' + ( bad.length ? 'is-warn' : 'is-ok' ) + '">' + esc( bad.length ? T.readySome : T.readyAll ) + '</p><ul class="smcp-cx-checks">';
+			res.checks.forEach( function ( c ) {
+				html += '<li class="is-' + esc( c.status ) + '"><span class="smcp-cx-dot" aria-hidden="true"></span><span><strong>' + esc( c.label ) + '</strong> ' + esc( c.text ) + '</span>';
+				if ( c.fix ) {
+					html += ' <button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-fix" data-fix="' + esc( c.fix ) + '">' + esc( 'actor' === c.fix ? T.fixActor : T.fix ) + '</button>';
+				}
+				html += '</li>';
+			} );
+			box.innerHTML = html + '</ul>';
+			box.classList.toggle( 'is-collapsed', ! bad.length );
+		} ).catch( function ( err ) {
+			box.innerHTML = '<p class="smcp-cx-error">' + esc( fmt( T.error, err.message ) ) + '</p>';
 		} );
-		ol.innerHTML = html;
 	}
 
-	function buildOauthConfigSteps( cfg ) {
-		var steps = [];
-		if ( cfg.code ) {
-			steps.push( { title: i18n.addConfig || 'Add this to your config', code: cfg.code } );
+	document.addEventListener( 'click', function ( e ) {
+		var fix = e.target.closest( '.smcp-cx-fix' );
+		if ( ! fix ) { return; }
+		if ( 'actor' === fix.dataset.fix ) {
+			var actor = el( 'smcp-actor' );
+			if ( actor ) { actor.scrollIntoView( { behavior: 'smooth' } ); }
+			return;
 		}
-		steps.push( { title: i18n.signIn || 'Sign in', body: i18n.signInNote || 'The next time your AI client connects, your browser opens so you can authorize it.' } );
-		return steps;
+		fix.disabled = true;
+		api( 'connect/fix', { method: 'POST', body: { id: fix.dataset.fix } } ).then( function () {
+			syncToggle( fix.dataset.fix, true );
+			loadChecks();
+		} ).catch( function () { fix.disabled = false; } );
+	} );
+
+	function syncToggle( id, on ) {
+		var map = { mcp: 'smcp-connect-mcp-enabled', external: 'smcp-connect-external', oauth: 'smcp-connect-oauth' };
+		var box = el( map[ id ] );
+		if ( box ) { box.checked = on; }
+		if ( 'oauth' === id ) { state.oauth_enabled = on ? 1 : 0; }
+		if ( 'mcp' === id ) { state.mcp_enabled = on ? 1 : 0; renderPower(); }
+		if ( 'external' === id ) { state.allow_external = on ? 1 : 0; }
 	}
 
-	// --- Key (and extension auth mode) panel rendering ---
+	// --- Step 1: app ---
 
-	var codeSeq = 0;
-	function codeBlock( code, auth ) {
-		codeSeq += 1;
-		var id = 'smcp-connect-code-' + codeSeq;
-		return '<div class="smartmcp-config-block"><pre id="' + id + '">' + fillCode( code, auth ) + '</pre>' +
-			'<button type="button" class="button smartmcp-copy-btn" data-copy-target="' + id + '">' + escapeHtml( i18n.copy || 'Copy' ) + '</button></div>';
-	}
+	function selectApp( id, quiet ) {
+		var next = appById( id );
+		if ( ! next ) { return; }
+		app = next;
+		lsSet( 'smartmcpSelectedClient', id );
+		method = next.recommend;
 
-	function stepsHtml( steps, auth, collapsible ) {
-		if ( ! steps || ! steps.length ) { return ''; }
-		var html = '<ol class="smartmcp-steps">';
-		steps.forEach( function ( step ) {
-			html += '<li><strong>' + escapeHtml( step.title || '' ) + '</strong>';
-			if ( step.body ) { html += '<p>' + escapeHtml( step.body ) + '</p>'; }
-			if ( step.code ) { html += codeBlock( step.code, auth ); }
-			html += '</li>';
+		document.querySelectorAll( '.smartmcp-client-tab' ).forEach( function ( b ) {
+			var on = b.dataset.client === id;
+			b.classList.toggle( 'active', on );
+			b.setAttribute( 'aria-pressed', on ? 'true' : 'false' );
 		} );
-		html += '</ol>';
-		if ( collapsible ) {
-			html = '<details class="smartmcp-manual-config"><summary>' + escapeHtml( i18n.manualConfig || 'Manual configuration' ) + '</summary>' + html + '</details>';
+
+		var step = el( 'smcp-cx-step-app' );
+		step.classList.add( 'is-done' );
+		step.querySelector( '.smcp-cx-summary' ).hidden = false;
+		step.querySelector( '.smcp-cx-summary' ).textContent = next.label;
+		step.querySelector( '.smcp-cx-change' ).hidden = false;
+
+		[ 'smcp-cx-step-setup', 'smcp-cx-step-check' ].forEach( function ( s ) { el( s ).classList.remove( 'is-locked' ); } );
+		stopCheck();
+		renderSetup();
+		renderCheckIdle();
+		if ( ! quiet ) {
+			el( 'smcp-cx-step-setup' ).scrollIntoView( { behavior: 'smooth', block: 'start' } );
 		}
-		return html;
 	}
 
-	function renderKeyPanel() {
-		var panel = el( 'smcp-connect-panel' );
-		if ( ! panel ) { return; }
+	document.querySelectorAll( '.smartmcp-client-tab' ).forEach( function ( b ) {
+		b.addEventListener( 'click', function () { selectApp( b.dataset.client ); } );
+	} );
 
-		var clientConfigs = selectedClient ? configs[ selectedClient ] : null;
-		if ( ! clientConfigs ) {
-			showBox( 'smcp-connect-snippet-box', false );
-			return;
+	var change = document.querySelector( '#smcp-cx-step-app .smcp-cx-change' );
+	if ( change ) {
+		change.addEventListener( 'click', function () {
+			var step = el( 'smcp-cx-step-app' );
+			step.classList.remove( 'is-done' );
+			step.querySelector( '.smcp-cx-summary' ).hidden = true;
+			change.hidden = true;
+		} );
+	}
+
+	var search = el( 'smcp-cx-search' );
+	if ( search ) {
+		search.addEventListener( 'input', function () {
+			var q = search.value.trim().toLowerCase();
+			document.querySelectorAll( '#smcp-cx-more .smcp-cx-app' ).forEach( function ( b ) {
+				b.hidden = q && b.dataset.search.indexOf( q ) === -1;
+			} );
+		} );
+	}
+
+	// --- Step 2: method, credential, guide ---
+
+	function methodInfo( m ) {
+		if ( 'key' === m ) { return { title: T.methodKey, desc: T.methodKeyDesc }; }
+		if ( 'oauth' === m ) { return { title: T.methodOauth, desc: T.methodOauthDesc }; }
+		var card = document.querySelector( '#smcp-cx-ext-legacy .smartmcp-method-card[data-method="' + m + '"]' );
+		var title = card && card.querySelector( '.smcp-auth-title' );
+		var desc = card && card.querySelector( '.smcp-auth-desc' );
+		return { title: title ? title.textContent.trim() : m, desc: desc ? desc.textContent.trim() : '' };
+	}
+
+	function renderSetup() {
+		var setup = el( 'smcp-cx-step-setup' );
+		var wait = setup.querySelector( '.smcp-cx-wait' );
+		if ( wait ) { wait.hidden = true; }
+		var label = setup.querySelector( '.smcp-cx-step-label' );
+		if ( ! label.dataset.title ) { label.dataset.title = label.textContent; }
+		label.textContent = label.dataset.title + ': ' + app.label;
+		renderMethod();
+		renderCredential();
+		renderGuide();
+	}
+
+	function renderMethod() {
+		var box = el( 'smcp-cx-method' );
+		var info = methodInfo( method );
+		var recommended = method === app.recommend;
+		var html = '<div class="smcp-cx-method-current">';
+		html += '<p class="smcp-cx-method-title">' + esc( info.title ) + ( recommended ? ' <span class="smcp-rec-tag">' + esc( T.recommended ) + '</span>' : '' ) + '</p>';
+		if ( recommended && ( 'key' === method || 'oauth' === method ) ) {
+			html += '<p class="smcp-cx-muted">' + esc( 'oauth' === method ? T.whyOauth : T.whyKey ) + '</p>';
+		} else if ( info.desc ) {
+			html += '<p class="smcp-cx-muted">' + esc( info.desc ) + '</p>';
 		}
+		html += '</div>';
 
-		var auth = authModes[ selectedMethod ] ? selectedMethod : 'key';
-		var cfg = clientConfigs[ auth ];
-		if ( ! cfg ) {
-			showBox( 'smcp-connect-snippet-box', false );
-			return;
+		var others = app.modes.filter( function ( m ) { return m !== method; } );
+		if ( others.length ) {
+			html += '<details class="smcp-cx-others"><summary>' + esc( T.otherWays ) + '</summary><div class="smcp-cx-other-list">';
+			others.forEach( function ( m ) {
+				var o = methodInfo( m );
+				html += '<button type="button" class="smcp-cx-other" data-method="' + esc( m ) + '"><strong>' + esc( o.title ) + ( m === app.recommend ? ' <span class="smcp-rec-tag">' + esc( T.recommended ) + '</span>' : '' ) + '</strong><span>' + esc( o.desc ) + '</span></button>';
+			} );
+			html += '</div></details>';
 		}
+		box.innerHTML = html;
+		box.querySelectorAll( '.smcp-cx-other' ).forEach( function ( b ) {
+			b.addEventListener( 'click', function () {
+				method = b.dataset.method;
+				stopCheck();
+				renderMethod();
+				renderCredential();
+				renderGuide();
+				renderCheckIdle();
+			} );
+		} );
+	}
 
-		showBox( 'smcp-connect-snippet-box', true );
-		setDisplay( 'smcp-connect-oauth-content', false );
-		setDisplay( 'smcp-connect-key-config', true );
+	function renderCredential() {
+		var box = el( 'smcp-cx-credential' );
+		var ext = el( 'smcp-cx-ext-panes' );
+		ext.hidden = true;
 
-		var html = '';
-
-		if ( cfg.hint ) {
-			html += '<p class="description">' + escapeHtml( cfg.hint ) + '</p>';
-		}
-
-		if ( authModes[ auth ] && authModes[ auth ].notes ) {
-			html += authModes[ auth ].notes( state );
-		}
-
-		if ( 'key' === auth && ! liveKey ) {
-			html += '<p class="description">' + escapeHtml( i18n.keyMissing || '' ) + '</p>';
-		}
-
-		html += stepsHtml( cfg.steps, auth, !! cfg.cta );
-
-		if ( cfg.code ) {
-			html += codeBlock( cfg.code, auth );
-		}
-
-		if ( cfg.paths ) {
-			var osKeys = Object.keys( cfg.paths );
-			if ( osKeys.length ) {
-				html += '<ul class="smartmcp-config-paths">';
-				osKeys.forEach( function ( os ) {
-					html += '<li><strong>' + escapeHtml( os ) + ':</strong> <code>' + escapeHtml( cfg.paths[ os ] ) + '</code></li>';
+		if ( 'oauth' === method ) {
+			if ( state.oauth_enabled ) {
+				box.innerHTML = '<p class="smcp-cx-note is-ok">' + esc( T.oauthOn ) + '</p>';
+			} else {
+				box.innerHTML = '<p class="smcp-cx-muted">' + esc( T.saving ) + '</p>';
+				api( 'connect/fix', { method: 'POST', body: { id: 'oauth' } } ).then( function () {
+					syncToggle( 'oauth', true );
+					box.innerHTML = '<p class="smcp-cx-note is-ok">' + esc( T.oauthTurnedOn ) + '</p>';
+					loadChecks();
+				} ).catch( function ( err ) {
+					box.innerHTML = '<p class="smcp-cx-error">' + esc( fmt( T.error, err.message ) ) + '</p>';
 				} );
-				html += '</ul>';
 			}
-		}
-
-		panel.innerHTML = html;
-
-		var warning = el( 'smcp-connect-cred-warning' );
-		if ( warning ) {
-			var hasSecret = authModes[ auth ]
-				? !! ( authModes[ auth ].value && authModes[ auth ].value() )
-				: !! liveKey;
-			warning.classList.toggle( 'hidden', ! hasSecret );
-		}
-	}
-
-	// --- Client selection ---
-
-	function selectClient( id ) {
-		selectedClient = id;
-		localStorage.setItem( 'smartmcpSelectedClient', id );
-
-		document.querySelectorAll( '.smartmcp-client-tab' ).forEach( function ( t ) {
-			var selected = t.dataset.client === id;
-			t.classList.toggle( 'active', selected );
-			t.setAttribute( 'aria-pressed', selected ? 'true' : 'false' );
-		} );
-
-		var labelEl = el( 'smcp-connect-selected-client' );
-		var tab = document.querySelector( '.smartmcp-client-tab[data-client="' + id + '"]' );
-		if ( labelEl && tab ) {
-			labelEl.textContent = tab.textContent.trim();
-		}
-
-		updateMethodAvailability();
-		applyCurrentMethod();
-	}
-
-	function updateMethodAvailability() {
-		var clientConfigs = selectedClient ? configs[ selectedClient ] : null;
-		var availableMethods = 0;
-		var preferredMethod = '';
-
-		document.querySelectorAll( '.smartmcp-method-card[data-method]' ).forEach( function ( card ) {
-			var method = card.getAttribute( 'data-method' );
-			var supported = !!( clientConfigs && clientConfigs[ method ] );
-			card.disabled = ! supported;
-			card.setAttribute( 'aria-disabled', supported ? 'false' : 'true' );
-			if ( supported ) {
-				availableMethods += 1;
-				if ( method === defaultMethod ) { preferredMethod = method; }
-			}
-		} );
-
-		var noMethods = el( 'smcp-connect-no-methods' );
-		if ( noMethods ) {
-			noMethods.hidden = availableMethods > 0;
-		}
-
-		var current = document.querySelector( '.smartmcp-method-card.is-active' );
-		if ( ! current || current.disabled ) {
-			// Try the preferred method (OAuth if recommended), else first available.
-			var target = preferredMethod;
-			if ( ! target ) {
-				var first = document.querySelector( '.smartmcp-method-card:not(:disabled)' );
-				if ( first ) { target = first.getAttribute( 'data-method' ); }
-			}
-			if ( target ) {
-				selectMethod( target );
-			} else {
-				selectedMethod = '';
-				setDisplay( 'smcp-connect-snippet-box', false );
-			}
-		}
-	}
-
-	function selectMethod( method ) {
-		selectedMethod = method;
-		document.querySelectorAll( '.smartmcp-method-card' ).forEach( function ( card ) {
-			card.classList.toggle( 'is-active', card.getAttribute( 'data-method' ) === method );
-		} );
-		applyCurrentMethod();
-	}
-
-	function applyCurrentMethod() {
-		if ( ! selectedClient || ! selectedMethod ) {
-			setDisplay( 'smcp-connect-snippet-box', false );
 			return;
 		}
 
-		if ( selectedMethod === 'oauth' ) {
-			renderOauthConfig();
-		} else {
-			renderKeyPanel();
+		if ( 'key' !== method ) {
+			box.innerHTML = '';
+			ext.hidden = false;
+			ext.querySelectorAll( '.smcp-credential-pane' ).forEach( function ( pane ) {
+				var builtIn = [ 'key', 'oauth' ].indexOf( pane.getAttribute( 'data-pane' ) ) !== -1;
+				pane.hidden = builtIn;
+				pane.style.display = builtIn ? 'none' : '';
+			} );
+			return;
 		}
+
+		var key = liveKey();
+		if ( key ) {
+			box.innerHTML = '<div class="smcp-cx-note is-ok"><p>' + esc( fmt( T.keyReady, app.label ) ) + '</p>' + codeBlock( esc( key ), undefined, { label: T.labelKey } ) + '</div>';
+			return;
+		}
+
+		box.innerHTML = '<div class="smcp-cx-create"><label for="smcp-cx-key-name">' + esc( T.keyName ) + '</label>' +
+			'<div class="smcp-cx-create-row"><input type="text" id="smcp-cx-key-name" maxlength="80" value="' + esc( app.label ) + '">' +
+			'<button type="button" class="smcp-btn smcp-btn-primary" id="smcp-cx-create">' + esc( T.createKey ) + '</button></div>' +
+			'<p class="smcp-cx-error" id="smcp-cx-create-error" hidden></p></div>';
+
+		el( 'smcp-cx-create' ).addEventListener( 'click', function () {
+			var btn = el( 'smcp-cx-create' );
+			btn.disabled = true;
+			btn.textContent = T.creating;
+			api( 'connect/keys', { method: 'POST', body: { name: el( 'smcp-cx-key-name' ).value, app: app.id } } ).then( function ( res ) {
+				ssSet( 'smartmcp:connect:key:' + app.id, res.key );
+				keyId = res.id;
+				state.has_key = true;
+				if ( res.enabled && res.enabled.length ) {
+					syncToggle( 'mcp', true );
+					syncToggle( 'external', true );
+					loadChecks();
+				}
+				renderCredential();
+				if ( res.enabled && res.enabled.length ) {
+					el( 'smcp-cx-credential' ).insertAdjacentHTML( 'beforeend', '<p class="smcp-cx-note">' + esc( T.turnedOn ) + '</p>' );
+				}
+				renderGuide();
+				renderKeys( res.keys );
+				startCheck();
+			} ).catch( function ( err ) {
+				btn.disabled = false;
+				btn.textContent = T.createKey;
+				var e = el( 'smcp-cx-create-error' );
+				e.hidden = false;
+				e.textContent = fmt( T.error, err.message );
+			} );
+		} );
 	}
 
-	// --- Step 1: Auto-save access settings ---
+	// Bar label for a snippet: JSON config, TOML config or a command.
+	function kindLabel( code ) {
+		var c = String( code ).trim();
+		if ( '{' === c.charAt( 0 ) ) { return 'JSON'; }
+		if ( '[' === c.charAt( 0 ) ) { return 'TOML'; }
+		return /^(claude|codex|npx|gemini|code|cursor)\s/.test( c ) ? T.labelCommand : ( /^https?:/.test( c ) ? T.labelUrl : '' );
+	}
 
-	function saveAccessSettings() {
-		var saveStatus = el( 'smcp-connect-save-status' );
-		if ( saveStatus ) { saveStatus.textContent = i18n.saving || ''; }
+	function stepsHtml( steps ) {
+		if ( ! steps || ! steps.length ) { return ''; }
+		var html = '<ol class="smcp-cx-steps">';
+		steps.forEach( function ( s ) {
+			html += '<li><strong>' + esc( s.title ) + '</strong>';
+			if ( s.body ) { html += '<p>' + esc( s.body ) + '</p>'; }
+			if ( s.code ) {
+				var f = fill( s.code );
+				html += codeBlock( f.html, f.plain, { label: kindLabel( s.code ) } );
+			}
+			html += '</li>';
+		} );
+		return html + '</ol>';
+	}
+
+	function pathsHtml( paths ) {
+		if ( ! paths ) { return ''; }
+		var keys = Object.keys( paths );
+		if ( ! keys.length ) { return ''; }
+		var html = '<p class="smcp-cx-paths-title">' + esc( T.fileAt ) + '</p><ul class="smcp-cx-paths">';
+		keys.forEach( function ( os ) {
+			html += '<li><strong>' + esc( os ) + ':</strong> <code>' + esc( paths[ os ] ) + '</code></li>';
+		} );
+		return html + '</ul>';
+	}
+
+	// The server addresses, for apps that ask for them.
+	function urlRow( label, url ) {
+		copySeq += 1;
+		var id = 'smcp-cx-url-' + copySeq;
+		return '<div class="smcp-url-row"><div class="smcp-url-meta"><span class="smcp-url-label">' + esc( label ) + '</span><span class="smcp-url-text" id="' + id + '">' + esc( url ) + '</span></div>' +
+			'<button type="button" class="smcp-copy-sm smartmcp-copy-btn" data-copy-target="' + id + '">' + esc( T.copy ) + '</button></div>';
+	}
+
+	function addressesHtml() {
+		return '<div class="smcp-cx-addresses"><p class="smcp-cx-paths-title">' + esc( T.addresses ) + '</p><div class="smcp-url-row-group">' +
+			urlRow( T.serverAddress, endpoint ) + urlRow( T.discoveryAddress, stateEl.dataset.discovery || '' ) + '</div></div>';
+	}
+
+	function manualHtml( cfg ) {
+		var html = '';
+		var target = cfg.connector || cfg.deeplink;
+		if ( target ) {
+			html += '<p><a class="smcp-btn smcp-btn-primary" href="' + esc( target ) + '"' + ( cfg.connector ? ' target="_blank" rel="noopener"' : '' ) + '>' + esc( cfg.cta || T.open ) + '</a></p>';
+		}
+		if ( cfg.hint ) { html += '<p class="smcp-cx-muted">' + esc( cfg.hint ) + '</p>'; }
+		html += stepsHtml( cfg.steps );
+		if ( cfg.code ) {
+			var f = fill( cfg.code );
+			html += codeBlock( f.html, f.plain, { label: kindLabel( cfg.code ) } );
+		}
+		html += pathsHtml( cfg.paths );
+		html += addressesHtml();
+		( cfg.alternatives || [] ).forEach( function ( alt ) {
+			html += '<details class="smcp-cx-alt"><summary>' + esc( alt.title ) + '</summary>' + stepsHtml( alt.steps ) + pathsHtml( alt.paths ) + '</details>';
+		} );
+		return html;
+	}
+
+	function promptText() {
+		var h = header();
+		var config = JSON.stringify( { mcpServers: { 'smart-mcp': { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ' + h.text } } } }, null, 2 );
+		return { text: fmt( T.prompt, config ), ok: h.ok, placeholder: h.text };
+	}
+
+	function renderGuide() {
+		var box = el( 'smcp-cx-guide' );
+		var cfg = ( configs[ app.id ] || {} )[ method ];
+		if ( ! cfg ) { box.innerHTML = ''; return; }
+
+		var html = '';
+		var needKey = 'key' === method && ! liveKey();
+		if ( needKey ) {
+			html += '<p class="smcp-cx-note">' + esc( T.keyNeeded ) + '</p>';
+		}
+		if ( authModes[ method ] && authModes[ method ].notes ) {
+			html += authModes[ method ].notes( state );
+		}
+
+		if ( 'key' === method && app.prompt ) {
+			var p = promptText();
+			var where = 'claude-desktop' === app.id ? T.promptWhereClaude : ( 'codex' === app.id ? T.promptWhereCodex : fmt( T.promptWhere, app.label ) );
+			var pHtml = esc( p.text );
+			if ( ! p.ok ) {
+				pHtml = pHtml.split( esc( p.placeholder ) ).join( '<span class="smartmcp-placeholder">' + esc( p.placeholder ) + '</span>' );
+			}
+			html += '<div class="smcp-cx-prompt"><p class="smcp-cx-prompt-title">' + esc( T.easiest ) + '</p><p>' + esc( where ) + '</p>' +
+				codeBlock( pHtml, p.text, { label: T.labelMessage, button: T.copyMessage, primary: true } ) + '<p class="smcp-cx-muted">' + esc( T.promptAfter ) + '</p></div>';
+			html += '<details class="smcp-cx-manual"><summary>' + esc( 'claude-desktop' === app.id ? T.manualClaude : T.manual ) + '</summary>' + manualHtml( cfg ) + '</details>';
+		} else {
+			html += manualHtml( cfg );
+		}
+
+		box.innerHTML = html;
+	}
+
+	// Copying a snippet means the user is setting the app up: start watching.
+	document.addEventListener( 'click', function ( e ) {
+		if ( e.target.closest( '#smcp-cx-guide .smartmcp-copy-btn' ) && app && ! check.timer ) {
+			startCheck();
+		}
+	} );
+
+	// --- Step 3: live check ---
+
+	function renderCheckIdle() {
+		el( 'smcp-cx-check' ).innerHTML = '<p>' + esc( T.checkIdle ) + '</p><button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-cx-check-start">' + esc( T.checkStart ) + '</button>';
+		el( 'smcp-cx-check-start' ).addEventListener( 'click', startCheck );
+	}
+
+	function stopCheck() {
+		if ( check.timer ) { window.clearInterval( check.timer ); }
+		check.timer = 0;
+	}
+
+	function startCheck() {
+		stopCheck();
+		check.since = Math.floor( Date.now() / 1000 ) - 5;
+		check.started = Date.now();
+		el( 'smcp-cx-check' ).innerHTML = '<p class="smcp-cx-waiting"><span class="smcp-cx-spinner" aria-hidden="true"></span>' + esc( fmt( T.checkWaiting, app.label ) ) + '</p>';
+		check.timer = window.setInterval( poll, POLL_MS );
+		poll();
+	}
+
+	function matches( event ) {
+		if ( 'key' === method ) { return keyId ? event.credential === 'key:' + keyId : 0 === event.credential.indexOf( 'key:' ); }
+		if ( 'oauth' === method ) { return 'oauth' === event.credential; }
+		return 'other' === event.credential;
+	}
+
+	function poll() {
+		var sep = window.smartMcpAdmin.restUrl.indexOf( '?' ) === -1 ? '?' : '&';
+		api( 'connect/activity' + sep + 'since=' + check.since ).then( function ( res ) {
+			var hits = ( res.events || [] ).filter( matches );
+			if ( hits.length ) {
+				stopCheck();
+				var first = hits[ hits.length - 1 ];
+				var name = '';
+				hits.forEach( function ( h ) { if ( h.client ) { name = h.client; } } );
+				var tools = hits.some( function ( h ) { return 'tools/list' === h.method; } );
+				var time = new Date( first.time * 1000 ).toLocaleTimeString( [], { hour: '2-digit', minute: '2-digit' } );
+				el( 'smcp-cx-check' ).innerHTML = '<div class="smcp-cx-success"><p><strong>' + esc( fmt( T.checkOk, name || app.label, time ) ) + '</strong>' +
+					( tools ? ' ' + esc( T.checkOkTools ) : '' ) + '</p><p>' + esc( T.checkTry ) + '</p></div>';
+				loadKeys();
+				return;
+			}
+			if ( Date.now() - check.started > CHECK_SECONDS * 1000 ) {
+				stopCheck();
+				renderTimeout();
+			}
+		} ).catch( function () { /* try again on the next tick */ } );
+	}
+
+	function renderTimeout() {
+		var tips = [ T.tipNewChat ];
+		if ( 'oauth' === method ) {
+			tips.push( T.tipSignIn, T.tipPublic );
+		} else {
+			tips.push( T.tipRestart, T.tipKeyCopy );
+		}
+		if ( 'claude-desktop' === app.id ) { tips.push( T.tipPlan, T.tipNode ); }
+		tips.push( T.tipReady );
+
+		var html = '<div class="smcp-cx-timeout"><p><strong>' + esc( T.checkTimeout ) + '</strong></p><ul>';
+		tips.forEach( function ( t ) { html += '<li>' + esc( t ) + '</li>'; } );
+		html += '</ul><button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-cx-check-again">' + esc( T.checkAgain ) + '</button></div>';
+		el( 'smcp-cx-check' ).innerHTML = html;
+		el( 'smcp-cx-check-again' ).addEventListener( 'click', function () {
+			var since = check.since;
+			startCheck();
+			check.since = since;
+		} );
+		loadChecks();
+	}
+
+	// --- Connected apps ---
+
+	function renderKeys( keys ) {
+		var box = el( 'smcp-cx-keys' );
+		keyNames = {};
+		if ( ! keys || ! keys.length ) {
+			box.innerHTML = '<p class="smcp-cx-muted">' + esc( T.noKeys ) + '</p>';
+			return;
+		}
+		var html = '<ul class="smcp-cx-keylist">';
+		keys.forEach( function ( k ) {
+			keyNames[ k.id ] = k.name;
+			var a = appById( k.app );
+			var used = k.last_used ? ( k.client ? fmt( T.lastUsedBy, ago( k.last_used ), k.client ) : fmt( T.lastUsed, ago( k.last_used ) ) ) : T.neverUsed;
+			html += '<li><div><strong>' + esc( k.name ) + '</strong>' + ( a && a.label !== k.name ? ' <span class="smcp-cx-muted">' + esc( a.label ) + '</span>' : '' ) +
+				'<span class="smcp-cx-keymeta">' + ( k.created ? esc( fmt( T.created, new Date( k.created * 1000 ).toLocaleDateString() ) ) + ' · ' : '' ) + esc( used ) + '</span></div>' +
+				'<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-remove" data-id="' + esc( k.id ) + '">' + esc( T.remove ) + '</button></li>';
+		} );
+		box.innerHTML = html + '</ul>';
+		box.querySelectorAll( '.smcp-cx-remove' ).forEach( function ( b ) {
+			b.addEventListener( 'click', function () {
+				if ( ! window.confirm( fmt( T.removeConfirm, keyNames[ b.dataset.id ] || '' ) ) ) { return; }
+				b.disabled = true;
+				api( 'connect/keys/' + encodeURIComponent( b.dataset.id ), { method: 'DELETE' } ).then( function ( res ) {
+					renderKeys( res.keys );
+				} ).catch( function () { b.disabled = false; } );
+			} );
+		} );
+	}
+
+	function loadKeys() {
+		api( 'connect/keys' ).then( function ( res ) { renderKeys( res.keys ); } ).catch( function () { /* keep the old list */ } );
+		api( 'connect/activity' ).then( function ( res ) {
+			var events = ( res.events || [] ).slice( 0, 8 );
+			if ( ! events.length ) {
+				el( 'smcp-cx-recent' ).innerHTML = '<p class="smcp-cx-muted">' + esc( T.noRecent ) + '</p>';
+				return;
+			}
+			var html = '<ul class="smcp-cx-recent">';
+			events.forEach( function ( ev ) {
+				html += '<li><span>' + esc( ev.client || T.unknownApp ) + ' <span class="smcp-cx-muted">' + esc( fmt( T.via, ev.via ) ) + ', ' + esc( ev.method ) + '</span></span><span class="smcp-cx-muted">' + esc( ago( ev.time ) ) + '</span></li>';
+			} );
+			el( 'smcp-cx-recent' ).innerHTML = html + '</ul>';
+		} ).catch( function () { /* optional */ } );
+	}
+
+	// --- Advanced settings ---
+
+	function renderPower() {
+		var box = el( 'smcp-cx-power' );
+		if ( ! box ) { return; }
+		var on = !! state.mcp_enabled;
+		box.classList.toggle( 'is-on', on );
+		box.classList.toggle( 'is-off', ! on );
+		el( 'smcp-cx-power-status' ).textContent = on ? T.powerOn : T.powerOff;
+		el( 'smcp-connect-mcp-enabled' ).checked = on;
+	}
+
+	function saveAccess( e ) {
+		var changed = e && e.target;
+		var isPower = changed && 'smcp-connect-mcp-enabled' === changed.id;
+		if ( isPower && ! changed.checked && ! window.confirm( T.confirmOff ) ) {
+			changed.checked = true;
+			return;
+		}
+		var status = el( isPower ? 'smcp-cx-power-save' : 'smcp-connect-save-status' );
+		status.textContent = T.saving;
 		api( 'settings', {
 			method: 'POST',
 			body: {
@@ -410,153 +634,53 @@
 				allow_external_mcp: el( 'smcp-connect-external' ).checked ? 1 : 0,
 				mcp_oauth_enabled: el( 'smcp-connect-oauth' ).checked ? 1 : 0
 			}
-		} ).then( function ( res ) {
-			var saved = res.settings || {};
-			if ( typeof state.username !== 'undefined' && saved.username === undefined ) {
-				saved.username = state.username;
-			}
-			if ( typeof state.oauth_recommended !== 'undefined' && saved.oauth_recommended === undefined ) {
-				saved.oauth_recommended = state.oauth_recommended;
-			}
-			state = saved;
-			refreshStatus();
-			if ( saveStatus ) {
-				saveStatus.textContent = i18n.savedAccess || 'Saved.';
-				saveStatus.className = 'smcp-save-status success';
-				setTimeout( function () {
-					if ( saveStatus ) { saveStatus.textContent = ''; saveStatus.className = 'smcp-save-status'; }
-				}, 3000 );
-			}
+		} ).then( function () {
+			state.mcp_enabled = el( 'smcp-connect-mcp-enabled' ).checked ? 1 : 0;
+			state.allow_external = el( 'smcp-connect-external' ).checked ? 1 : 0;
+			state.oauth_enabled = el( 'smcp-connect-oauth' ).checked ? 1 : 0;
+			renderPower();
+			status.textContent = T.saved;
+			window.setTimeout( function () { status.textContent = ''; }, 3000 );
+			loadChecks();
 		} ).catch( function ( err ) {
-			if ( saveStatus ) {
-				saveStatus.textContent = err.message || 'Error.';
-				saveStatus.className = 'smcp-save-status error';
-			}
+			// Show the switch as it really is.
+			if ( changed ) { changed.checked = ! changed.checked; }
+			status.textContent = fmt( T.error, err.message );
 		} );
 	}
 
-	// Auto-save on checkbox toggle.
 	[ 'smcp-connect-mcp-enabled', 'smcp-connect-external', 'smcp-connect-oauth' ].forEach( function ( id ) {
-		var cb = el( id );
-		if ( cb ) {
-			cb.addEventListener( 'change', saveAccessSettings );
-		}
+		var box = el( id );
+		if ( box ) { box.addEventListener( 'change', saveAccess ); }
 	} );
 
-	// Keep the manual save button as a fallback.
-	var saveAccess = el( 'smcp-connect-save-access' );
-	if ( saveAccess ) {
-		saveAccess.addEventListener( 'click', saveAccessSettings );
-	}
-
-	// Credential picker (step 1): show one pane at a time.
-	document.querySelectorAll( '.smcp-credential-tab' ).forEach( function ( tab ) {
-		tab.addEventListener( 'click', function () {
-			var credential = tab.getAttribute( 'data-credential' );
-			document.querySelectorAll( '.smcp-credential-tab' ).forEach( function ( t ) {
-				var active = t === tab;
-				t.classList.toggle( 'is-active', active );
-				t.setAttribute( 'aria-selected', active ? 'true' : 'false' );
-			} );
-			document.querySelectorAll( '.smcp-credential-pane' ).forEach( function ( pane ) {
-				var show = pane.getAttribute( 'data-pane' ) === credential;
-				pane.hidden = ! show;
-				pane.style.display = show ? '' : 'none';
-			} );
-			var panel = el( 'smcp-credential-panel' );
-			if ( panel ) { panel.setAttribute( 'aria-labelledby', tab.id ); }
-		} );
-	} );
-
-	// Generate API key.
-	var genKey = el( 'smcp-connect-gen-key' );
-	if ( genKey ) {
-		genKey.addEventListener( 'click', function () {
-			api( 'settings/generate-mcp-key', { method: 'POST' } ).then( function ( res ) {
-				liveKey = res.api_key || '';
-				generatedThisLoad.key = true;
-				ssSet( SS_KEY, liveKey );
-				fillValue( 'smcp-connect-key-value', liveKey );
-				showBox( 'smcp-connect-key-box', true );
-				state.has_key = true;
-				refreshStatus();
-				applyCurrentMethod();
-			} ).catch( function ( err ) {
-				setStatus( 'smcp-connect-key-status', err.message, 'error' );
-			} );
-		} );
-	}
-
-	// Generate OAuth client.
 	var genOauth = el( 'smcp-connect-gen-oauth' );
 	if ( genOauth ) {
 		genOauth.addEventListener( 'click', function () {
 			api( 'settings/generate-oauth-client', { method: 'POST' } ).then( function ( res ) {
-				liveOauthClientId = res.client_id || '';
-				liveOauthSecret = res.client_secret || '';
-				generatedThisLoad.oauthClient = true;
-				ssSet( SS_OAUTH_ID, liveOauthClientId );
-				ssSet( SS_OAUTH_SECRET, liveOauthSecret );
-				fillValue( 'smcp-connect-oauth-client', liveOauthClientId );
-				fillValue( 'smcp-connect-oauth-secret', liveOauthSecret );
+				fillValue( 'smcp-connect-oauth-client', res.client_id || '' );
+				fillValue( 'smcp-connect-oauth-secret', res.client_secret || '' );
 				showBox( 'smcp-connect-oauth-box', true );
 				state.has_oauth = true;
-				refreshStatus();
 			} ).catch( function ( err ) {
 				setStatus( 'smcp-connect-oauth-status', err.message, 'error' );
 			} );
 		} );
 	}
 
-	// Method cards.
-	document.querySelectorAll( '.smartmcp-method-card' ).forEach( function ( card ) {
-		card.addEventListener( 'click', function () {
-			if ( card.disabled ) { return; }
-			selectMethod( card.getAttribute( 'data-method' ) );
-		} );
-	} );
-
-	// Client tabs.
-	document.querySelectorAll( '.smartmcp-client-tab' ).forEach( function ( tab ) {
-		tab.addEventListener( 'click', function () {
-			selectClient( tab.dataset.client );
-		} );
-	} );
-
-	// OAuth manual toggle.
-	var manualToggle = el( 'smcp-connect-oauth-manual-toggle' );
-	if ( manualToggle ) {
-		manualToggle.addEventListener( 'click', function () {
-			var manual = el( 'smcp-connect-oauth-manual' );
-			var isOpen = manual.style.display !== 'none';
-			manual.style.display = isOpen ? 'none' : 'block';
-			manualToggle.setAttribute( 'aria-expanded', isOpen ? 'false' : 'true' );
-		} );
+	function refresh() {
+		if ( ! app ) { return; }
+		renderCredential();
+		renderGuide();
 	}
-
-	// Hydrate.
-	// Only load secrets from sessionStorage for inline fill — never show the
-	// secret boxes on pageload; they only appear after the user clicks Generate.
-	// A secret generated in THIS page load always wins over sessionStorage.
-	if ( ! generatedThisLoad.key ) { liveKey = ssGet( SS_KEY ); }
-	if ( ! generatedThisLoad.oauthClient ) {
-		liveOauthClientId = ssGet( SS_OAUTH_ID );
-		liveOauthSecret = ssGet( SS_OAUTH_SECRET );
-	}
-
-	// Secret boxes stay hidden on pageload — they only appear after the user
-	// clicks a Generate button during this session.
-
-	refreshStatus();
 
 	// Public hooks for extensions that add an auth mode to the Connect page.
 	window.smartMcpConnect = {
-		registerAuthMode: function ( method, handler ) {
-			authModes[ method ] = handler || {};
-			updateMethodAvailability();
-			applyCurrentMethod();
+		registerAuthMode: function ( mode, handler ) {
+			authModes[ mode ] = handler || {};
+			refresh();
 		},
-		refresh: applyCurrentMethod,
+		refresh: refresh,
 		state: function () { return state; },
 		api: api,
 		fillValue: fillValue,
@@ -566,16 +690,42 @@
 		ssSet: ssSet
 	};
 
-	// Auto-select the first client if none stored, or the stored one.
-	var firstClient = '';
-	var clientKeys = Object.keys( configs );
-	if ( selectedClient && configs[ selectedClient ] ) {
-		firstClient = selectedClient;
-	} else if ( clientKeys.length ) {
-		firstClient = clientKeys[ 0 ];
+	// --- Start ---
+
+	loadChecks();
+	loadKeys();
+
+	// Searching for an AI provider (not an app) points to AI Providers.
+	var PROVIDERS = { gemini: [ 'Gemini', 'gemini' ], google: [ 'Gemini', 'gemini' ], openai: [ 'OpenAI', 'openai' ], gpt: [ 'OpenAI', 'openai' ], anthropic: [ 'Claude', 'anthropic' ], openrouter: [ 'OpenRouter', 'openrouter' ], deepseek: [ 'OpenRouter', 'openrouter' ] };
+	var search = el( 'smcp-cx-search' );
+	if ( search ) {
+		search.addEventListener( 'input', function () {
+			var box = el( 'smcp-cx-provider-hint' );
+			var q = search.value.trim().toLowerCase();
+			var hit = null;
+			Object.keys( PROVIDERS ).forEach( function ( k ) { if ( q.length >= 3 && 0 === k.indexOf( q ) ) { hit = PROVIDERS[ k ]; } } );
+			if ( ! hit ) { if ( box ) { box.remove(); } return; }
+			if ( ! box ) {
+				box = document.createElement( 'div' );
+				box.id = 'smcp-cx-provider-hint';
+				box.className = 'smcp-cx-note smcp-cx-provider-hint';
+				search.insertAdjacentElement( 'afterend', box );
+			}
+			box.innerHTML = '<p>' + esc( fmt( T.providerHint, hit[ 0 ] ) ) + '</p><a class="smcp-btn smcp-btn-primary" href="' + esc( T.providersUrl + '&provider=' + hit[ 1 ] ) + '">' + esc( T.providerCta ) + '</a>';
+		} );
 	}
 
-	if ( firstClient ) {
-		selectClient( firstClient );
+	// ?client= (from Getting Started) picks the app; otherwise the last one used.
+	var params = new URLSearchParams( window.location.search );
+	var asked = params.get( 'client' );
+	if ( asked && appById( asked ) ) {
+		selectApp( asked );
+		params.delete( 'client' );
+		try { window.history.replaceState( null, '', window.location.pathname + '?' + params.toString() + window.location.hash ); } catch ( e ) { /* ignore */ }
+	} else {
+		var remembered = lsGet( 'smartmcpSelectedClient' );
+		if ( remembered && appById( remembered ) ) {
+			selectApp( remembered, true );
+		}
 	}
 })();

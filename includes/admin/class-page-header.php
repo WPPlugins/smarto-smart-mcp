@@ -50,7 +50,7 @@ final class Page_Header {
 			),
 			Smart_MCP_Admin::SLUG_CONNECT    => array(
 				'title'       => __( 'Connect AI Apps', 'smarto-smart-mcp' ),
-				'description' => __( 'Connect Claude, ChatGPT, Cursor and other AI apps and tools to this site\'s MCP server.', 'smarto-smart-mcp' ),
+				'description' => __( 'Use Smart MCP from Claude, ChatGPT, Cursor and other AI apps. Pick your app and follow the steps; it takes about two minutes.', 'smarto-smart-mcp' ),
 				'icon'        => 'dashicons-admin-links',
 			),
 			Smart_MCP_Admin::SLUG_PROVIDERS  => array(

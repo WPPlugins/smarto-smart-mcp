@@ -126,7 +126,11 @@ class Rest_Settings_Controller extends Rest_Base {
 	 * @return WP_REST_Response
 	 */
 	public function generate_mcp_key( WP_REST_Request $request ): WP_REST_Response {
-		$plain = ( new Mcp_Auth() )->generate_key();
+		$body  = $this->json_body( $request );
+		$plain = ( new Mcp_Auth() )->generate_key(
+			isset( $body['name'] ) ? sanitize_text_field( (string) $body['name'] ) : '',
+			isset( $body['app'] ) ? sanitize_key( (string) $body['app'] ) : ''
+		);
 
 		return new WP_REST_Response(
 			array(
@@ -186,8 +190,7 @@ class Rest_Settings_Controller extends Rest_Base {
 		}
 
 		// Never expose the MCP bearer token; only whether one exists.
-		$mcp_key                 = (string) $settings['mcp_api_key'];
-		$settings['has_mcp_key'] = '' !== $mcp_key;
+		$settings['has_mcp_key'] = \SmartMCP\Mcp\Mcp_Keys::exists();
 		unset( $settings['mcp_api_key'] );
 
 		// Never expose the OAuth client secret; only whether a client id exists.

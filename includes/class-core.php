@@ -481,6 +481,7 @@ final class Core {
 			Rest\Rest_Telegram_Controller::class,
 			Rest\Rest_Upload_Controller::class,
 			Rest\Rest_Host_Check_Controller::class,
+			Rest\Rest_Connect_Controller::class,
 		);
 
 		foreach ( $controllers as $controller_class ) {

@@ -26,7 +26,7 @@ class Client_Claude_Ai extends Abstract_Client {
 	 * Label.
 	 */
 	public function get_label(): string {
-		return __( 'Claude.ai', 'smarto-smart-mcp' );
+		return __( 'Claude.ai (website)', 'smarto-smart-mcp' );
 	}
 
 	/**

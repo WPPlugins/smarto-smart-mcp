@@ -4,7 +4,7 @@ Tags: ai, chat, mcp, assistant, claude
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.6
+Stable tag: 1.0.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -155,7 +155,7 @@ When you connect an external MCP client (Claude Desktop, Claude Code, Cursor, et
 1. Chat page: ask in plain language and the AI writes, edits and publishes content on your site. Conversations are saved, can be renamed and are listed on the left.
 2. Connect page: turn on the MCP server, external access and OAuth, and create an API key for AI clients.
 3. Account used by AI clients: choose a separate Editor account, or let AI clients work as your administrator account, limited to content.
-4. Choose your AI client: setup steps for Claude, ChatGPT, Cursor, VS Code and other apps, with OAuth or an API key.
+4. Connected Apps list: setup steps for Claude, ChatGPT, Cursor, VS Code and other apps, with OAuth or an API key.
 5. OAuth approval: see which app is asking, which account it will work as and what approving allows, then approve or deny.
 6. AI Providers: pick the provider and model the Chat page and Telegram use, and see at a glance which providers are ready.
 7. API keys: add, test, replace or remove a key for OpenAI, Anthropic, OpenRouter, Gemini or any OpenAI-compatible server. Keys are stored encrypted.

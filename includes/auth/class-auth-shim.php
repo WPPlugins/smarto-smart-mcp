@@ -24,6 +24,7 @@
 namespace SmartMCP\Auth;
 
 use SmartMCP\Mcp\Mcp_Auth;
+use SmartMCP\Mcp\Mcp_Keys;
 use SmartMCP\Settings\Settings;
 
 /**
@@ -63,7 +64,7 @@ class Auth_Shim {
 		// Only intercept requests that present a Bearer credential. Same-site
 		// (nonce) and Basic auth requests are handled by the normal flow and
 		// must not be touched here.
-		$authorization = isset( $_SERVER['HTTP_AUTHORIZATION'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_AUTHORIZATION'] ) ) : '';
+		$authorization = Mcp_Auth::authorization_header();
 		if ( 0 !== strpos( $authorization, 'Bearer ' ) ) {
 			return $user;
 		}
@@ -80,10 +81,7 @@ class Auth_Shim {
 			return $user;
 		}
 
-		$token    = trim( substr( $authorization, 7 ) );
-		$expected = (string) Settings::get_instance()->get( 'mcp_api_key', '' );
-
-		if ( '' === $expected || ! hash_equals( $expected, (string) wp_hash( $token, 'smartmcp_mcp' ) ) ) {
+		if ( '' === Mcp_Keys::match( trim( substr( $authorization, 7 ) ) ) ) {
 			return $user;
 		}
 

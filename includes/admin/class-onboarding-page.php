@@ -7,7 +7,9 @@
 
 namespace SmartMCP\Admin;
 
+use SmartMCP\Admin\Connect\Client_Registry;
 use SmartMCP\Ai\Provider_Factory;
+use SmartMCP\Mcp\Mcp_Keys;
 use SmartMCP\Services\Model_Cache;
 use SmartMCP\Settings\Api_Key_Manager;
 use SmartMCP\Settings\Settings;
@@ -25,7 +27,19 @@ class Onboarding_Page {
 		'openai'     => 'https://platform.openai.com/api-keys',
 		'anthropic'  => 'https://console.anthropic.com/settings/keys',
 		'openrouter' => 'https://openrouter.ai/keys', // phpcs:ignore PluginCheck.CodeAnalysis.AIProvider.DirectIntegration -- Link to the provider's API key page, not an API call.
-		'gemini'     => 'https://aistudio.google.com/apikey',
+		'gemini'     => 'https://aistudio.google.com/api-keys',
+	);
+
+	/**
+	 * Apps shown on the Apps step, with how each connects.
+	 */
+	private const APPS = array(
+		'claude-desktop' => 'prompt',
+		'chatgpt'        => 'oauth',
+		'claude-ai'      => 'oauth',
+		'codex'          => 'prompt',
+		'claude-code'    => 'prompt',
+		'cursor'         => 'prompt',
 	);
 
 	/**
@@ -55,7 +69,7 @@ class Onboarding_Page {
 			'custom_base_url'   => (string) $settings['custom_base_url'],
 			'permission_policy' => (string) $settings['permission_policy'],
 			'allow_critical'    => (int) $settings['allow_critical'],
-			'allow_external'    => (int) $settings['allow_external_mcp'] && (int) $settings['mcp_enabled'],
+			'apps_connected'    => count( Mcp_Keys::all() ),
 			'has_critical'      => self::has_critical_tools(),
 			'has_keys'          => $has_keys,
 			'models'            => $models,
@@ -81,7 +95,8 @@ class Onboarding_Page {
 				'aiChat'      => __( 'AI for Chat and Telegram', 'smarto-smart-mcp' ),
 				'policy'      => __( 'Permission policy', 'smarto-smart-mcp' ),
 				'critical'    => __( 'Critical tools', 'smarto-smart-mcp' ),
-				'clients'     => __( 'AI clients can connect', 'smarto-smart-mcp' ),
+				'clients'     => __( 'Connected AI apps', 'smarto-smart-mcp' ),
+				'noneYet'     => __( 'None yet', 'smarto-smart-mcp' ),
 				'notSet'      => __( 'Not set up', 'smarto-smart-mcp' ),
 				'policyNames' => array(
 					'full_control' => __( 'Full control', 'smarto-smart-mcp' ),
@@ -154,7 +169,7 @@ class Onboarding_Page {
 		echo '<section class="smcp-onboarding-step is-active" data-step="1" role="tabpanel">';
 		echo '<div class="smcp-onboarding-hero">';
 		echo '<h2>' . esc_html__( 'Let AI work on your site, safely', 'smarto-smart-mcp' ) . '</h2>';
-		echo '<p>' . esc_html__( 'Ask in plain language to write posts, edit pages, design with Elementor or the block editor, manage media, comments and store content. You decide what runs without asking, and every action is recorded in the Audit Log.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<p>' . esc_html__( 'Ask in plain language to write posts, edit pages, design with Elementor, Divi or the block editor, manage media, comments and store content, and change the settings of your other plugins. You decide what runs without asking, and every action is recorded in the Audit Log.', 'smarto-smart-mcp' ) . '</p>';
 		echo '</div>';
 
 		$places = array(
@@ -258,16 +273,32 @@ class Onboarding_Page {
 	 */
 	private function render_step_more(): void {
 		echo '<section class="smcp-onboarding-step" data-step="4" role="tabpanel" hidden>';
-		$this->heading( __( 'Use it from other apps (optional)', 'smarto-smart-mcp' ), __( 'You can set these up now or any time later.', 'smarto-smart-mcp' ) );
+		$this->heading( __( 'Use it from your AI apps (optional)', 'smarto-smart-mcp' ), __( 'Only for apps that bring their own AI, like Claude Desktop or ChatGPT. The AI you chose in step 2 already works on the Chat page and needs nothing here. Pick an app and the Connect page opens with it ready.', 'smarto-smart-mcp' ) );
+
+		$hints  = array(
+			'prompt' => __( 'Paste one message into the app', 'smarto-smart-mcp' ),
+			'oauth'  => __( 'Sign in through the browser', 'smarto-smart-mcp' ),
+		);
+		$labels = array();
+		foreach ( ( new Client_Registry() )->all() as $id => $client ) {
+			$labels[ $id ] = (string) $client->get_label();
+		}
+
+		echo '<div class="smcp-ob-appgrid">';
+		foreach ( self::APPS as $id => $how ) {
+			if ( ! isset( $labels[ $id ] ) ) {
+				continue;
+			}
+			$initial = strtoupper( substr( (string) preg_replace( '/[^a-z]/i', '', $labels[ $id ] ), 0, 1 ) );
+			echo '<a class="smcp-ob-appcard" href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT . '&client=' . $id ) ) . '">';
+			echo '<span class="smcp-ob-appcard-icon" aria-hidden="true">' . esc_html( $initial ) . '</span>';
+			echo '<span class="smcp-ob-appcard-text"><strong>' . esc_html( $labels[ $id ] ) . '</strong><span>' . esc_html( $hints[ $how ] ) . '</span></span>';
+			echo '</a>';
+		}
+		echo '</div>';
+		echo '<p class="smcp-ob-more-apps"><a href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT ) ) . '">' . esc_html__( 'Other apps: VS Code, GitHub Copilot, Antigravity, Windsurf and more', 'smarto-smart-mcp' ) . '</a></p>';
 
 		echo '<div class="smcp-ob-apps">';
-
-		echo '<div class="smcp-ob-app">';
-		echo '<div class="smcp-ob-app-text"><strong>' . esc_html__( 'Claude, ChatGPT, Cursor and other AI apps', 'smarto-smart-mcp' ) . '</strong>';
-		echo '<span>' . esc_html__( 'They connect over MCP and work as a WordPress account you choose, limited to content.', 'smarto-smart-mcp' ) . '</span></div>';
-		$this->render_toggle( 'smcp-onboarding-external', __( 'Allow AI apps to connect', 'smarto-smart-mcp' ), '' );
-		echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT ) ) . '">' . esc_html__( 'Open the Connect page', 'smarto-smart-mcp' ) . '</a>';
-		echo '</div>';
 
 		echo '<div class="smcp-ob-app">';
 		echo '<div class="smcp-ob-app-text"><strong>' . esc_html__( 'Telegram bot', 'smarto-smart-mcp' ) . '</strong>';
@@ -289,9 +320,20 @@ class Onboarding_Page {
 		echo '<div class="smcp-onboarding-success hidden" id="smcp-onboarding-success">';
 		echo '<span class="smcp-onboarding-check" aria-hidden="true"></span>';
 		echo '<h3>' . esc_html__( 'Setup complete', 'smarto-smart-mcp' ) . '</h3>';
-		echo '<p>' . esc_html__( 'Try asking: "Draft a blog post about our opening hours" or "Show me the pages built with Elementor".', 'smarto-smart-mcp' ) . '</p>';
+		echo '<p>' . esc_html__( 'Try one of these. It opens the Chat page with the request typed in, ready to send.', 'smarto-smart-mcp' ) . '</p>';
+		$asks = array(
+			__( 'Give me a quick overview of my site: pages, posts, plugins and anything that needs attention.', 'smarto-smart-mcp' ),
+			__( 'Draft a short blog post about our opening hours and save it as a draft.', 'smarto-smart-mcp' ),
+			__( 'Which plugins and themes have updates waiting?', 'smarto-smart-mcp' ),
+			__( 'Check my latest posts for missing featured images and alt text.', 'smarto-smart-mcp' ),
+		);
+		echo '<ul class="smcp-ob-asks">';
+		foreach ( $asks as $ask ) {
+			echo '<li><a href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CHAT . '&ask=' . rawurlencode( $ask ) ) ) . '">' . esc_html( $ask ) . '</a></li>';
+		}
+		echo '</ul>';
 		echo '<div class="smcp-ob-next">';
-		echo '<a class="button button-primary button-hero" href="' . esc_url( admin_url( 'admin.php?page=smart-mcp' ) ) . '">' . esc_html__( 'Open the Chat page', 'smarto-smart-mcp' ) . '</a>';
+		echo '<a class="button button-primary button-hero" href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CHAT ) ) . '">' . esc_html__( 'Open the Chat page', 'smarto-smart-mcp' ) . '</a>';
 		echo '<a class="button button-hero" href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT ) ) . '">' . esc_html__( 'Connect an AI app', 'smarto-smart-mcp' ) . '</a>';
 		echo '</div>';
 		echo '</div>';

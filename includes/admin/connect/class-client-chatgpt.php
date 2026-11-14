@@ -8,8 +8,8 @@
 namespace SmartMCP\Admin\Connect;
 
 /**
- * ChatGPT on the web connects through developer-mode connectors: the
- * admin pastes the server URL and ChatGPT runs the OAuth sign-in itself.
+ * ChatGPT on the web adds MCP servers as plugins: the admin pastes the
+ * server URL and ChatGPT runs the OAuth sign-in itself.
  */
 class Client_Chatgpt extends Abstract_Client {
 
@@ -24,7 +24,7 @@ class Client_Chatgpt extends Abstract_Client {
 	 * Label.
 	 */
 	public function get_label(): string {
-		return __( 'ChatGPT', 'smarto-smart-mcp' );
+		return __( 'ChatGPT (website)', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -45,18 +45,28 @@ class Client_Chatgpt extends Abstract_Client {
 	 */
 	public function get_config( string $endpoint, string $mode ): array {
 		return array(
-			'kind'  => 'steps',
-			'steps' => array(
+			'kind'      => 'connector',
+			'connector' => 'https://chatgpt.com/plugins',
+			'cta'       => __( 'Open ChatGPT plugins', 'smarto-smart-mcp' ),
+			'hint'      => __( 'Works on public https:// sites. ChatGPT reaches your site from its own servers.', 'smarto-smart-mcp' ),
+			'steps'     => array(
 				array(
-					'title' => __( 'Enable developer mode', 'smarto-smart-mcp' ),
-					'body'  => __( 'In ChatGPT, go to Settings → Connectors → Advanced → Developer mode.', 'smarto-smart-mcp' ),
+					'title' => __( 'Add a custom MCP server', 'smarto-smart-mcp' ),
+					'body'  => __( 'On chatgpt.com/plugins, click the + button, then Add custom MCP server. Name it Smart MCP.', 'smarto-smart-mcp' ),
 				),
 				array(
-					'title' => __( 'Add this server', 'smarto-smart-mcp' ),
-					'body'  => __( 'Create a new connector and paste this MCP server URL:', 'smarto-smart-mcp' ),
+					'title' => __( 'Paste the server URL', 'smarto-smart-mcp' ),
+					'body'  => __( 'Paste this as the Server URL and choose OAuth as the authentication.', 'smarto-smart-mcp' ),
 					'code'  => $endpoint,
 				),
-				$this->sign_in_step(),
+				array(
+					'title' => __( 'Create and install it', 'smarto-smart-mcp' ),
+					'body'  => __( 'Confirm the notice, click Create as a plugin, then install the plugin. Your browser opens: log in to WordPress as an administrator and click Approve.', 'smarto-smart-mcp' ),
+				),
+				array(
+					'title' => __( 'Use it in a new chat', 'smarto-smart-mcp' ),
+					'body'  => __( 'Start a new chat, type @ and choose Smart MCP. Chats that were already open do not see it.', 'smarto-smart-mcp' ),
+				),
 			),
 		);
 	}

@@ -110,77 +110,150 @@
 	// Rendering
 	// ---------------------------------------------------------------------
 
-	var sidebarEl, listEl, mainEl, messagesEl, inputEl, sendBtn, emptyEl, checkBtn, bannerEl;
+	var sidebarEl, listEl, mainEl, messagesEl, threadEl, inputEl, sendBtn, emptyEl, checkBtn, bannerEl, titleEl, searchEl;
 	var hostCheck = null;
 	var workingTimer = null;
+
+	var ICONS = {
+		plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+		search: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+		sidebar: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>',
+		send: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+		stop: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>',
+		chevron: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>'
+	};
+
+	var SUGGESTIONS = [
+		'Write a short blog post about our latest news and save it as a draft',
+		'Find posts without a featured image and add one',
+		'Review the pending comments',
+		'What can you do on my site?'
+	];
+
+	var SIDE_KEY = 'smcpChatSidebar';
+
+	function setSidebar( open ) {
+		root.classList.toggle( 'is-side-closed', ! open );
+		try {
+			window.localStorage.setItem( SIDE_KEY, open ? '1' : '0' );
+		} catch ( e ) {}
+	}
 
 	function buildLayout() {
 		root.className = 'smcp-chat';
 
 		checkBtn = el( 'button', {
-			class: 'smcp-btn smcp-btn-secondary smcp-chat-check-btn',
+			class: 'smcp-chat-side-link smcp-chat-check-btn',
 			type: 'button',
 			onclick: openSystemCheck
 		}, [ el( 'span', { class: 'smcp-chat-check-dot', 'aria-hidden': 'true' } ), 'System check' ] );
 		bannerEl = el( 'div', { class: 'smcp-chat-banner', hidden: 'hidden' } );
 
-		var header = el( 'div', { class: 'smcp-chat-header smcp-chat-toolbar' }, [
-			el( 'div', { class: 'smcp-chat-title' }, [] ),
-			checkBtn,
+		searchEl = el( 'input', {
+			type: 'search',
+			class: 'smcp-chat-search',
+			placeholder: 'Search chats',
+			'aria-label': 'Search chats',
+			oninput: function () { renderConversations(); }
+		} );
+
+		sidebarEl = el( 'aside', { class: 'smcp-chat-sidebar', 'aria-label': 'Chats' }, [
+			el( 'button', { class: 'smcp-chat-new', type: 'button', onclick: newConversation, html: ICONS.plus + '<span>New chat</span>' } ),
+			el( 'label', { class: 'smcp-chat-search-wrap', html: ICONS.search }, [ searchEl ] ),
+			el( 'div', { class: 'smcp-chat-sidebar-title' }, 'Recents' ),
+			listEl = el( 'ul', { class: 'smcp-chat-list' } ),
+			el( 'div', { class: 'smcp-chat-side-foot' }, [ checkBtn ] )
+		] );
+
+		titleEl = el( 'div', { class: 'smcp-chat-title' }, 'New chat' );
+		var topbar = el( 'div', { class: 'smcp-chat-topbar' }, [
 			el( 'button', {
-				class: 'smcp-btn smcp-btn-primary',
-				onclick: newConversation
-			}, '+ New chat' )
+				class: 'smcp-chat-icon-btn',
+				type: 'button',
+				'aria-label': 'Show or hide chats',
+				html: ICONS.sidebar,
+				onclick: function () { setSidebar( root.classList.contains( 'is-side-closed' ) ); }
+			} ),
+			titleEl,
+			el( 'button', { class: 'smcp-chat-icon-btn smcp-chat-new-mini', type: 'button', 'aria-label': 'New chat', html: ICONS.plus, onclick: newConversation } )
 		] );
 
-		sidebarEl = el( 'aside', { class: 'smcp-chat-sidebar' }, [
-			el( 'div', { class: 'smcp-chat-sidebar-title' }, 'Conversations' ),
-			listEl = el( 'ul', { class: 'smcp-chat-list' } )
-		] );
-
+		var siteName = window.smartMcp && window.smartMcp.siteName ? window.smartMcp.siteName : '';
+		var chips = el( 'div', { class: 'smcp-chat-suggestions' }, SUGGESTIONS.map( function ( text ) {
+			return el( 'button', {
+				type: 'button',
+				class: 'smcp-chat-suggestion',
+				onclick: function () {
+					inputEl.value = text;
+					autosize();
+					inputEl.focus();
+				}
+			}, text );
+		} ) );
 		emptyEl = el( 'div', { class: 'smcp-chat-empty' }, [
-			// Inline SVG, not an emoji, so it looks the same everywhere and never swaps fonts on load.
-			el( 'div', {
-				class: 'smcp-chat-empty-icon',
-				'aria-hidden': 'true',
-				html: '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-5.1A8 8 0 1 1 21 12Z"/><path d="M12 8.2l.9 2 2 .9-2 .9-.9 2-.9-2-2-.9 2-.9.9-2Z" fill="currentColor" stroke="none"/></svg>'
-			} ),
-			el( 'h2', {}, 'Start a conversation' ),
-			el( 'p', {}, 'Type a message below to begin chatting with your site.' ),
-			el( 'p', { class: 'smcp-chat-tip' }, 'Tip: this chat is best for everyday tasks, one thing at a time. Very large jobs, like editing dozens of posts or building a long page in one go, can hit the time limit for requests from your site. For long jobs, connect Claude, ChatGPT or another AI app on the Smart MCP > Connect page; those apps do not have this limit.' )
+			el( 'h2', {}, 'What can I help you with?' ),
+			el( 'p', {}, siteName ? 'Ask in plain words. I work directly on ' + siteName + '.' : 'Ask in plain words. I work directly on your site.' ),
+			chips
 		] );
 
-		messagesEl = el( 'div', { class: 'smcp-chat-messages' }, [ emptyEl ] );
+		threadEl = el( 'div', { class: 'smcp-chat-thread' }, [ emptyEl ] );
+		messagesEl = el( 'div', { class: 'smcp-chat-messages' }, [ threadEl ] );
 
-		var composer = el( 'div', { class: 'smcp-chat-composer' }, [
-			el( 'textarea', {
-				class: 'smcp-chat-input',
-				rows: '3',
-				placeholder: 'Message Smart MCP…',
-				onkeydown: onInputKeydown
-			} ),
-			el( 'div', { class: 'smcp-chat-composer-actions' }, [
-				el( 'span', { class: 'smcp-chat-hint' }, 'Enter to send · Shift+Enter for a new line · Split big jobs into smaller steps' ),
-				sendBtn = el( 'button', {
-					class: 'smcp-btn smcp-btn-primary',
-					onclick: function () {
-						if ( state.streaming ) {
-							stopMessage();
-						} else {
-							sendMessage();
+		var model = window.smartMcp && window.smartMcp.model ? window.smartMcp.model : '';
+		var providersUrl = window.smartMcp && window.smartMcp.providersUrl ? window.smartMcp.providersUrl : '';
+		var composer = el( 'div', { class: 'smcp-chat-composer-wrap' }, [
+			el( 'div', { class: 'smcp-chat-composer' }, [
+				el( 'textarea', {
+					class: 'smcp-chat-input',
+					rows: '1',
+					placeholder: 'Message Smart MCP…',
+					'aria-label': 'Message',
+					onkeydown: onInputKeydown,
+					oninput: function () { autosize(); }
+				} ),
+				el( 'div', { class: 'smcp-chat-composer-actions' }, [
+					model ? el( 'a', { class: 'smcp-chat-model', href: providersUrl, title: 'Change the model on the AI Providers page' }, model ) : el( 'span' ),
+					sendBtn = el( 'button', {
+						class: 'smcp-chat-send',
+						type: 'button',
+						'aria-label': 'Send message',
+						html: ICONS.send,
+						onclick: function () {
+							if ( state.streaming ) {
+								stopMessage();
+							} else {
+								sendMessage();
+							}
 						}
-					}
-				}, 'Send' )
-			] )
+					} )
+				] )
+			] ),
+			el( 'p', { class: 'smcp-chat-hint' }, 'Enter to send, Shift+Enter for a new line. Big jobs work best in smaller steps.' )
 		] );
 
-		mainEl = el( 'div', { class: 'smcp-chat-main' }, [ messagesEl, composer ] );
+		mainEl = el( 'div', { class: 'smcp-chat-main' }, [ topbar, bannerEl, messagesEl, composer ] );
 
-		root.appendChild( header );
-		root.appendChild( bannerEl );
 		root.appendChild( el( 'div', { class: 'smcp-chat-body' }, [ sidebarEl, mainEl ] ) );
 
 		inputEl = root.querySelector( '.smcp-chat-input' );
+
+		var side = '';
+		try {
+			side = window.localStorage.getItem( SIDE_KEY ) || '';
+		} catch ( e ) {}
+		setSidebar( '0' !== side && window.innerWidth > 960 );
+	}
+
+	// The message box grows with the text, up to a limit.
+	function autosize() {
+		inputEl.style.height = 'auto';
+		inputEl.style.height = Math.min( inputEl.scrollHeight, 220 ) + 'px';
+	}
+
+	function updateTitle() {
+		var conv = state.conversations.filter( function ( c ) { return c.id === state.currentId; } )[ 0 ];
+		titleEl.textContent = conv ? ( conv.title || 'Untitled' ) : 'New chat';
+		root.classList.toggle( 'is-empty', ! state.messages.length );
 	}
 
 	// ---------------------------------------------------------------------
@@ -198,11 +271,16 @@
 
 	function renderConversations() {
 		listEl.innerHTML = '';
-		if ( ! state.conversations.length ) {
-			listEl.appendChild( el( 'li', { class: 'smcp-chat-list-empty' }, 'No conversations yet.' ) );
+		updateTitle();
+		var query = searchEl && searchEl.value ? searchEl.value.trim().toLowerCase() : '';
+		var shown = state.conversations.filter( function ( conv ) {
+			return ! query || String( conv.title || 'Untitled' ).toLowerCase().indexOf( query ) !== -1;
+		} );
+		if ( ! shown.length ) {
+			listEl.appendChild( el( 'li', { class: 'smcp-chat-list-empty' }, query ? 'No chats match.' : 'No chats yet.' ) );
 			return;
 		}
-		state.conversations.forEach( function ( conv ) {
+		shown.forEach( function ( conv ) {
 			var item = el( 'li', { class: 'smcp-chat-list-item' + ( conv.id === state.currentId ? ' is-active' : '' ) }, [
 				el( 'button', {
 					class: 'smcp-chat-list-link',
@@ -293,6 +371,9 @@
 		state.messages = [];
 		renderMessages();
 		renderConversations();
+		if ( window.innerWidth <= 960 ) {
+			setSidebar( false );
+		}
 		inputEl.focus();
 	}
 
@@ -303,6 +384,9 @@
 		state.currentId = id;
 		loadMessages( id );
 		renderConversations();
+		if ( window.innerWidth <= 960 ) {
+			setSidebar( false );
+		}
 	}
 
 	function deleteConversation( id ) {
@@ -339,9 +423,10 @@
 	// ---------------------------------------------------------------------
 
 	function renderMessages() {
-		messagesEl.innerHTML = '';
+		threadEl.innerHTML = '';
+		updateTitle();
 		if ( ! state.messages.length ) {
-			messagesEl.appendChild( emptyEl );
+			threadEl.appendChild( emptyEl );
 			return;
 		}
 		state.messages.forEach( function ( msg ) {
@@ -349,7 +434,7 @@
 			if ( 'user' !== msg.role && '' === String( msg.content || '' ).trim() ) {
 				return;
 			}
-			messagesEl.appendChild( renderMessage( msg.role, msg.content ) );
+			threadEl.appendChild( renderMessage( msg.role, msg.content ) );
 		} );
 		scrollToBottom();
 	}
@@ -357,7 +442,6 @@
 	function renderMessage( role, content ) {
 		var isUser = role === 'user';
 		var bubble = el( 'div', { class: 'smcp-chat-bubble' }, [
-			el( 'div', { class: 'smcp-chat-bubble-meta' }, isUser ? 'You' : 'Smart MCP' ),
 			el( 'div', { class: 'smcp-chat-bubble-content' }, renderContent( content ) )
 		] );
 		return el( 'div', { class: 'smcp-chat-msg ' + ( isUser ? 'is-user' : 'is-assistant' ) }, [ bubble ] );
@@ -530,6 +614,7 @@
 		}
 		if ( 'string' !== typeof preset ) {
 			inputEl.value = '';
+			autosize();
 		}
 
 		// Show the user message immediately. Append instead of re-rendering,
@@ -538,18 +623,18 @@
 			emptyEl.parentNode.removeChild( emptyEl );
 		}
 		state.messages.push( { role: 'user', content: text } );
-		messagesEl.appendChild( renderMessage( 'user', text ) );
+		root.classList.remove( 'is-empty' );
+		threadEl.appendChild( renderMessage( 'user', text ) );
 
 		// Assistant placeholder.
 		var assistantEl = el( 'div', { class: 'smcp-chat-msg is-assistant' }, [
 			el( 'div', { class: 'smcp-chat-bubble' }, [
-				el( 'div', { class: 'smcp-chat-bubble-meta' }, 'Smart MCP' ),
 				el( 'div', { class: 'smcp-chat-bubble-content' }, [
 					el( 'div', { class: 'smcp-chat-thinking' }, 'Thinking…' )
 				] )
 			] )
 		] );
-		messagesEl.appendChild( assistantEl );
+		threadEl.appendChild( assistantEl );
 		scrollToBottom();
 
 		var contentEl = assistantEl.querySelector( '.smcp-chat-bubble-content' );
@@ -629,6 +714,7 @@
 			appendProblem( contentEl, explainFailure( err, Date.now() - state.startedAt, sawWork ) );
 		} ).finally( function () {
 			stopWorkingTimer();
+			closeActivity( contentEl, true );
 			if ( full ) {
 				state.messages.push( { role: 'assistant', content: full } );
 			}
@@ -986,10 +1072,10 @@
 
 	function setSendDisabled( busy ) {
 		sendBtn.disabled = false;
-		sendBtn.textContent = busy ? 'Stop' : 'Send';
-		sendBtn.classList.toggle( 'smcp-btn-primary', ! busy );
-		sendBtn.classList.toggle( 'smcp-btn-secondary', busy );
+		sendBtn.innerHTML = busy ? ICONS.stop : ICONS.send;
+		sendBtn.classList.toggle( 'is-stop', busy );
 		sendBtn.setAttribute( 'aria-label', busy ? 'Stop the AI' : 'Send message' );
+		sendBtn.title = busy ? 'Stop' : 'Send';
 	}
 
 	/**
@@ -1127,6 +1213,9 @@
 
 	function appendDelta( contentEl, text ) {
 		clearThinking( contentEl );
+		if ( '' !== text.trim() ) {
+			closeActivity( contentEl, false );
+		}
 		var block = contentEl.smcpText;
 		if ( ! block ) {
 			block = contentEl.smcpText = { el: el( 'div', { class: 'smcp-chat-markdown' } ), raw: '', queued: false };
@@ -1152,20 +1241,89 @@
 		} );
 	}
 
+	function toolLabel( name ) {
+		var text = String( name || 'tool' ).replace( /_/g, ' ' );
+		return text.charAt( 0 ).toUpperCase() + text.slice( 1 );
+	}
+
+	/**
+	 * The open group of steps in this reply, created on first use. Steps in a
+	 * row share one line ("Used 3 tools") that opens to show each of them.
+	 */
+	function activity( contentEl ) {
+		if ( contentEl.smcpActivity ) {
+			return contentEl.smcpActivity;
+		}
+		var summary = el( 'summary', { class: 'smcp-chat-activity-summary' } );
+		var list = el( 'ol', { class: 'smcp-chat-activity-list' } );
+		var group = { node: el( 'details', { class: 'smcp-chat-activity is-running' }, [ summary, list ] ), summary: summary, list: list, tools: 0, failed: 0, started: Date.now() };
+		contentEl.appendChild( group.node );
+		contentEl.smcpActivity = group;
+		updateActivity( group, false );
+		return group;
+	}
+
+	function updateActivity( group, done ) {
+		var parts = [];
+		if ( done ) {
+			var secs = Math.round( ( Date.now() - group.started ) / 1000 );
+			parts.push( group.tools ? 'Used ' + group.tools + ( 1 === group.tools ? ' tool' : ' tools' ) : 'Worked' );
+			if ( secs >= 3 ) {
+				parts.push( duration( secs * 1000 ) );
+			}
+			if ( group.failed ) {
+				parts.push( group.failed + ' failed' );
+			}
+		} else {
+			parts.push( 'Working' );
+			if ( group.tools ) {
+				parts.push( group.tools + ( 1 === group.tools ? ' step' : ' steps' ) );
+			}
+		}
+		group.summary.innerHTML = ICONS.chevron + '<span>' + esc( parts.join( ' · ' ) ) + '</span>';
+	}
+
+	function closeActivity( contentEl, final ) {
+		var group = contentEl.smcpActivity;
+		if ( ! group ) {
+			return;
+		}
+		group.node.classList.remove( 'is-running' );
+		updateActivity( group, true );
+		contentEl.smcpActivity = null;
+		if ( final ) {
+			contentEl.querySelectorAll( '.smcp-chat-activity.is-running' ).forEach( function ( node ) {
+				node.classList.remove( 'is-running' );
+			} );
+		}
+	}
+
 	function appendToolResult( contentEl, data ) {
 		clearThinking( contentEl );
 		closeTextBlock( contentEl );
-		var card = el( 'div', { class: 'smcp-chat-tool-card' }, [
-			el( 'div', { class: 'smcp-chat-tool-card-title' }, '🔧 ' + ( data.name || 'Tool' ) ),
-			el( 'pre', { class: 'smcp-chat-tool-card-body' }, JSON.stringify( data.result || data, null, 2 ) )
-		] );
-		contentEl.appendChild( card );
-		scrollToBottom();
+		var group = activity( contentEl );
+		var result = data.result || data;
+		var ok = ! ( result && false === result.success ) && ! data.blocked;
+		group.tools++;
+		if ( ! ok ) {
+			group.failed++;
+		}
+		group.list.appendChild( el( 'li', { class: ok ? 'is-ok' : 'is-fail' }, [
+			el( 'details', {}, [
+				el( 'summary', {}, [ el( 'span', { class: 'smcp-chat-step-mark', 'aria-hidden': 'true' }, ok ? '✓' : '!' ), toolLabel( data.name ) ] ),
+				el( 'pre', { class: 'smcp-chat-tool-card-body' }, JSON.stringify( result, null, 2 ) )
+			] )
+		] ) );
+		updateActivity( group, false );
+		if ( isNearBottom() ) {
+			scrollToBottom();
+		}
 	}
 
 	function appendApproval( contentEl, data ) {
 		clearThinking( contentEl );
 		closeTextBlock( contentEl );
+		closeActivity( contentEl, false );
 		var actions = el( 'div', { class: 'smcp-chat-approval-actions' } );
 		var card = el( 'div', { class: 'smcp-chat-approval' }, [
 			el( 'div', { class: 'smcp-chat-approval-title' }, 'Approval needed' ),
@@ -1206,9 +1364,11 @@
 	function appendProgress( contentEl, data ) {
 		clearThinking( contentEl );
 		closeTextBlock( contentEl );
-		var line = el( 'div', { class: 'smcp-chat-progress' }, ( data.icon || '•' ) + ' ' + ( data.message || '' ) );
-		contentEl.appendChild( line );
-		scrollToBottom();
+		var group = activity( contentEl );
+		group.list.appendChild( el( 'li', { class: 'smcp-chat-progress' }, data.message || '' ) );
+		if ( isNearBottom() ) {
+			scrollToBottom();
+		}
 	}
 
 	function appendError( contentEl, message ) {
@@ -1259,7 +1419,17 @@
 	// ---------------------------------------------------------------------
 
 	buildLayout();
+	updateTitle();
 	loadConversations();
 	loadHostCheck();
+
+	// Other pages (for example Security) can open the chat with a question ready: ?ask=...
+	var params = new URLSearchParams( window.location.search );
+	if ( params.get( 'ask' ) ) {
+		inputEl.value = params.get( 'ask' ).slice( 0, 2000 );
+		autosize();
+		params.delete( 'ask' );
+		window.history.replaceState( null, '', window.location.pathname + '?' + params.toString() );
+	}
 	inputEl.focus();
 })();

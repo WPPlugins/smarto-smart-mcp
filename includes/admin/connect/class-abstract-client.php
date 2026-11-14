@@ -112,6 +112,32 @@ abstract class Abstract_Client implements Connect_Client_Interface {
 	 * @param bool $restart Whether the client needs a restart before sign-in.
 	 * @return array{title: string, body: string}
 	 */
+	/**
+	 * Codex config.toml entry for a remote server.
+	 *
+	 * @param string $endpoint MCP endpoint URL.
+	 * @param string $header   Authorization header value, or '' for OAuth.
+	 */
+	protected function codex_toml( string $endpoint, string $header ): string {
+		$toml = '[mcp_servers.' . self::SERVER_NAME . "]\nurl = \"" . $endpoint . "\"\n";
+		if ( '' !== $header ) {
+			$toml .= 'http_headers = { "Authorization" = "' . $header . "\" }\n";
+		}
+		return $toml;
+	}
+
+	/**
+	 * Where Codex keeps config.toml.
+	 *
+	 * @return array<string, string>
+	 */
+	protected function codex_paths(): array {
+		return array(
+			'macOS / Linux' => '~/.codex/config.toml',
+			'Windows'       => '%USERPROFILE%\\.codex\\config.toml',
+		);
+	}
+
 	protected function sign_in_step( bool $restart = false ): array {
 		if ( $restart ) {
 			return array(

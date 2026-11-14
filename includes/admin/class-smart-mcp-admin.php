@@ -27,11 +27,36 @@ class Smart_MCP_Admin {
 	 */
 	public function register_hooks(): void {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
+		add_action( 'admin_menu', array( $this, 'order_menu' ), 999 );
 		add_action( 'admin_init', array( $this, 'register_telegram_hooks' ) );
 		add_action( 'admin_init', array( $this, 'maybe_redirect_to_onboarding' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_page_assets' ) );
 		add_action( 'admin_notices', array( $this, 'maybe_show_onboarding_notice' ) );
 		add_action( 'in_admin_header', array( $this, 'quiet_onboarding_notices' ) );
+	}
+
+	/**
+	 * Keep Pro License (or Upgrade to Pro) and Settings at the end of the
+	 * Smart MCP menu, after items that add-ons register later.
+	 */
+	public function order_menu(): void {
+		global $submenu;
+		if ( empty( $submenu[ self::SLUG_CHAT ] ) || ! is_array( $submenu[ self::SLUG_CHAT ] ) ) {
+			return;
+		}
+		$last  = array( 'smartmcp-pro-license', Pro_Promo::PAGE_SLUG, self::SLUG_SETTINGS );
+		$items = array();
+		$tail  = array();
+		foreach ( $submenu[ self::SLUG_CHAT ] as $item ) {
+			$at = array_search( $item[2] ?? '', $last, true );
+			if ( false === $at ) {
+				$items[] = $item;
+			} else {
+				$tail[ $at ] = $item;
+			}
+		}
+		ksort( $tail );
+		$submenu[ self::SLUG_CHAT ] = array_merge( $items, array_values( $tail ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Reordering our own submenu.
 	}
 
 	/**
@@ -494,7 +519,21 @@ class Smart_MCP_Admin {
 				'adminUrl'     => esc_url_raw( admin_url() ),
 				'mcpUrl'       => esc_url_raw( rest_url( 'smart-mcp/v1/mcp' ) ),
 				'wellKnownUrl' => esc_url_raw( rest_url( 'smart-mcp/v1/.well-known/mcp.json' ) ),
+				'siteName'     => wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
+				'model'        => $this->chat_model(),
+				'providersUrl' => esc_url_raw( admin_url( 'admin.php?page=' . self::SLUG_PROVIDERS ) ),
 			)
 		);
+	}
+
+	/**
+	 * The model the chat uses, for the label under the message box.
+	 */
+	private function chat_model(): string {
+		$settings = \SmartMCP\Settings\Settings::get_instance();
+		$provider = sanitize_key( (string) $settings->get( 'provider', 'openai' ) );
+		$model    = (string) $settings->get( $provider . '_model', '' );
+
+		return '' !== $model ? $model : (string) $settings->get( 'default_model', '' );
 	}
 }
