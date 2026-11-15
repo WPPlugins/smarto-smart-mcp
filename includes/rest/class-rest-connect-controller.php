@@ -129,7 +129,16 @@ class Rest_Connect_Controller extends Rest_Base {
 				: __( 'This looks like a local or private site. Claude.ai, ChatGPT and Claude connectors cannot reach it. Apps on this computer, like Claude Code or the Codex app, can.', 'smarto-smart-mcp' ),
 		);
 
-		$checks[] = $this->header_check();
+		$rest     = $this->rest_check();
+		$checks[] = $rest;
+		$checks[] = 'fail' === $rest['status']
+			? array(
+				'id'     => 'header',
+				'label'  => __( 'API key reaches WordPress', 'smarto-smart-mcp' ),
+				'status' => 'warn',
+				'text'   => __( 'Tested once the REST API is open (see above).', 'smarto-smart-mcp' ),
+			)
+			: $this->header_check();
 
 		$actor    = Mcp_Auth::external_actor_user_id( 0 );
 		$checks[] = array(
@@ -312,6 +321,72 @@ class Rest_Connect_Controller extends Rest_Base {
 		}
 
 		return true;
+	}
+
+	/**
+	 * Call Smart MCP's address on the site without signing in, like an AI app does
+	 * before it sends its key. Security plugins that lock the REST API to logged-in
+	 * users answer with a WordPress error; server firewalls usually with an HTML page.
+	 *
+	 * @return array<string, string>
+	 */
+	private function rest_check(): array {
+		$check    = array(
+			'id'    => 'rest',
+			'label' => __( 'REST API open to AI apps', 'smarto-smart-mcp' ),
+		);
+		$response = wp_remote_post(
+			rest_url( 'smart-mcp/v1/connect/echo' ),
+			array(
+				'timeout'   => 8,
+				// Local sites often use self-signed certificates; this request only goes to the site itself.
+				'sslverify' => false,
+			)
+		);
+
+		if ( is_wp_error( $response ) ) {
+			return $check + array(
+				'status' => 'warn',
+				'text'   => __( 'Could not test: the site cannot call itself. If an AI app cannot connect, check that your security plugin or firewall allows /wp-json/smart-mcp/.', 'smarto-smart-mcp' ),
+			);
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$data = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+
+		if ( 200 === $code && is_array( $data ) && array_key_exists( 'seen', $data ) ) {
+			return $check + array(
+				'status' => 'ok',
+				'text'   => __( 'Yes', 'smarto-smart-mcp' ),
+			);
+		}
+
+		if ( 404 === $code ) {
+			return $check + array(
+				'status' => 'fail',
+				'text'   => __( 'The REST API is turned off or hidden on this site, so AI apps cannot reach Smart MCP. Turn the REST API back on in your security plugin, or allow /wp-json/smart-mcp/ in it.', 'smarto-smart-mcp' ),
+			);
+		}
+
+		if ( is_array( $data ) && isset( $data['code'] ) ) {
+			return $check + array(
+				'status' => 'fail',
+				'text'   => sprintf(
+					/* translators: %s: error code from WordPress, e.g. rest_login_required. */
+					__( 'A security plugin allows the REST API only for logged-in users (it answered "%s"). AI apps are not logged in to WordPress, so allow /wp-json/smart-mcp/ in that plugin\'s REST API setting.', 'smarto-smart-mcp' ),
+					sanitize_text_field( (string) $data['code'] )
+				),
+			);
+		}
+
+		return $check + array(
+			'status' => 'fail',
+			'text'   => sprintf(
+				/* translators: %d: HTTP status code. */
+				__( 'A firewall on your server or host blocked the request (code %d). Allow /wp-json/smart-mcp/ in it, or ask your host to.', 'smarto-smart-mcp' ),
+				$code
+			),
+		);
 	}
 
 	/**

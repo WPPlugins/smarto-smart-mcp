@@ -95,8 +95,8 @@
 }
 
 .smcp-btn-approve {
-	background: #10b981;
-	border-color: #10b981;
+	background: var( --smcp-primary );
+	border-color: var( --smcp-primary );
 	color: #ffffff;
 }
 
@@ -1085,6 +1085,17 @@
 .smcp-chat .smcp-chat-messages {
 	padding: 8px 16px 24px;
 	scroll-behavior: auto;
+	/* Let the page scroll on once the thread reaches its top or bottom. */
+	overscroll-behavior: auto;
+}
+
+/* The chat fills the screen, so the admin footer would only add a page scroll. */
+body:has( .smcp-chat ) #wpfooter {
+	display: none;
+}
+
+body:has( .smcp-chat ) #wpbody-content {
+	padding-bottom: 0;
 }
 
 .smcp-chat-thread {
@@ -1181,7 +1192,7 @@
 
 /* Composer */
 .smcp-chat-composer-wrap {
-	padding: 0 16px 12px;
+	padding: 4px 20px 16px;
 }
 
 .smcp-chat .smcp-chat-composer {

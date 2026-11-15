@@ -67,7 +67,9 @@ class Smart_MCP_Admin {
 		if ( $count < 1 ) {
 			return '';
 		}
-		return ' <span class="awaiting-mod count-' . absint( $count ) . '"><span class="pending-count">' . absint( $count ) . '</span></span>';
+		/* translators: %s: number of actions. */
+		$label = sprintf( _n( '%s AI action waiting for your approval', '%s AI actions waiting for your approval', $count, 'smarto-smart-mcp' ), number_format_i18n( $count ) );
+		return ' <span class="awaiting-mod count-' . absint( $count ) . '" title="' . esc_attr( $label ) . '"><span class="pending-count" aria-hidden="true">' . absint( $count ) . '</span><span class="screen-reader-text">' . esc_html( $label ) . '</span></span>';
 	}
 
 	/**

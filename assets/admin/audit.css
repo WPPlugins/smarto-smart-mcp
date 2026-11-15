@@ -1,0 +1,746 @@
+/* Smart MCP > Audit Log: one calm surface with a summary rail and the activity list. */
+
+.smcp-audit-page {
+	--al-text: #101828;
+	--al-text-2: #344054;
+	--al-muted: #667085;
+	--al-faint: #98a2b3;
+	--al-line: #eaecf0;
+	--al-soft: #f5f6f8;
+	--al-soft-2: #f9fafb;
+	--al-accent: #2f5bea;
+	--al-accent-hover: #234bd1;
+	--al-accent-soft: #eef2fe;
+	--al-ok: #079455;
+	--al-ok-soft: #ecfdf3;
+	--al-warn: #b54708;
+	--al-warn-soft: #fffaeb;
+	--al-bad: #d92d20;
+	--al-bad-soft: #fef3f2;
+	max-width: 1440px;
+	margin-top: 20px;
+	color: var( --al-text );
+	-webkit-font-smoothing: antialiased;
+}
+
+.smcp-al-app {
+	display: grid;
+	grid-template-columns: 272px minmax( 0, 1fr );
+	overflow: hidden;
+	border-radius: 20px;
+	background: #fff;
+	box-shadow: 0 1px 2px rgba( 16, 24, 40, 0.04 ), 0 12px 32px rgba( 16, 24, 40, 0.06 );
+}
+
+/* ---------- Rail */
+.smcp-al-rail {
+	padding: 28px 24px;
+	border-right: 1px solid var( --al-line );
+}
+
+.smcp-al-rail-title {
+	margin-bottom: 6px;
+	color: var( --al-faint );
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.smcp-al-figure {
+	display: flex;
+	align-items: flex-start;
+	gap: 12px;
+	margin: 0 -10px;
+	padding: 13px 10px;
+	border-radius: 10px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.smcp-al-figure + .smcp-al-figure {
+	box-shadow: inset 0 1px 0 var( --al-line );
+}
+
+a.smcp-al-figure {
+	transition: background-color 0.15s ease;
+}
+
+a.smcp-al-figure:hover {
+	background: var( --al-soft-2 );
+	color: inherit;
+}
+
+a.smcp-al-figure:focus-visible {
+	outline: 2px solid var( --al-accent );
+	outline-offset: -2px;
+	box-shadow: none;
+}
+
+.smcp-al-icon {
+	flex: none;
+	width: 18px;
+	height: 18px;
+	margin-top: 2px;
+	fill: none;
+	stroke: var( --al-faint );
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.smcp-al-figure > div {
+	min-width: 0;
+}
+
+.smcp-al-figure span {
+	display: block;
+	color: var( --al-muted );
+	font-size: 12.5px;
+}
+
+.smcp-al-figure strong {
+	display: block;
+	overflow-wrap: anywhere;
+	color: var( --al-text );
+	font-size: 15px;
+	font-weight: 650;
+	line-height: 1.35;
+}
+
+/* Clear the log, a quiet card at the bottom of the rail. */
+.smcp-audit-page .smcp-audit-clear {
+	margin-top: 18px;
+	padding: 18px;
+	border-radius: 16px;
+	background: var( --al-soft );
+}
+
+.smcp-audit-clear h2 {
+	margin: 0 0 6px;
+	color: var( --al-text );
+	font-size: 13.5px;
+	font-weight: 600;
+}
+
+.smcp-audit-clear p {
+	margin: 0 0 12px;
+	color: var( --al-muted );
+	font-size: 12.5px;
+	line-height: 1.5;
+}
+
+.smcp-al-check {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	margin-bottom: 12px;
+	color: var( --al-text-2 );
+	font-size: 12.5px;
+	line-height: 1.45;
+	cursor: pointer;
+}
+
+.smcp-al-check input[type="checkbox"] {
+	flex: none;
+	margin: 1px 0 0;
+}
+
+/* ---------- Buttons */
+.smcp-audit-page .smcp-al-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-height: 38px;
+	padding: 0 16px;
+	border: 1px solid var( --al-line );
+	border-radius: 10px;
+	background: #fff;
+	color: var( --al-text-2 );
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1;
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.smcp-audit-page .smcp-al-btn svg {
+	width: 16px;
+	height: 16px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.smcp-audit-page .smcp-al-btn:hover {
+	border-color: #d0d5dd;
+	background: var( --al-soft-2 );
+	color: var( --al-text );
+}
+
+.smcp-audit-page .smcp-al-btn:focus-visible {
+	outline: 2px solid var( --al-accent );
+	outline-offset: 2px;
+	box-shadow: none;
+}
+
+.smcp-audit-page .smcp-al-btn.is-primary {
+	border-color: var( --al-accent );
+	background: var( --al-accent );
+	color: #fff;
+}
+
+.smcp-audit-page .smcp-al-btn.is-primary:hover {
+	border-color: var( --al-accent-hover );
+	background: var( --al-accent-hover );
+}
+
+.smcp-audit-page .smcp-al-btn.is-danger {
+	width: 100%;
+	border-color: #fecdca;
+	background: #fff;
+	color: var( --al-bad );
+}
+
+.smcp-audit-page .smcp-al-btn.is-danger:hover {
+	border-color: var( --al-bad );
+	background: var( --al-bad-soft );
+}
+
+.smcp-audit-page .smcp-al-btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+/* ---------- Main */
+.smcp-al-main {
+	min-width: 0;
+	padding: 28px 36px 24px;
+}
+
+.smcp-al-top {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+	margin-bottom: 18px;
+}
+
+.smcp-al-top h2 {
+	margin: 0 0 4px;
+	color: var( --al-text );
+	font-size: 20px;
+	font-weight: 650;
+	line-height: 1.3;
+}
+
+.smcp-al-top .displaying-num {
+	margin: 0;
+	color: var( --al-muted );
+	font-size: 13px;
+}
+
+/* Filters. */
+.smcp-audit-page .smcp-audit-filters {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 8px;
+	padding-bottom: 18px;
+	border-bottom: 1px solid var( --al-line );
+}
+
+.smcp-audit-filters select {
+	min-width: 150px;
+	max-width: 240px;
+	min-height: 38px;
+	padding: 0 32px 0 12px;
+	border: 1px solid transparent;
+	border-radius: 10px;
+	background-color: var( --al-soft );
+	color: var( --al-text );
+	font-size: 13px;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.smcp-audit-filters select:hover {
+	background-color: #eef0f3;
+	color: var( --al-text );
+}
+
+.smcp-audit-filters select:focus {
+	border-color: var( --al-accent );
+	background-color: #fff;
+	box-shadow: 0 0 0 3px var( --al-accent-soft );
+	color: var( --al-text );
+	outline: 0;
+}
+
+.smcp-al-reset {
+	margin-left: 4px;
+	color: var( --al-muted );
+	font-size: 13px;
+	text-decoration: none;
+}
+
+.smcp-al-reset:hover,
+.smcp-al-reset:focus {
+	color: var( --al-accent );
+	text-decoration: underline;
+}
+
+/* ---------- Table */
+.smcp-audit-table {
+	width: 100%;
+	border-collapse: collapse;
+	table-layout: fixed;
+}
+
+.smcp-audit-table th {
+	padding: 10px 12px;
+	border-bottom: 1px solid var( --al-line );
+	color: var( --al-faint );
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-align: left;
+	text-transform: uppercase;
+}
+
+.smcp-audit-table td {
+	padding: 14px 12px;
+	border-bottom: 1px solid var( --al-line );
+	color: var( --al-text-2 );
+	font-size: 13px;
+	line-height: 1.5;
+	vertical-align: top;
+}
+
+.smcp-audit-table tbody tr:last-child td {
+	border-bottom: 0;
+}
+
+.smcp-audit-table tbody tr:hover td {
+	background: var( --al-soft-2 );
+}
+
+.smcp-audit-table th:first-child,
+.smcp-audit-table td:first-child {
+	padding-left: 0;
+}
+
+.smcp-audit-table .column-when {
+	width: 170px;
+}
+
+.smcp-audit-table .column-user {
+	width: 140px;
+	overflow-wrap: anywhere;
+}
+
+.smcp-audit-table .column-status {
+	width: 96px;
+	text-align: right;
+}
+
+.smcp-al-date {
+	display: block;
+	color: var( --al-text );
+	font-weight: 500;
+}
+
+.smcp-al-time {
+	display: block;
+	color: var( --al-faint );
+	font-size: 12.5px;
+}
+
+.smcp-audit-table .column-activity strong {
+	display: block;
+	color: var( --al-text );
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.smcp-audit-table .smcp-al-tool {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-size: 12.5px;
+}
+
+.smcp-al-prompt {
+	display: block;
+	color: var( --al-text-2 );
+	overflow-wrap: anywhere;
+}
+
+.smcp-al-model {
+	display: block;
+	margin-top: 2px;
+	color: var( --al-faint );
+	font-size: 12.5px;
+	overflow-wrap: anywhere;
+}
+
+.smcp-audit-table details {
+	margin-top: 6px;
+}
+
+.smcp-audit-table summary {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	border-radius: 6px;
+	color: var( --al-accent );
+	font-size: 12.5px;
+	font-weight: 600;
+	list-style: none;
+	cursor: pointer;
+}
+
+.smcp-audit-table summary::-webkit-details-marker {
+	display: none;
+}
+
+.smcp-audit-table summary::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-right: 1.6px solid currentColor;
+	border-bottom: 1.6px solid currentColor;
+	transform: rotate( -45deg );
+	transition: transform 0.15s ease;
+}
+
+.smcp-audit-table details[open] > summary::before {
+	transform: rotate( 45deg );
+}
+
+.smcp-audit-table summary:hover {
+	color: var( --al-accent-hover );
+}
+
+.smcp-audit-table summary:focus-visible {
+	outline: 2px solid var( --al-accent );
+	outline-offset: 2px;
+}
+
+.smcp-al-pre-label {
+	margin: 12px 0 4px;
+	color: var( --al-faint );
+	font-size: 11.5px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.smcp-audit-table pre {
+	max-height: 320px;
+	margin: 6px 0 0;
+	padding: 12px 14px;
+	overflow: auto;
+	border-radius: 10px;
+	background: var( --al-soft );
+	color: var( --al-text-2 );
+	font-size: 12px;
+	line-height: 1.55;
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+.smcp-al-pre-label + pre {
+	margin-top: 0;
+}
+
+.smcp-al-empty td {
+	padding: 48px 12px;
+	color: var( --al-muted );
+	text-align: center;
+}
+
+.smcp-audit-table .smcp-al-empty:hover td {
+	background: none;
+}
+
+/* Status. */
+.smcp-audit-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 10px;
+	border-radius: 999px;
+	background: var( --al-soft );
+	color: var( --al-text-2 );
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.5;
+	white-space: nowrap;
+}
+
+.smcp-audit-status::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.smcp-audit-status.is-success {
+	background: var( --al-ok-soft );
+	color: var( --al-ok );
+}
+
+.smcp-audit-status.is-error {
+	background: var( --al-bad-soft );
+	color: var( --al-bad );
+}
+
+.smcp-audit-status.is-blocked {
+	background: var( --al-warn-soft );
+	color: var( --al-warn );
+}
+
+/* ---------- Pagination */
+.smcp-al-pages {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 4px;
+	margin-top: 4px;
+	padding-top: 16px;
+	border-top: 1px solid var( --al-line );
+}
+
+.smcp-al-pages .page-numbers {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 34px;
+	height: 34px;
+	padding: 0 10px;
+	box-sizing: border-box;
+	border-radius: 9px;
+	color: var( --al-text-2 );
+	font-size: 13px;
+	font-weight: 500;
+	text-decoration: none;
+}
+
+.smcp-al-pages a.page-numbers:hover {
+	background: var( --al-soft );
+	color: var( --al-text );
+}
+
+.smcp-al-pages a.page-numbers:focus-visible {
+	outline: 2px solid var( --al-accent );
+	outline-offset: 1px;
+	box-shadow: none;
+}
+
+.smcp-al-pages .page-numbers.current {
+	background: var( --al-accent-soft );
+	color: var( --al-accent );
+	font-weight: 650;
+}
+
+.smcp-al-pages .page-numbers.dots {
+	min-width: 20px;
+	padding: 0 2px;
+	color: var( --al-faint );
+}
+
+.smcp-al-pages .prev,
+.smcp-al-pages .next {
+	border: 1px solid var( --al-line );
+}
+
+/* ---------- Narrow screens */
+@media screen and ( max-width: 1100px ) {
+	.smcp-al-app {
+		grid-template-columns: minmax( 0, 1fr );
+	}
+
+	.smcp-al-rail {
+		display: grid;
+		grid-template-columns: repeat( 3, minmax( 0, 1fr ) );
+		gap: 0 20px;
+		border-right: 0;
+		border-bottom: 1px solid var( --al-line );
+	}
+
+	.smcp-al-rail-title,
+	.smcp-audit-page .smcp-audit-clear {
+		grid-column: 1 / -1;
+	}
+
+	.smcp-al-figure + .smcp-al-figure {
+		box-shadow: none;
+	}
+
+	.smcp-audit-page .smcp-al-btn.is-danger {
+		width: auto;
+	}
+}
+
+@media screen and ( max-width: 782px ) {
+	.smcp-audit-page {
+		margin-top: 12px;
+	}
+
+	.smcp-al-app {
+		border-radius: 16px;
+	}
+
+	/* The list comes first on phones; the summary and Clear the log follow. */
+	.smcp-al-main {
+		order: 1;
+		padding: 22px 18px 18px;
+	}
+
+	.smcp-al-rail {
+		order: 2;
+		grid-template-columns: repeat( 2, minmax( 0, 1fr ) );
+		padding: 20px 18px;
+		border-top: 1px solid var( --al-line );
+		border-bottom: 0;
+	}
+
+	.smcp-al-top {
+		flex-direction: column;
+		align-items: stretch;
+	}
+
+	.smcp-al-top .smcp-al-btn {
+		align-self: flex-start;
+	}
+
+	.smcp-audit-page .smcp-audit-filters {
+		display: grid;
+		grid-template-columns: minmax( 0, 1fr ) minmax( 0, 1fr );
+	}
+
+	.smcp-audit-filters select {
+		width: 100%;
+		min-width: 0;
+		max-width: none;
+		min-height: 42px;
+		font-size: 16px;
+	}
+
+	.smcp-audit-filters #smcp-audit-tool {
+		grid-column: 1 / -1;
+		grid-row: 1;
+	}
+
+	.smcp-audit-page .smcp-audit-filters .smcp-al-btn {
+		grid-column: 1 / -1;
+		min-height: 42px;
+	}
+
+	.smcp-al-reset {
+		grid-column: 1 / -1;
+		margin: 2px 0 0;
+		text-align: center;
+	}
+
+	/* Each entry becomes a small card. */
+	.smcp-audit-table,
+	.smcp-audit-table tbody,
+	.smcp-audit-table tr,
+	.smcp-audit-table td {
+		display: block;
+		width: auto;
+	}
+
+	.smcp-audit-table thead {
+		display: none;
+	}
+
+	.smcp-audit-table tbody tr {
+		display: grid;
+		grid-template-columns: minmax( 0, 1fr ) auto;
+		gap: 2px 12px;
+		padding: 14px 0;
+		border-bottom: 1px solid var( --al-line );
+	}
+
+	.smcp-audit-table tbody tr:last-child {
+		border-bottom: 0;
+	}
+
+	.smcp-audit-table td,
+	.smcp-audit-table td:first-child {
+		padding: 0;
+		border: 0;
+	}
+
+	.smcp-audit-table tbody tr:hover td {
+		background: none;
+	}
+
+	.smcp-audit-table .column-when {
+		grid-column: 1;
+		grid-row: 1;
+		width: auto;
+	}
+
+	.smcp-audit-table .column-when span {
+		display: inline;
+		font-size: 12.5px;
+	}
+
+	.smcp-al-date::after {
+		content: " ";
+	}
+
+	.smcp-audit-table .column-status {
+		grid-column: 2;
+		grid-row: 1 / span 2;
+		width: auto;
+	}
+
+	.smcp-audit-table .column-user {
+		grid-column: 1;
+		grid-row: 2;
+		width: auto;
+		color: var( --al-faint );
+		font-size: 12.5px;
+	}
+
+	.smcp-audit-table .column-activity {
+		grid-column: 1 / -1;
+		grid-row: 3;
+		margin-top: 8px;
+	}
+
+	.smcp-audit-table tbody tr.smcp-al-empty {
+		display: block;
+	}
+
+	.smcp-al-empty td {
+		padding: 36px 0;
+	}
+
+	.smcp-al-pages {
+		justify-content: center;
+	}
+
+	.smcp-al-pages .page-numbers:not( .current ):not( .prev ):not( .next ):not( .dots ) {
+		min-width: 30px;
+		padding: 0 6px;
+	}
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	a.smcp-al-figure,
+	.smcp-audit-page .smcp-al-btn,
+	.smcp-audit-filters select,
+	.smcp-audit-table summary::before {
+		transition: none;
+	}
+}

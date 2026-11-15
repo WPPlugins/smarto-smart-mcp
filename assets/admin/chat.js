@@ -139,6 +139,28 @@
 		} catch ( e ) {}
 	}
 
+	// Size the chat to the space left under the header and any admin notices,
+	// so the whole box stays on screen and only the messages scroll.
+	function fitToScreen( bodyEl ) {
+		var GAP = 24;
+		var last = '';
+		function fit() {
+			var top = bodyEl.getBoundingClientRect().top + window.pageYOffset;
+			var height = window.matchMedia( '(max-width: 782px)' ).matches ? '' : Math.max( 460, window.innerHeight - top - GAP ) + 'px';
+			if ( height !== last ) {
+				last = height;
+				bodyEl.style.height = height;
+			}
+		}
+		fit();
+		window.addEventListener( 'resize', fit );
+		window.addEventListener( 'load', fit );
+		// Notices added or dismissed later move the chat up or down.
+		if ( window.ResizeObserver ) {
+			new window.ResizeObserver( fit ).observe( document.getElementById( 'wpbody-content' ) || document.body );
+		}
+	}
+
 	function buildLayout() {
 		root.className = 'smcp-chat';
 
@@ -233,7 +255,9 @@
 
 		mainEl = el( 'div', { class: 'smcp-chat-main' }, [ topbar, bannerEl, messagesEl, composer ] );
 
-		root.appendChild( el( 'div', { class: 'smcp-chat-body' }, [ sidebarEl, mainEl ] ) );
+		var bodyEl = el( 'div', { class: 'smcp-chat-body' }, [ sidebarEl, mainEl ] );
+		root.appendChild( bodyEl );
+		fitToScreen( bodyEl );
 
 		inputEl = root.querySelector( '.smcp-chat-input' );
 

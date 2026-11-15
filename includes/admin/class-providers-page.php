@@ -119,8 +119,11 @@ class Providers_Page {
 		$telegram_model    = (string) ( $settings['telegram_model'] ?? '' );
 
 		$i18n = array(
-			/* translators: 1: provider name, 2: model name. */
-			'ready'         => __( 'Ready. The Chat page and Telegram use %1$s with %2$s.', 'smarto-smart-mcp' ),
+			'ready'         => '' === $telegram_provider
+				/* translators: 1: provider name, 2: model name. */
+				? __( 'Ready. The Chat page and Telegram use %1$s with %2$s.', 'smarto-smart-mcp' )
+				/* translators: 1: provider name, 2: model name. */
+				: __( 'Ready. The Chat page uses %1$s with %2$s. Telegram uses its own AI.', 'smarto-smart-mcp' ),
 			/* translators: %s: provider name. */
 			'readyNoModel'  => __( 'Choose a model for %s.', 'smarto-smart-mcp' ),
 			/* translators: %s: provider name. */
@@ -155,28 +158,33 @@ class Providers_Page {
 
 		echo '<div id="smartmcp-providers-state" data-providers="' . esc_attr( wp_json_encode( $state ) ) . '" data-active="' . esc_attr( $active ) . '" data-i18n="' . esc_attr( wp_json_encode( $i18n ) ) . '"></div>';
 
-		// ---------- Active AI.
-		echo '<section class="smcp-card smcp-prov-active">';
-		echo '<div class="smcp-card-header"><div class="smcp-card-title-area">';
-		echo '<h2>' . esc_html__( 'AI for the Chat page and Telegram', 'smarto-smart-mcp' ) . '</h2>';
-		echo '<p>' . esc_html__( 'Pick a provider and a model. You can still switch models for a single conversation on the Chat page.', 'smarto-smart-mcp' ) . '</p>';
-		echo '</div></div>';
+		$saved_keys = count( array_filter( wp_list_pluck( $state, 'has_key' ) ) );
+		$telegram   = '' === $telegram_provider
+			? __( 'Same as the Chat page', 'smarto-smart-mcp' )
+			: ( $providers[ $telegram_provider ]['name'] ?? $telegram_provider ) . ( '' !== $telegram_model ? ', ' . $telegram_model : '' );
 
-		echo '<div class="smcp-prov-scope">';
-		echo '<span class="smcp-prov-scope-item is-yes">' . esc_html__( 'Chat page', 'smarto-smart-mcp' ) . '</span>';
-		if ( '' === $telegram_provider ) {
-			echo '<span class="smcp-prov-scope-item is-yes">' . esc_html__( 'Telegram bot', 'smarto-smart-mcp' ) . '</span>';
-		} else {
-			echo '<span class="smcp-prov-scope-item is-other">' . esc_html(
-				sprintf(
-					/* translators: %s: provider and model. */
-					__( 'Telegram bot uses its own: %s', 'smarto-smart-mcp' ),
-					( $providers[ $telegram_provider ]['name'] ?? $telegram_provider ) . ( '' !== $telegram_model ? ', ' . $telegram_model : '' )
-				)
-			) . '</span>';
-		}
-		echo '<span class="smcp-prov-scope-item is-no">' . esc_html__( 'Not AI clients on the Connect page (they use their own AI)', 'smarto-smart-mcp' ) . '</span>';
-		echo '</div>';
+		echo '<div class="smcp-pv-app">';
+
+		// ---------- Rail: what is set up, at a glance (saved values).
+		echo '<aside class="smcp-pv-rail" aria-label="' . esc_attr__( 'At a glance', 'smarto-smart-mcp' ) . '">';
+		echo '<div class="smcp-pv-rail-title">' . esc_html__( 'At a glance', 'smarto-smart-mcp' ) . '</div>';
+		$this->figure( 'chip', __( 'In use', 'smarto-smart-mcp' ), $providers[ $active ]['name'] );
+		$this->figure( 'spark', __( 'Model', 'smarto-smart-mcp' ), '' !== $state[ $active ]['model'] ? $state[ $active ]['model'] : __( 'Not chosen', 'smarto-smart-mcp' ) );
+		/* translators: 1: keys saved, 2: providers. */
+		$this->figure( 'key', __( 'API keys saved', 'smarto-smart-mcp' ), sprintf( __( '%1$d of %2$d', 'smarto-smart-mcp' ), $saved_keys, count( $providers ) ) );
+		$this->figure( 'send', __( 'Telegram bot', 'smarto-smart-mcp' ), $telegram );
+		echo '<div class="smcp-pv-now"><div class="smcp-pv-now-head">' . esc_html__( 'Status', 'smarto-smart-mcp' ) . '</div>';
+		echo '<div class="smcp-prov-ready" id="smcp-prov-ready" role="status" aria-live="polite"></div></div>';
+		echo '</aside>';
+
+		echo '<div class="smcp-pv-main">';
+		echo '<div class="smcp-pv-top"><h1>' . esc_html__( 'AI for the Chat page and Telegram', 'smarto-smart-mcp' ) . '</h1>';
+		echo '<p>' . esc_html__( 'Pick a provider and a model. You can still switch models for a single conversation on the Chat page.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<p class="smcp-pv-scope">' . esc_html__( 'AI apps you connect on the Connect page, such as Claude or ChatGPT, use their own AI, not this one.', 'smarto-smart-mcp' ) . '</p></div>';
+
+		// ---------- Active AI.
+		echo '<section class="smcp-pv-section smcp-prov-active">';
+		echo '<div class="smcp-pv-section-head"><h2>' . esc_html__( 'Provider in use', 'smarto-smart-mcp' ) . '</h2></div>';
 
 		echo '<fieldset class="smcp-prov-tiles">';
 		echo '<legend class="screen-reader-text">' . esc_html__( 'Provider', 'smarto-smart-mcp' ) . '</legend>';
@@ -195,15 +203,12 @@ class Providers_Page {
 		echo '<datalist id="smcp-models-active"></datalist>';
 		echo '</div>';
 
-		echo '<div class="smcp-prov-ready" id="smcp-prov-ready" role="status" aria-live="polite"></div>';
 		echo '</section>';
 
 		// ---------- Providers.
-		echo '<section class="smcp-card smcp-prov-list-card">';
-		echo '<div class="smcp-card-header"><div class="smcp-card-title-area">';
-		echo '<h2>' . esc_html__( 'API keys', 'smarto-smart-mcp' ) . '</h2>';
-		echo '<p>' . esc_html__( 'Add a key for each provider you want to use. Keys are stored encrypted and never shown again in full.', 'smarto-smart-mcp' ) . '</p>';
-		echo '</div></div>';
+		echo '<section class="smcp-pv-section smcp-prov-list-card">';
+		echo '<div class="smcp-pv-section-head"><h2>' . esc_html__( 'API keys', 'smarto-smart-mcp' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Add a key for each provider you want to use. Keys are stored encrypted and never shown again in full.', 'smarto-smart-mcp' ) . '</p></div>';
 
 		echo '<div class="smcp-prov-list">';
 		foreach ( $providers as $id => $def ) {
@@ -275,13 +280,36 @@ class Providers_Page {
 		echo '</div>';
 		echo '</section>';
 
-		// ---------- Save bar.
+		// ---------- Save bar, at the bottom of the main column.
 		echo '<div class="smcp-prov-savebar" id="smcp-prov-savebar">';
 		echo '<span class="smcp-prov-savebar-msg" id="smcp-providers-status" role="status" aria-live="polite"></span>';
 		echo '<button type="button" class="smcp-btn smcp-btn-primary" id="smcp-providers-save">' . esc_html__( 'Save changes', 'smarto-smart-mcp' ) . '</button>';
 		echo '</div>';
 
+		echo '</div>'; // .smcp-pv-main
+		echo '</div>'; // .smcp-pv-app
 		echo '</div>';
 		echo '</div>';
+	}
+
+	/**
+	 * One number in the rail.
+	 *
+	 * @param string $icon  Icon name.
+	 * @param string $label Label.
+	 * @param string $value Value.
+	 */
+	private function figure( string $icon, string $label, string $value ): void {
+		$paths = array(
+			'chip'  => '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+			'spark' => '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8"/>',
+			'key'   => '<circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M17 6l3 3M14 9l2 2"/>',
+			'send'  => '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4Z"/>',
+		);
+		echo '<div class="smcp-pv-figure"><svg class="smcp-pv-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . wp_kses( $paths[ $icon ], array(
+			'path'   => array( 'd' => true ),
+			'rect'   => array( 'x' => true, 'y' => true, 'width' => true, 'height' => true, 'rx' => true ),
+			'circle' => array( 'cx' => true, 'cy' => true, 'r' => true ),
+		) ) . '</svg><div><span>' . esc_html( $label ) . '</span><strong>' . esc_html( $value ) . '</strong></div></div>';
 	}
 }

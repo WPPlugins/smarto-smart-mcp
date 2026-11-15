@@ -603,7 +603,7 @@
 				html += '<li><span>' + esc( ev.client || T.unknownApp ) + ' <span class="smcp-cx-muted">' + esc( fmt( T.via, ev.via ) ) + ', ' + esc( ev.method ) + '</span></span><span class="smcp-cx-muted">' + esc( ago( ev.time ) ) + '</span></li>';
 			} );
 			el( 'smcp-cx-recent' ).innerHTML = html + '</ul>';
-		} ).catch( function () { /* optional */ } );
+		} ).catch( function () { el( 'smcp-cx-recent' ).innerHTML = '<p class="smcp-cx-muted">' + esc( T.noRecent ) + '</p>'; } );
 	}
 
 	// --- Advanced settings ---

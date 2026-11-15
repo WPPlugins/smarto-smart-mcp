@@ -85,14 +85,21 @@ class Connect_Page {
 			. ' data-text="' . esc_attr( (string) wp_json_encode( $this->text() ) ) . '"></div>';
 		echo '<div id="smartmcp-connect-configs" hidden data-configs="' . esc_attr( (string) wp_json_encode( $configs ) ) . '"></div>';
 
+		// Full width: the server switch, site check and connected apps stay in view on the left,
+		// the steps and the settings for AI clients take the main column.
+		echo '<div class="smcp-cx-shell">';
+		echo '<aside class="smcp-cx-rail" aria-label="' . esc_attr__( 'Server and connected apps', 'smarto-smart-mcp' ) . '">';
 		$this->render_power( ! empty( $state['mcp_enabled'] ) );
-
 		echo '<section class="smcp-cx-ready" id="smcp-cx-ready" aria-live="polite"><p class="smcp-cx-muted">' . esc_html__( 'Checking your site…', 'smarto-smart-mcp' ) . '</p></section>';
+		$this->render_apps_list();
+		echo '</aside>';
 
+		echo '<div class="smcp-cx-main">';
+		echo '<div class="smcp-cx-wizard">';
 		$this->render_step_app( $apps );
 		$this->render_step_setup();
 		$this->render_step_check();
-		$this->render_apps_list();
+		echo '</div>';
 
 		( new Mcp_Actor_Section() )->render();
 
@@ -103,6 +110,8 @@ class Connect_Page {
 		do_action( 'smartmcp_connect_page_sections' );
 
 		$this->render_advanced( $state );
+		echo '</div>'; // .smcp-cx-main
+		echo '</div>'; // .smcp-cx-shell
 
 		echo '</div>';
 		echo '</div>';
@@ -193,12 +202,15 @@ class Connect_Page {
 	 * @param bool                 $large Big card with a description.
 	 */
 	private function render_app_button( array $app, bool $large ): void {
-		$label   = (string) $app['label'];
-		$initial = strtoupper( substr( preg_replace( '/[^a-z]/i', '', $label ), 0, 1 ) );
+		$label = (string) $app['label'];
+		// Two letters and a soft colour per app, so apps that share a first letter look different.
+		$words   = preg_split( '/\s+/', trim( (string) preg_replace( '/\(.*?\)|[^a-z\s]/i', ' ', $label ) ) );
+		$initial = strtoupper( isset( $words[1] ) ? $words[0][0] . $words[1][0] : substr( $words[0], 0, 2 ) );
+		$tone    = abs( crc32( (string) $app['id'] ) ) % 6;
 		$hint    = 'oauth' === $app['recommend'] ? __( 'Sign in through the browser', 'smarto-smart-mcp' ) : ( $app['prompt'] ? __( 'Paste one message into the app', 'smarto-smart-mcp' ) : __( 'With an API key', 'smarto-smart-mcp' ) );
 
 		echo '<button type="button" class="smartmcp-client-tab smcp-cx-app' . ( $large ? '' : ' is-small' ) . '" data-client="' . esc_attr( (string) $app['id'] ) . '" data-search="' . esc_attr( strtolower( $label ) ) . '" aria-pressed="false">';
-		echo '<span class="smcp-cx-app-icon" aria-hidden="true">' . esc_html( $initial ) . '</span>';
+		echo '<span class="smcp-cx-app-icon is-tone-' . esc_attr( (string) $tone ) . '" aria-hidden="true">' . esc_html( $initial ) . '</span>';
 		echo '<span class="smcp-cx-app-text"><span class="smcp-cx-app-name">' . esc_html( $label ) . '</span>';
 		if ( $large ) {
 			echo '<span class="smcp-cx-app-hint">' . esc_html( $hint ) . '</span>';
@@ -250,7 +262,7 @@ class Connect_Page {
 		echo '<p class="smcp-cx-muted">' . esc_html__( 'Each app has its own key. Removing a key disconnects only that app.', 'smarto-smart-mcp' ) . '</p>';
 		echo '<div id="smcp-cx-keys"><p class="smcp-cx-muted">' . esc_html__( 'Loading…', 'smarto-smart-mcp' ) . '</p></div>';
 		echo '<h3>' . esc_html__( 'Recent connections', 'smarto-smart-mcp' ) . '</h3>';
-		echo '<div id="smcp-cx-recent"></div>';
+		echo '<div id="smcp-cx-recent"><p class="smcp-cx-muted">' . esc_html__( 'Loading…', 'smarto-smart-mcp' ) . '</p></div>';
 		echo '</section>';
 	}
 

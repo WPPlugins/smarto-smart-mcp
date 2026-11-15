@@ -1,20 +1,24 @@
 /* SmartMCP Connect page: modern design system. */
 
 .smcp-connect-page {
-	--smcp-primary: #4f46e5;
-	--smcp-primary-hover: #4338ca;
-	--smcp-primary-light: #eef2ff;
-	--smcp-primary-border: #c7d2fe;
-	--smcp-success: #10b981;
-	--smcp-success-light: #ecfdf5;
-	--smcp-success-border: #a7f3d0;
-	--smcp-warning: #f59e0b;
-	--smcp-bg-page: #f8fafc;
+	--smcp-primary: #2f5bea;
+	--smcp-primary-hover: #234bd1;
+	--smcp-primary-light: #eef2fe;
+	--smcp-primary-border: #c7d4fb;
+	--smcp-success: #079455;
+	--smcp-success-light: #ecfdf3;
+	--smcp-success-border: #abefc6;
+	--smcp-warning: #f79009;
+	--smcp-bg-page: #f5f6f8;
 	--smcp-bg-card: #ffffff;
-	--smcp-text-main: #0f172a;
-	--smcp-text-muted: #64748b;
-	--smcp-border: #e2e8f0;
-	--smcp-border-hover: #cbd5e1;
+	--smcp-text-main: #101828;
+	--smcp-text-muted: #667085;
+	--smcp-border: #eaecf0;
+	--smcp-border-hover: #d0d5dd;
+	--cx-text-2: #344054;
+	--cx-faint: #98a2b3;
+	--cx-soft: #f5f6f8;
+	--cx-soft-2: #f9fafb;
 	--smcp-radius-sm: 6px;
 	--smcp-radius-md: 10px;
 	--smcp-radius-lg: 16px;
@@ -22,9 +26,10 @@
 	--smcp-shadow-md: 0 4px 6px -1px rgba( 0, 0, 0, 0.07 ), 0 2px 4px -2px rgba( 0, 0, 0, 0.05 );
 	--smcp-transition: all 0.2s cubic-bezier( 0.4, 0, 0.2, 1 );
 
-	max-width: 1000px;
-	margin-top: 12px;
+	max-width: 1440px;
+	margin-top: 20px;
 	color: var( --smcp-text-main );
+	-webkit-font-smoothing: antialiased;
 }
 
 /* Header */
@@ -1003,7 +1008,7 @@
 .smcp-cx {
 	--smcp-danger: #dc2626;
 	--smcp-warning-light: #fffbeb;
-	max-width: 880px;
+	max-width: 1440px;
 }
 
 .smcp-cx-muted {
@@ -1734,4 +1739,411 @@
 
 .smcp-cx-provider-hint {
 	margin: 10px 0;
+}
+
+
+/* ==========================================================================
+   Full-width layout, same design as Bulk Writer, Security and AI Providers:
+   one white surface, a rail with the server, site check and connected apps,
+   and a wide main column with the steps and the settings for AI clients.
+   ========================================================================== */
+
+.smcp-cx-shell {
+	display: grid;
+	grid-template-columns: 340px minmax( 0, 1fr );
+	align-items: start;
+	overflow: hidden;
+	border-radius: 20px;
+	background: #fff;
+	box-shadow: 0 1px 2px rgba( 16, 24, 40, 0.04 ), 0 12px 32px rgba( 16, 24, 40, 0.06 );
+}
+
+.smcp-cx-rail {
+	align-self: stretch;
+	padding: 24px;
+	border-right: 1px solid var( --smcp-border );
+	background: var( --cx-soft-2 );
+}
+
+.smcp-cx-main {
+	min-width: 0;
+	padding: 28px 36px 36px;
+}
+
+/* Rail cards. */
+.smcp-connect-page .smcp-cx-rail > section {
+	margin: 0 0 14px;
+	padding: 16px 18px;
+	border: 1px solid var( --smcp-border );
+	border-radius: 16px;
+	background: #fff;
+	box-shadow: none;
+}
+
+.smcp-connect-page .smcp-cx-rail > section:last-child {
+	margin-bottom: 0;
+}
+
+.smcp-connect-page .smcp-cx-power {
+	display: grid;
+	grid-template-columns: auto minmax( 0, 1fr ) auto;
+	align-items: center;
+	gap: 6px 12px;
+}
+
+.smcp-connect-page .smcp-cx-power.is-on {
+	border-color: var( --smcp-success-border );
+	background: var( --smcp-success-light );
+}
+
+.smcp-connect-page .smcp-cx-power.is-off {
+	border-color: #fecdca;
+	background: #fef3f2;
+}
+
+.smcp-connect-page .smcp-cx-power-save {
+	grid-column: 1 / -1;
+	font-size: 12.5px;
+}
+
+.smcp-connect-page .smcp-cx-power-save:empty {
+	display: none;
+}
+
+.smcp-connect-page .smcp-cx-ready .smcp-cx-checks {
+	gap: 8px;
+}
+
+.smcp-connect-page .smcp-cx-ready .smcp-cx-checks li {
+	font-size: 13px;
+	line-height: 1.45;
+}
+
+.smcp-connect-page .smcp-cx-ready-title {
+	font-size: 14px;
+}
+
+.smcp-connect-page #smcp-cx-connected h2 {
+	margin: 0 0 4px;
+	font-size: 15px;
+}
+
+.smcp-connect-page #smcp-cx-connected h3 {
+	margin: 18px 0 8px;
+	padding-top: 14px;
+	border-top: 1px solid var( --smcp-border );
+	color: var( --cx-faint );
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+.smcp-connect-page .smcp-cx-keylist {
+	margin: 12px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-connect-page .smcp-cx-keylist li {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 10px 0;
+	border-top: 1px solid var( --smcp-border );
+	font-size: 13px;
+}
+
+.smcp-connect-page .smcp-cx-keylist li:first-child {
+	border-top: 0;
+}
+
+.smcp-connect-page .smcp-cx-keylist li > div {
+	min-width: 0;
+}
+
+.smcp-connect-page .smcp-cx-keymeta {
+	display: block;
+	color: var( --smcp-text-muted );
+	font-size: 12px;
+}
+
+.smcp-connect-page .smcp-cx-keylist .smcp-cx-remove {
+	flex: none;
+	min-height: 30px;
+	padding: 0 10px;
+	border-color: transparent;
+	background: transparent;
+	color: #d92d20;
+	font-size: 12.5px;
+}
+
+.smcp-connect-page .smcp-cx-keylist .smcp-cx-remove:hover {
+	background: #fef3f2;
+}
+
+.smcp-connect-page .smcp-cx-recent {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	font-size: 12.5px;
+}
+
+.smcp-connect-page .smcp-cx-recent li {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 6px 0;
+}
+
+/* The steps: one card, steps split by hairlines. */
+.smcp-connect-page .smcp-cx-wizard {
+	margin-bottom: 24px;
+	border: 1px solid var( --smcp-border );
+	border-radius: 16px;
+}
+
+.smcp-connect-page .smcp-cx-wizard .smcp-cx-step {
+	margin: 0;
+	padding: 22px 26px;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	opacity: 1;
+}
+
+.smcp-connect-page .smcp-cx-wizard .smcp-cx-step + .smcp-cx-step {
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-connect-page .smcp-cx-wizard .smcp-cx-step.is-locked {
+	padding-top: 16px;
+	padding-bottom: 16px;
+	background: var( --cx-soft-2 );
+}
+
+.smcp-connect-page .smcp-cx-wizard .smcp-cx-step.is-locked:last-child {
+	border-radius: 0 0 16px 16px;
+}
+
+.smcp-connect-page .smcp-cx-step.is-locked .smcp-cx-step-title {
+	margin: 0;
+	color: var( --cx-faint );
+	font-size: 15px;
+}
+
+.smcp-connect-page .smcp-cx-step-title {
+	font-size: 17px;
+	letter-spacing: -0.01em;
+}
+
+.smcp-connect-page .smcp-cx-num {
+	border-radius: 8px;
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+}
+
+.smcp-connect-page .smcp-cx-step.is-locked .smcp-cx-num {
+	background: #eceef2;
+	color: var( --cx-faint );
+}
+
+.smcp-connect-page .smcp-cx-step.is-done .smcp-cx-num {
+	background: var( --smcp-success-light );
+	color: var( --smcp-success );
+}
+
+.smcp-connect-page .smcp-cx-group {
+	color: var( --cx-faint );
+	letter-spacing: 0.04em;
+}
+
+/* App choice. */
+.smcp-connect-page .smcp-cx-apps {
+	grid-template-columns: repeat( auto-fill, minmax( 230px, 1fr ) );
+}
+
+.smcp-connect-page .smcp-cx-app {
+	border-color: var( --smcp-border );
+	border-radius: 14px;
+}
+
+.smcp-connect-page .smcp-cx-app:hover {
+	border-color: var( --smcp-border-hover );
+	background: var( --cx-soft-2 );
+}
+
+.smcp-connect-page .smcp-cx-app.active {
+	border-color: var( --smcp-primary );
+	background: var( --smcp-primary-light );
+	box-shadow: inset 0 0 0 1px var( --smcp-primary );
+}
+
+.smcp-connect-page .smcp-cx-app-icon {
+	border-radius: 10px;
+	font-size: 12.5px;
+	letter-spacing: 0.02em;
+}
+
+.smcp-connect-page .smcp-cx-app-icon.is-tone-0 { background: #eef2fe; color: #2f5bea; }
+.smcp-connect-page .smcp-cx-app-icon.is-tone-1 { background: #fef6ee; color: #c4320a; }
+.smcp-connect-page .smcp-cx-app-icon.is-tone-2 { background: #ecfdf3; color: #067647; }
+.smcp-connect-page .smcp-cx-app-icon.is-tone-3 { background: #f4f3ff; color: #5925dc; }
+.smcp-connect-page .smcp-cx-app-icon.is-tone-4 { background: #fdf2fa; color: #c11574; }
+.smcp-connect-page .smcp-cx-app-icon.is-tone-5 { background: #f0f9ff; color: #026aa2; }
+
+.smcp-connect-page .smcp-cx-search {
+	min-height: 40px;
+	border: 1px solid transparent;
+	border-radius: 10px;
+	background: var( --cx-soft );
+	box-shadow: none;
+}
+
+.smcp-connect-page .smcp-cx-search:focus {
+	border-color: var( --smcp-primary );
+	background: #fff;
+	box-shadow: 0 0 0 4px var( --smcp-primary-light );
+	outline: none;
+}
+
+/* Sections below the steps (account, Pro features, advanced). */
+.smcp-connect-page .smcp-cx-main .smcp-connect-step-card,
+.smcp-connect-page .smcp-cx-main .smcp-cx-card {
+	margin: 0 0 24px;
+	padding: 24px 26px;
+	border: 1px solid var( --smcp-border );
+	border-radius: 16px;
+	box-shadow: none;
+}
+
+.smcp-connect-page .smcp-cx-main .smcp-connect-step-card:hover {
+	border-color: var( --smcp-border );
+	box-shadow: none;
+}
+
+.smcp-connect-page .smcp-cx-main > :last-child {
+	margin-bottom: 0;
+}
+
+.smcp-connect-page .smcp-cx-advanced > summary {
+	font-weight: 650;
+}
+
+/* Buttons and fields in the new palette. */
+.smcp-connect-page .smcp-btn {
+	border-radius: 10px;
+}
+
+.smcp-connect-page .smcp-btn-secondary {
+	border-color: transparent;
+	background: var( --cx-soft );
+	color: var( --cx-text-2 );
+}
+
+.smcp-connect-page .smcp-btn-secondary:hover {
+	border-color: transparent;
+	background: #eceef2;
+	color: var( --smcp-text-main );
+}
+
+.smcp-connect-page input[type="text"],
+.smcp-connect-page input[type="url"],
+.smcp-connect-page select {
+	border-color: transparent;
+	border-radius: 10px;
+	background-color: var( --cx-soft );
+	box-shadow: none;
+}
+
+.smcp-connect-page input[type="text"]:focus,
+.smcp-connect-page input[type="url"]:focus,
+.smcp-connect-page select:focus {
+	border-color: var( --smcp-primary );
+	background-color: #fff;
+	box-shadow: 0 0 0 4px var( --smcp-primary-light );
+	outline: none;
+}
+
+/* Small screens: the rail moves above the steps. */
+@media screen and ( max-width: 1100px ) {
+	.smcp-cx-shell {
+		grid-template-columns: minmax( 0, 1fr );
+	}
+
+	.smcp-cx-rail {
+		display: grid;
+		grid-template-columns: repeat( 2, minmax( 0, 1fr ) );
+		gap: 14px;
+		border-right: 0;
+		border-bottom: 1px solid var( --smcp-border );
+	}
+
+	.smcp-connect-page .smcp-cx-rail > section {
+		margin: 0;
+	}
+
+	.smcp-connect-page .smcp-cx-rail > .smcp-cx-power {
+		grid-column: 1 / -1;
+	}
+}
+
+@media screen and ( max-width: 782px ) {
+	.smcp-cx-rail {
+		grid-template-columns: minmax( 0, 1fr );
+		padding: 18px;
+	}
+
+	.smcp-cx-main {
+		padding: 20px 16px 24px;
+	}
+
+	.smcp-connect-page .smcp-cx-wizard .smcp-cx-step {
+		padding: 18px 16px;
+	}
+
+	.smcp-connect-page .smcp-cx-main .smcp-connect-step-card,
+	.smcp-connect-page .smcp-cx-main .smcp-cx-card {
+		padding: 18px 16px;
+	}
+}
+
+/* Pro feature switches follow the page colour. */
+.smcp-connect-page .smcp-pro-switch input:checked + .smcp-pro-slider {
+	background: var( --smcp-primary );
+}
+
+/* Phones: the steps come first; the server state is also in the page header. */
+@media screen and ( max-width: 782px ) {
+	.smcp-cx-main {
+		order: 1;
+	}
+
+	.smcp-cx-rail {
+		order: 2;
+		border-top: 1px solid var( --smcp-border );
+		border-bottom: 0;
+	}
+}
+
+/* Account options never push past the screen edge. */
+.smcp-connect-page .smcp-actor-options > * {
+	min-width: 0;
+}
+
+.smcp-connect-page .smcp-actor-option-head {
+	flex-wrap: wrap;
+}
+
+@media screen and ( max-width: 782px ) {
+	.smcp-connect-page .smcp-actor-row {
+		flex-wrap: wrap;
+	}
+
+	.smcp-connect-page .smcp-actor-row select,
+	.smcp-connect-page .smcp-actor-row .smcp-btn {
+		flex: 1 1 100%;
+	}
 }

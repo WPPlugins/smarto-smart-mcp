@@ -259,6 +259,10 @@
 		} );
 	}
 
+	// Pages that draw their forms with JavaScript (Pro Bulk Writer) call this after each redraw.
+	cfg.refresh = init;
+	window.smcpModelPicker = cfg;
+
 	if ( 'loading' === document.readyState ) {
 		document.addEventListener( 'DOMContentLoaded', init );
 	} else {

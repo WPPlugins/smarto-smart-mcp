@@ -64,22 +64,44 @@ class Audit_Log_Page {
 		if ( false === strpos( $hook, self::SLUG ) ) {
 			return;
 		}
-		wp_register_style( 'smart-mcp-audit', false, array(), SMART_MCP_VERSION );
-		wp_enqueue_style( 'smart-mcp-audit' );
-		wp_add_inline_style(
-			'smart-mcp-audit',
-			'.smcp-audit-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
-			.smcp-audit-table td{vertical-align:top}
-			.smcp-audit-table .column-when{width:150px}
-			.smcp-audit-table .column-status{width:90px}
-			.smcp-audit-status{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;background:#f0f0f1}
-			.smcp-audit-status.is-success{background:#edfaef;color:#00a32a}
-			.smcp-audit-status.is-error{background:#fcf0f1;color:#d63638}
-			.smcp-audit-status.is-blocked{background:#fcf9e8;color:#996800}
-			.smcp-audit-table pre{white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;background:#f6f7f7;padding:8px;margin:6px 0 0}
-			.smcp-audit-table summary{cursor:pointer;color:#2271b1}
-			.smcp-audit-clear{margin-top:28px;padding:16px;border:1px solid #dcdcde;background:#fff;max-width:640px}'
+		wp_enqueue_style( 'smart-mcp-audit', SMART_MCP_PLUGIN_URL . 'assets/admin/audit.css', array(), SMART_MCP_VERSION );
+	}
+
+	/**
+	 * One number in the rail.
+	 *
+	 * @param string $icon  Icon name.
+	 * @param string $label Label.
+	 * @param string $value Value.
+	 * @param string $url   Optional link that filters the list.
+	 */
+	private function figure( string $icon, string $label, string $value, string $url = '' ): void {
+		$paths = array(
+			'list'   => '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+			'tool'   => '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9Z"/>',
+			'chat'   => '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/>',
+			'alert'  => '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+			'clock'  => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+			'shield' => '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6Z"/><path d="m9 9 6 6M15 9l-6 6"/>',
 		);
+		$svg   = '<svg class="smcp-al-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' . wp_kses(
+			$paths[ $icon ],
+			array(
+				'path'   => array( 'd' => true ),
+				'circle' => array(
+					'cx' => true,
+					'cy' => true,
+					'r'  => true,
+				),
+			)
+		) . '</svg>';
+		$body  = '<div><span>' . esc_html( $label ) . '</span><strong>' . esc_html( $value ) . '</strong></div>';
+
+		if ( '' !== $url ) {
+			echo '<a class="smcp-al-figure" href="' . esc_url( $url ) . '">' . $svg . $body . '</a>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Both parts are escaped above.
+			return;
+		}
+		echo '<div class="smcp-al-figure">' . $svg . $body . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Both parts are escaped above.
 	}
 
 	/**
@@ -138,10 +160,18 @@ class Audit_Log_Page {
 			add_query_arg( array_merge( array( 'action' => self::EXPORT_ACTION ), $query ), admin_url( 'admin-post.php' ) ),
 			self::EXPORT_ACTION
 		);
+		$base_url    = admin_url( 'admin.php?page=' . self::SLUG );
+		$all_count   = $query ? $logger->count() : $total;
+		$tool_count  = $logger->count( array( 'type' => 'tool' ) );
+		$chat_count  = $logger->count( array( 'type' => 'chat' ) );
+		$error_count = $logger->count( array( 'status' => 'error' ) );
+		$block_count = $logger->count( array( 'status' => 'blocked' ) );
+		$latest      = $query ? $logger->query( array( 'limit' => 1 ) ) : array_slice( $rows, 0, 1 );
+		$first       = $total ? ( $paged - 1 ) * self::PER_PAGE + 1 : 0;
+		$last        = ( $paged - 1 ) * self::PER_PAGE + count( $rows );
 		?>
-		<div class="wrap">
+		<div class="wrap smcp-audit-page">
 			<hr class="wp-header-end">
-			<p class="smcp-audit-tools"><a class="button" href="<?php echo esc_url( $export_url ); ?>"><?php esc_html_e( 'Export CSV', 'smarto-smart-mcp' ); ?></a></p>
 
 			<?php
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only notice after a redirect.
@@ -155,120 +185,182 @@ class Audit_Log_Page {
 				</p></div>
 			<?php endif; ?>
 
-			<form method="get" class="smcp-audit-filters">
-				<input type="hidden" name="page" value="<?php echo esc_attr( self::SLUG ); ?>">
-				<label class="screen-reader-text" for="smcp-audit-type"><?php esc_html_e( 'Type', 'smarto-smart-mcp' ); ?></label>
-				<select name="type" id="smcp-audit-type">
-					<option value=""><?php esc_html_e( 'All entries', 'smarto-smart-mcp' ); ?></option>
-					<option value="tool" <?php selected( $filters['type'], 'tool' ); ?>><?php esc_html_e( 'Tool calls', 'smarto-smart-mcp' ); ?></option>
-					<option value="chat" <?php selected( $filters['type'], 'chat' ); ?>><?php esc_html_e( 'Chat messages', 'smarto-smart-mcp' ); ?></option>
-				</select>
-				<label class="screen-reader-text" for="smcp-audit-tool"><?php esc_html_e( 'Tool', 'smarto-smart-mcp' ); ?></label>
-				<select name="tool" id="smcp-audit-tool">
-					<option value=""><?php esc_html_e( 'All tools', 'smarto-smart-mcp' ); ?></option>
-					<?php foreach ( $tools as $tool ) : ?>
-						<option value="<?php echo esc_attr( $tool ); ?>" <?php selected( $filters['tool'], $tool ); ?>><?php echo esc_html( $tool ); ?></option>
-					<?php endforeach; ?>
-				</select>
-				<label class="screen-reader-text" for="smcp-audit-status"><?php esc_html_e( 'Status', 'smarto-smart-mcp' ); ?></label>
-				<select name="status" id="smcp-audit-status">
-					<option value=""><?php esc_html_e( 'All statuses', 'smarto-smart-mcp' ); ?></option>
-					<?php foreach ( self::STATUSES as $status ) : ?>
-						<option value="<?php echo esc_attr( $status ); ?>" <?php selected( $filters['status'], $status ); ?>><?php echo esc_html( ucfirst( $status ) ); ?></option>
-					<?php endforeach; ?>
-				</select>
-				<button type="submit" class="button"><?php esc_html_e( 'Filter', 'smarto-smart-mcp' ); ?></button>
-				<span class="displaying-num">
+			<div class="smcp-al-app">
+				<aside class="smcp-al-rail" aria-label="<?php esc_attr_e( 'Log summary', 'smarto-smart-mcp' ); ?>">
+					<div class="smcp-al-rail-title"><?php esc_html_e( 'Log summary', 'smarto-smart-mcp' ); ?></div>
 					<?php
-					/* translators: %s: number of log entries. */
-					echo esc_html( sprintf( _n( '%s entry', '%s entries', $total, 'smarto-smart-mcp' ), number_format_i18n( $total ) ) );
-					?>
-				</span>
-			</form>
-
-			<table class="widefat striped smcp-audit-table">
-				<thead>
-					<tr>
-						<th scope="col" class="column-when"><?php esc_html_e( 'When', 'smarto-smart-mcp' ); ?></th>
-						<th scope="col"><?php esc_html_e( 'User', 'smarto-smart-mcp' ); ?></th>
-						<th scope="col"><?php esc_html_e( 'Activity', 'smarto-smart-mcp' ); ?></th>
-						<th scope="col" class="column-status"><?php esc_html_e( 'Status', 'smarto-smart-mcp' ); ?></th>
-						<th scope="col"><?php esc_html_e( 'Details', 'smarto-smart-mcp' ); ?></th>
-					</tr>
-				</thead>
-				<tbody>
-					<?php if ( ! $rows ) : ?>
-						<tr><td colspan="5"><?php esc_html_e( 'No log entries yet. Activity appears here as soon as the AI is used.', 'smarto-smart-mcp' ); ?></td></tr>
-					<?php endif; ?>
-					<?php foreach ( $rows as $row ) : ?>
-						<?php
-						$is_tool = ! empty( $row->tool );
-						$status  = (string) $row->status;
-						$model   = trim( (string) $row->provider . ' ' . (string) $row->model );
-						?>
-						<tr>
-							<td class="column-when"><?php echo esc_html( mysql2date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (string) $row->created_at ) ); ?></td>
-							<td><?php echo esc_html( $this->user_label( (int) $row->user_id ) ); ?></td>
-							<td>
-								<?php if ( $is_tool ) : ?>
-									<strong><?php echo esc_html( (string) $row->tool ); ?></strong>
-								<?php else : ?>
-									<strong><?php esc_html_e( 'Chat message', 'smarto-smart-mcp' ); ?></strong>
-									<br><?php echo esc_html( wp_trim_words( (string) $row->prompt, 20 ) ); ?>
-								<?php endif; ?>
-								<?php if ( '' !== $model ) : ?>
-									<br><span class="description"><?php echo esc_html( $model ); ?></span>
-								<?php endif; ?>
-							</td>
-							<td class="column-status"><span class="smcp-audit-status is-<?php echo esc_attr( $status ); ?>"><?php echo esc_html( ucfirst( $status ) ); ?></span></td>
-							<td>
-								<?php if ( $is_tool && ( $row->parameters || $row->result ) ) : ?>
-									<details>
-										<summary><?php esc_html_e( 'Parameters and result', 'smarto-smart-mcp' ); ?></summary>
-										<?php if ( $row->parameters ) : ?>
-											<pre><?php echo esc_html( $this->pretty( $row->parameters ) ); ?></pre>
-										<?php endif; ?>
-										<?php if ( $row->result ) : ?>
-											<pre><?php echo esc_html( $this->pretty( $row->result ) ); ?></pre>
-										<?php endif; ?>
-									</details>
-								<?php elseif ( ! $is_tool && $row->prompt ) : ?>
-									<details>
-										<summary><?php esc_html_e( 'Full message', 'smarto-smart-mcp' ); ?></summary>
-										<pre><?php echo esc_html( $this->pretty( $row->prompt ) ); ?></pre>
-									</details>
-								<?php endif; ?>
-							</td>
-						</tr>
-					<?php endforeach; ?>
-				</tbody>
-			</table>
-
-			<?php if ( $pages > 1 ) : ?>
-				<div class="tablenav bottom"><div class="tablenav-pages">
-					<?php
-					echo wp_kses_post(
-						(string) paginate_links(
-							array(
-								'base'    => add_query_arg( 'paged', '%#%' ),
-								'format'  => '',
-								'current' => $paged,
-								'total'   => $pages,
-							)
-						)
+					$this->figure( 'list', __( 'All entries', 'smarto-smart-mcp' ), number_format_i18n( $all_count ), $base_url );
+					$this->figure( 'tool', __( 'Tool calls', 'smarto-smart-mcp' ), number_format_i18n( $tool_count ), add_query_arg( 'type', 'tool', $base_url ) );
+					$this->figure( 'chat', __( 'Chat messages', 'smarto-smart-mcp' ), number_format_i18n( $chat_count ), add_query_arg( 'type', 'chat', $base_url ) );
+					$this->figure( 'alert', __( 'Errors', 'smarto-smart-mcp' ), number_format_i18n( $error_count ), $error_count ? add_query_arg( 'status', 'error', $base_url ) : '' );
+					$this->figure( 'shield', __( 'Blocked', 'smarto-smart-mcp' ), number_format_i18n( $block_count ), $block_count ? add_query_arg( 'status', 'blocked', $base_url ) : '' );
+					$this->figure(
+						'clock',
+						__( 'Last activity', 'smarto-smart-mcp' ),
+						$latest
+							/* translators: %s: time since the last log entry, such as "5 mins". */
+							? sprintf( __( '%s ago', 'smarto-smart-mcp' ), human_time_diff( (int) mysql2date( 'U', (string) $latest[0]->created_at ), (int) current_time( 'timestamp' ) ) ) // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- created_at is stored in site time.
+							: __( 'Nothing yet', 'smarto-smart-mcp' )
 					);
 					?>
-				</div></div>
-			<?php endif; ?>
 
-			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="smcp-audit-clear">
-				<h2><?php esc_html_e( 'Clear the log', 'smarto-smart-mcp' ); ?></h2>
-				<p><?php esc_html_e( 'Permanently delete all log entries. Export a CSV first if you need a copy.', 'smarto-smart-mcp' ); ?></p>
-				<input type="hidden" name="action" value="<?php echo esc_attr( self::CLEAR_ACTION ); ?>">
-				<?php wp_nonce_field( self::CLEAR_ACTION ); ?>
-				<label><input type="checkbox" name="confirm" value="1" required> <?php esc_html_e( 'I understand this cannot be undone.', 'smarto-smart-mcp' ); ?></label>
-				<button type="submit" class="button button-link-delete"><?php esc_html_e( 'Delete all entries', 'smarto-smart-mcp' ); ?></button>
-			</form>
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="smcp-audit-clear">
+						<h2><?php esc_html_e( 'Clear the log', 'smarto-smart-mcp' ); ?></h2>
+						<p><?php esc_html_e( 'Permanently delete all log entries. Export a CSV first if you need a copy.', 'smarto-smart-mcp' ); ?></p>
+						<input type="hidden" name="action" value="<?php echo esc_attr( self::CLEAR_ACTION ); ?>">
+						<?php wp_nonce_field( self::CLEAR_ACTION ); ?>
+						<label class="smcp-al-check"><input type="checkbox" name="confirm" value="1" required> <span><?php esc_html_e( 'I understand this cannot be undone.', 'smarto-smart-mcp' ); ?></span></label>
+						<button type="submit" class="smcp-al-btn is-danger" <?php disabled( 0, $all_count ); ?>><?php esc_html_e( 'Delete all entries', 'smarto-smart-mcp' ); ?></button>
+					</form>
+				</aside>
+
+				<div class="smcp-al-main">
+					<div class="smcp-al-top">
+						<div>
+							<h2><?php esc_html_e( 'Activity', 'smarto-smart-mcp' ); ?></h2>
+							<p class="displaying-num">
+								<?php
+								if ( $total ) {
+									echo esc_html(
+										sprintf(
+											/* translators: 1: first entry shown, 2: last entry shown, 3: number of entries. */
+											__( 'Showing %1$s to %2$s of %3$s', 'smarto-smart-mcp' ),
+											number_format_i18n( $first ),
+											number_format_i18n( $last ),
+											number_format_i18n( $total )
+										)
+									);
+								} else {
+									/* translators: %s: number of log entries. */
+									echo esc_html( sprintf( _n( '%s entry', '%s entries', $total, 'smarto-smart-mcp' ), number_format_i18n( $total ) ) );
+								}
+								?>
+							</p>
+						</div>
+						<a class="smcp-al-btn smcp-audit-tools" href="<?php echo esc_url( $export_url ); ?>">
+							<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+							<?php $query ? esc_html_e( 'Export filtered CSV', 'smarto-smart-mcp' ) : esc_html_e( 'Export CSV', 'smarto-smart-mcp' ); ?>
+						</a>
+					</div>
+
+					<form method="get" class="smcp-audit-filters">
+						<input type="hidden" name="page" value="<?php echo esc_attr( self::SLUG ); ?>">
+						<label class="screen-reader-text" for="smcp-audit-type"><?php esc_html_e( 'Type', 'smarto-smart-mcp' ); ?></label>
+						<select name="type" id="smcp-audit-type">
+							<option value=""><?php esc_html_e( 'All entries', 'smarto-smart-mcp' ); ?></option>
+							<option value="tool" <?php selected( $filters['type'], 'tool' ); ?>><?php esc_html_e( 'Tool calls', 'smarto-smart-mcp' ); ?></option>
+							<option value="chat" <?php selected( $filters['type'], 'chat' ); ?>><?php esc_html_e( 'Chat messages', 'smarto-smart-mcp' ); ?></option>
+						</select>
+						<label class="screen-reader-text" for="smcp-audit-tool"><?php esc_html_e( 'Tool', 'smarto-smart-mcp' ); ?></label>
+						<select name="tool" id="smcp-audit-tool">
+							<option value=""><?php esc_html_e( 'All tools', 'smarto-smart-mcp' ); ?></option>
+							<?php foreach ( $tools as $tool ) : ?>
+								<option value="<?php echo esc_attr( $tool ); ?>" <?php selected( $filters['tool'], $tool ); ?>><?php echo esc_html( $tool ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<label class="screen-reader-text" for="smcp-audit-status"><?php esc_html_e( 'Status', 'smarto-smart-mcp' ); ?></label>
+						<select name="status" id="smcp-audit-status">
+							<option value=""><?php esc_html_e( 'All statuses', 'smarto-smart-mcp' ); ?></option>
+							<?php foreach ( self::STATUSES as $status ) : ?>
+								<option value="<?php echo esc_attr( $status ); ?>" <?php selected( $filters['status'], $status ); ?>><?php echo esc_html( ucfirst( $status ) ); ?></option>
+							<?php endforeach; ?>
+						</select>
+						<button type="submit" class="smcp-al-btn is-primary"><?php esc_html_e( 'Filter', 'smarto-smart-mcp' ); ?></button>
+						<?php if ( $query ) : ?>
+							<a class="smcp-al-reset" href="<?php echo esc_url( $base_url ); ?>"><?php esc_html_e( 'Clear filters', 'smarto-smart-mcp' ); ?></a>
+						<?php endif; ?>
+					</form>
+
+					<table class="smcp-audit-table">
+						<thead>
+							<tr>
+								<th scope="col" class="column-when"><?php esc_html_e( 'When', 'smarto-smart-mcp' ); ?></th>
+								<th scope="col" class="column-user"><?php esc_html_e( 'User', 'smarto-smart-mcp' ); ?></th>
+								<th scope="col"><?php esc_html_e( 'Activity', 'smarto-smart-mcp' ); ?></th>
+								<th scope="col" class="column-status"><?php esc_html_e( 'Status', 'smarto-smart-mcp' ); ?></th>
+							</tr>
+						</thead>
+						<tbody>
+							<?php if ( ! $rows ) : ?>
+								<tr class="smcp-al-empty"><td colspan="4">
+									<?php
+									if ( $query ) {
+										esc_html_e( 'No entries match these filters.', 'smarto-smart-mcp' );
+									} else {
+										esc_html_e( 'No log entries yet. Activity appears here as soon as the AI is used.', 'smarto-smart-mcp' );
+									}
+									?>
+								</td></tr>
+							<?php endif; ?>
+							<?php foreach ( $rows as $row ) : ?>
+								<?php
+								$is_tool = ! empty( $row->tool );
+								$status  = (string) $row->status;
+								$model   = trim( (string) $row->provider . ' ' . (string) $row->model );
+								?>
+								<tr>
+									<td class="column-when">
+										<span class="smcp-al-date"><?php echo esc_html( mysql2date( get_option( 'date_format' ), (string) $row->created_at ) ); ?></span>
+										<span class="smcp-al-time"><?php echo esc_html( mysql2date( get_option( 'time_format' ), (string) $row->created_at ) ); ?></span>
+									</td>
+									<td class="column-user"><?php echo esc_html( $this->user_label( (int) $row->user_id ) ); ?></td>
+									<td class="column-activity">
+										<?php if ( $is_tool ) : ?>
+											<strong class="smcp-al-tool"><?php echo esc_html( (string) $row->tool ); ?></strong>
+										<?php else : ?>
+											<strong><?php esc_html_e( 'Chat message', 'smarto-smart-mcp' ); ?></strong>
+											<span class="smcp-al-prompt"><?php echo esc_html( wp_trim_words( (string) $row->prompt, 20 ) ); ?></span>
+										<?php endif; ?>
+										<?php if ( '' !== $model ) : ?>
+											<span class="smcp-al-model"><?php echo esc_html( $model ); ?></span>
+										<?php endif; ?>
+										<?php if ( $is_tool && ( $row->parameters || $row->result ) ) : ?>
+											<details>
+												<summary><?php esc_html_e( 'Parameters and result', 'smarto-smart-mcp' ); ?></summary>
+												<?php if ( $row->parameters ) : ?>
+													<div class="smcp-al-pre-label"><?php esc_html_e( 'Parameters', 'smarto-smart-mcp' ); ?></div>
+													<pre><?php echo esc_html( $this->pretty( $row->parameters ) ); ?></pre>
+												<?php endif; ?>
+												<?php if ( $row->result ) : ?>
+													<div class="smcp-al-pre-label"><?php esc_html_e( 'Result', 'smarto-smart-mcp' ); ?></div>
+													<pre><?php echo esc_html( $this->pretty( $row->result ) ); ?></pre>
+												<?php endif; ?>
+											</details>
+										<?php elseif ( ! $is_tool && $row->prompt ) : ?>
+											<details>
+												<summary><?php esc_html_e( 'Full message', 'smarto-smart-mcp' ); ?></summary>
+												<pre><?php echo esc_html( $this->pretty( $row->prompt ) ); ?></pre>
+											</details>
+										<?php endif; ?>
+									</td>
+									<td class="column-status"><span class="smcp-audit-status is-<?php echo esc_attr( $status ); ?>"><?php echo esc_html( ucfirst( $status ) ); ?></span></td>
+								</tr>
+							<?php endforeach; ?>
+						</tbody>
+					</table>
+
+					<?php if ( $pages > 1 ) : ?>
+						<nav class="smcp-al-pages" aria-label="<?php esc_attr_e( 'Log pages', 'smarto-smart-mcp' ); ?>">
+							<?php
+							echo wp_kses_post(
+								(string) paginate_links(
+									array(
+										'base'      => add_query_arg( 'paged', '%#%' ),
+										'format'    => '',
+										'current'   => $paged,
+										'total'     => $pages,
+										'end_size'  => 1,
+										'mid_size'  => 1,
+										'prev_text' => __( 'Previous', 'smarto-smart-mcp' ),
+										'next_text' => __( 'Next', 'smarto-smart-mcp' ),
+									)
+								)
+							);
+							?>
+						</nav>
+					<?php endif; ?>
+				</div>
+			</div>
 		</div>
 		<?php
 	}
