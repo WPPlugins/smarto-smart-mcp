@@ -32,6 +32,10 @@ delete_option( 'smartmcp_undo_sessions' );
 delete_option( 'smartmcp_mcp_keys' );
 delete_option( 'smartmcp_mcp_key_usage' );
 delete_option( 'smartmcp_mcp_activity' );
+delete_option( 'smartmcp_mcp_requests' );
+delete_option( 'smartmcp_mcp_tool_lists' );
 
 // Remove restore points saved for undo.
 delete_post_meta_by_key( '_smartmcp_undo' );
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Removing this plugin's own per-post undo options on uninstall.
+$wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE option_name LIKE %s', $wpdb->options, $wpdb->esc_like( 'smartmcp_undo_p' ) . '%' ) );

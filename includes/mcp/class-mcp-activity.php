@@ -22,6 +22,8 @@ class Mcp_Activity {
 
 	private const MAX_EVENTS = 20;
 
+	private const COUNT_OPTION = 'smartmcp_mcp_requests';
+
 	/**
 	 * Methods that are always recorded: the handshake and the tool list are
 	 * what prove a new connection works.
@@ -64,6 +66,42 @@ class Mcp_Activity {
 		);
 
 		update_option( self::OPTION, array_slice( $events, 0, self::MAX_EVENTS ), false );
+	}
+
+	/**
+	 * Count one request for a credential today. Only POST requests reach
+	 * this (GET streams get a 405 first), so a working app adds one small
+	 * write per request, like its audit log entries.
+	 *
+	 * @param string $credential Credential id.
+	 */
+	public static function count( string $credential ): void {
+		$counts = get_option( self::COUNT_OPTION, array() );
+		$counts = is_array( $counts ) ? $counts : array();
+		$today  = gmdate( 'Ymd' );
+		$row    = $counts[ $credential ] ?? array();
+		if ( ( $row['day'] ?? '' ) !== $today ) {
+			$row = array(
+				'day'   => $today,
+				'count' => 0,
+			);
+		}
+		++$row['count'];
+		$counts[ $credential ] = $row;
+		// Keep the option small: drop credentials with no requests today.
+		$counts = array_filter( $counts, static fn( $r ) => is_array( $r ) && ( $r['day'] ?? '' ) === $today );
+		update_option( self::COUNT_OPTION, $counts, false );
+	}
+
+	/**
+	 * Requests today for a credential.
+	 *
+	 * @param string $credential Credential id.
+	 */
+	public static function today( string $credential ): int {
+		$counts = get_option( self::COUNT_OPTION, array() );
+		$row    = is_array( $counts ) ? ( $counts[ $credential ] ?? array() ) : array();
+		return ( $row['day'] ?? '' ) === gmdate( 'Ymd' ) ? (int) $row['count'] : 0;
 	}
 
 	/**

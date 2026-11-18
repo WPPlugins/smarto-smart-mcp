@@ -227,6 +227,10 @@ class Rest_Settings_Controller extends Rest_Base {
 
 		Settings::get_instance()->update_from_array( $body );
 
+		if ( ! empty( $body['mcp_oauth_enabled'] ) ) {
+			( new OAuth_Manager() )->ensure_client();
+		}
+
 		$key_manager = Api_Key_Manager::get_instance();
 
 		// Save a provider API key if provided (write-only).

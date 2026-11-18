@@ -291,13 +291,30 @@ class Mcp_Server {
 		}
 
 		if ( Permission_Checker::REQUIRES_APPROVAL === $decision['status'] ) {
+			$approved = Approval_Manager::take_result( (int) $user->ID, $name, $args );
+			if ( null !== $approved ) {
+				$approved['approved_earlier'] = __( 'An administrator approved this request and it already ran. This is its result; it did not run again.', 'smarto-smart-mcp' );
+				return array(
+					'content' => array(
+						array(
+							'type' => 'text',
+							'text' => wp_json_encode( $approved ),
+						),
+					),
+					'isError' => empty( $approved['success'] ),
+				);
+			}
+
 			$approvals   = new Approval_Manager();
-			$approval_id = $approvals->create( (int) $user->ID, $name, $args );
+			$approval_id = $approvals->find_pending( (int) $user->ID, $name, $args );
+			if ( ! $approval_id ) {
+				$approval_id = $approvals->create( (int) $user->ID, $name, $args );
+			}
 
 			return array(
 				'error' => array(
 					'code'    => -32001,
-					'message' => __( 'This action needs approval from an administrator. Tell the user to approve it in Smart MCP > Settings > Waiting for approval. Once approved it runs automatically; do not call the tool again.', 'smarto-smart-mcp' ),
+					'message' => __( 'This action needs approval from an administrator. Tell the user to approve it in Smart MCP > Settings > Waiting for approval. Once approved it runs automatically, once. To get the result after the user approves, call the tool again with exactly the same arguments; it will not run twice.', 'smarto-smart-mcp' ),
 					'data'    => array( 'approval_id' => $approval_id ),
 				),
 			);
@@ -375,11 +392,11 @@ class Mcp_Server {
 	public static function capability_hint( \WP_User $user, string $capability ): string {
 		$roles = implode( ', ', array_map( 'ucfirst', (array) $user->roles ) );
 		if ( ! $user->exists() ) {
-			return __( 'No WordPress account is available for AI clients. An administrator can create one under Smart MCP > Connect > Account used by AI clients.', 'smarto-smart-mcp' );
+			return __( 'No WordPress account is available for AI clients. An administrator can choose or create one under Smart MCP > Connect > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' );
 		}
 		return sprintf(
 			/* translators: 1: user display name, 2: role names, 3: capability name. */
-			__( 'Permission denied. AI clients act as the WordPress user "%1$s" (%2$s), who does not have the "%3$s" capability needed for this tool. An administrator can choose an Editor account under Smart MCP > Connect > Account used by AI clients.', 'smarto-smart-mcp' ),
+			__( 'Permission denied. AI clients act as the WordPress user "%1$s" (%2$s), who does not have the "%3$s" capability needed for this tool. An administrator can choose an Editor account under Smart MCP > Connect > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' ),
 			$user->display_name,
 			'' !== $roles ? $roles : __( 'no role', 'smarto-smart-mcp' ),
 			$capability

@@ -69,7 +69,8 @@ public function check( Tool_Interface $tool, array $args, WP_User $user, ?string
 
 	$policy = $policy_override ?? (string) $settings->get( 'permission_policy', 'standard' );
 	$allow_critical = $critical_override ?? ! empty( $settings->get( 'allow_critical', 0 ) );
-	$risk   = $tool->get_risk_level();
+	// Some tools are riskier for some arguments only (rest_api: GET reads vs writes).
+	$risk   = method_exists( $tool, 'get_risk_for_args' ) ? (string) $tool->get_risk_for_args( $args ) : $tool->get_risk_level();
 
 	// Critical tools require the explicit allow_critical setting.
 	if ( Tool_Interface::RISK_CRITICAL === $risk && ! $allow_critical ) {

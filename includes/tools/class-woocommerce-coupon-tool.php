@@ -120,6 +120,25 @@ class WooCommerce_Coupon_Tool extends Abstract_Tool {
 					'items'       => array( 'type' => 'integer' ),
 					'description' => __( 'Product IDs the coupon applies to.', 'smarto-smart-mcp' ),
 				),
+				'product_categories' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'string' ),
+					'description' => __( 'Product category names or ids the coupon is limited to.', 'smarto-smart-mcp' ),
+				),
+				'excluded_product_categories' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'string' ),
+					'description' => __( 'Product category names or ids the coupon does not apply to.', 'smarto-smart-mcp' ),
+				),
+				'email_restrictions' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'string' ),
+					'description' => __( 'Only these customer emails may use the coupon (wildcards like *@company.com allowed).', 'smarto-smart-mcp' ),
+				),
+				'limit_usage_to_x_items' => array(
+					'type'        => 'integer',
+					'description' => __( 'Apply the discount to at most this many items.', 'smarto-smart-mcp' ),
+				),
 				'excluded_product_ids' => array(
 					'type'        => 'array',
 					'items'       => array( 'type' => 'integer' ),
@@ -144,6 +163,12 @@ class WooCommerce_Coupon_Tool extends Abstract_Tool {
 		}
 
 		$action = $arguments['action'] ?? '';
+
+		// Models often give the code instead of the id.
+		if ( empty( $arguments['id'] ) && ! empty( $arguments['code'] ) && in_array( $action, array( 'get', 'update', 'delete' ), true ) ) {
+			$arguments['id'] = wc_get_coupon_id_by_code( (string) $arguments['code'] );
+			unset( $arguments['code'] );
+		}
 
 		return match ( $action ) {
 			'list'   => $this->list_coupons( $arguments ),
@@ -294,6 +319,11 @@ class WooCommerce_Coupon_Tool extends Abstract_Tool {
 			$coupon->set_excluded_product_ids( WooCommerce_Helper::sanitize_ids( $args['excluded_product_ids'] ) );
 		}
 
+		$extra_error = $this->apply_extra( $coupon, $args );
+		if ( '' !== $extra_error ) {
+			return $this->error( $extra_error );
+		}
+
 		$coupon_id = $coupon->save();
 
 		if ( ! $coupon_id ) {
@@ -359,12 +389,57 @@ class WooCommerce_Coupon_Tool extends Abstract_Tool {
 			}
 		}
 
+		$extra_error = $this->apply_extra( $coupon, $args );
+		if ( '' !== $extra_error ) {
+			return $this->error( $extra_error );
+		}
+
 		$coupon->save();
 
 		return $this->success( array(
 			'coupon'  => WooCommerce_Helper::format_coupon( new \WC_Coupon( $id ) ),
 			'updated' => true,
 		) );
+	}
+
+	/**
+	 * Category limits, allowed emails and the item limit.
+	 *
+	 * @param \WC_Coupon           $coupon Coupon.
+	 * @param array<string, mixed> $args   Arguments.
+	 * @return string Error message, or ''.
+	 */
+	private function apply_extra( \WC_Coupon $coupon, array $args ): string {
+		foreach ( array( 'product_categories', 'excluded_product_categories' ) as $field ) {
+			if ( ! isset( $args[ $field ] ) || ! is_array( $args[ $field ] ) ) {
+				continue;
+			}
+			$ids = array();
+			foreach ( $args[ $field ] as $ref ) {
+				$ref  = trim( (string) $ref );
+				$term = ctype_digit( $ref ) ? get_term( (int) $ref, 'product_cat' ) : get_term_by( 'name', $ref, 'product_cat' );
+				if ( ! $term || is_wp_error( $term ) ) {
+					$term = get_term_by( 'slug', sanitize_title( $ref ), 'product_cat' );
+				}
+				if ( ! $term || is_wp_error( $term ) ) {
+					/* translators: %s: category. */
+					return sprintf( __( 'Product category "%s" does not exist.', 'smarto-smart-mcp' ), sanitize_text_field( $ref ) );
+				}
+				$ids[] = (int) $term->term_id;
+			}
+			$setter = 'set_' . $field;
+			$coupon->$setter( $ids );
+		}
+		if ( isset( $args['email_restrictions'] ) ) {
+			$emails = is_array( $args['email_restrictions'] ) ? $args['email_restrictions'] : preg_split( '/[\s,;]+/', (string) $args['email_restrictions'] );
+			// "@example.com" means everyone at that domain.
+			$emails = array_map( static fn( $e ) => 0 === strpos( trim( (string) $e ), '@' ) ? '*' . trim( (string) $e ) : trim( (string) $e ), (array) $emails );
+			$coupon->set_email_restrictions( array_values( array_filter( array_map( static fn( $e ) => strtolower( sanitize_text_field( $e ) ), $emails ) ) ) );
+		}
+		if ( isset( $args['limit_usage_to_x_items'] ) ) {
+			$coupon->set_limit_usage_to_x_items( max( 0, (int) $args['limit_usage_to_x_items'] ) ?: null );
+		}
+		return '';
 	}
 
 	/**

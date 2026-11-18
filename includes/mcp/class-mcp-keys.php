@@ -56,6 +56,7 @@ class Mcp_Keys {
 				'created'   => (int) $key['created'],
 				'last_used' => (int) ( $usage[ $id ]['time'] ?? 0 ),
 				'client'    => (string) ( $usage[ $id ]['client'] ?? '' ),
+				'today'     => Mcp_Activity::today( 'key:' . $id ),
 			);
 		}
 
@@ -67,6 +68,7 @@ class Mcp_Keys {
 				'created'   => 0,
 				'last_used' => (int) ( $usage[ self::LEGACY_ID ]['time'] ?? 0 ),
 				'client'    => (string) ( $usage[ self::LEGACY_ID ]['client'] ?? '' ),
+				'today'     => Mcp_Activity::today( 'key:' . self::LEGACY_ID ),
 			);
 		}
 
@@ -108,6 +110,23 @@ class Mcp_Keys {
 			'id'    => $id,
 			'plain' => $plain,
 		);
+	}
+
+	/**
+	 * Give a key a new name. The key itself does not change, so apps keep working.
+	 *
+	 * @param string $id   Key id.
+	 * @param string $name New name.
+	 */
+	public static function rename( string $id, string $name ): bool {
+		$name = substr( trim( sanitize_text_field( $name ) ), 0, 80 );
+		$keys = self::stored();
+		if ( '' === $name || ! isset( $keys[ $id ] ) ) {
+			return false;
+		}
+		$keys[ $id ]['name'] = $name;
+		update_option( self::OPTION, $keys, true );
+		return true;
 	}
 
 	/**

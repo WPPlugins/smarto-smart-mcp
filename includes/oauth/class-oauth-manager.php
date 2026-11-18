@@ -90,6 +90,17 @@ class OAuth_Manager {
 	}
 
 	/**
+	 * Create the plugin's client id when browser sign-in is turned on without
+	 * one, so the OAuth server is actually set up. Apps register their own
+	 * clients (dynamic registration), so the generated secret is not needed.
+	 */
+	public function ensure_client(): void {
+		if ( '' === (string) Settings::get_instance()->get( 'mcp_oauth_client_id', '' ) ) {
+			$this->generate_client_credentials();
+		}
+	}
+
+	/**
 	 * Generate the plugin's OAuth client id + secret (secret returned in
 	 * plaintext once; only the hash is stored).
 	 *

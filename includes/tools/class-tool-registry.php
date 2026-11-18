@@ -163,6 +163,23 @@ class Tool_Registry {
 	}
 
 	/**
+	 * Short hash of the tool list external AI clients get. It changes when an
+	 * update or a Pro feature switch adds, removes or changes a tool.
+	 *
+	 * @param array<int, array<string, mixed>>|null $definitions Definitions already built, if any.
+	 */
+	public function external_fingerprint( ?array $definitions = null ): string {
+		if ( null === $definitions ) {
+			$channel       = $this->channel;
+			$this->channel = 'external';
+			$definitions   = $this->to_mcp_definitions();
+			$this->channel = $channel;
+		}
+
+		return substr( md5( (string) wp_json_encode( $definitions ) ), 0, 12 );
+	}
+
+	/**
 	 * Normalize a parameter schema for JSON encoding.
 	 *
 	 * JSON Schema requires `properties` to be an object, but PHP encodes an

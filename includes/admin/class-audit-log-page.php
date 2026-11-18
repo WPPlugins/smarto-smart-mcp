@@ -25,6 +25,7 @@ class Audit_Log_Page {
 	private const PER_PAGE      = 25;
 	private const EXPORT_ACTION = 'smartmcp_audit_export';
 	private const CLEAR_ACTION  = 'smartmcp_audit_clear';
+	private const DELETE_ACTION = 'smartmcp_audit_delete';
 	private const STATUSES      = array( 'success', 'error', 'blocked' );
 
 	/**
@@ -33,6 +34,7 @@ class Audit_Log_Page {
 	public function register_hooks(): void {
 		add_action( 'admin_post_' . self::EXPORT_ACTION, array( $this, 'handle_export' ) );
 		add_action( 'admin_post_' . self::CLEAR_ACTION, array( $this, 'handle_clear' ) );
+		add_action( 'admin_post_' . self::DELETE_ACTION, array( $this, 'handle_delete' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_styles' ) );
 	}
 
@@ -61,6 +63,7 @@ class Audit_Log_Page {
 	 * @param string $hook Current admin page hook.
 	 */
 	public function enqueue_styles( string $hook ): void {
+		$this->enqueue_script( $hook );
 		if ( false === strpos( $hook, self::SLUG ) ) {
 			return;
 		}
@@ -156,7 +159,7 @@ class Audit_Log_Page {
 		$pages = (int) ceil( $total / self::PER_PAGE );
 		$tools = $logger->tool_names();
 
-		$export_url = wp_nonce_url(
+		$export_url  = wp_nonce_url(
 			add_query_arg( array_merge( array( 'action' => self::EXPORT_ACTION ), $query ), admin_url( 'admin-post.php' ) ),
 			self::EXPORT_ACTION
 		);
@@ -175,12 +178,13 @@ class Audit_Log_Page {
 
 			<?php
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only notice after a redirect.
-			if ( isset( $_GET['cleared'] ) ) :
+			if ( isset( $_GET['cleared'] ) || isset( $_GET['deleted'] ) ) :
 				?>
 				<div class="notice notice-success is-dismissible"><p>
 					<?php
+					$smcp_deleted = absint( wp_unslash( $_GET['cleared'] ?? $_GET['deleted'] ?? 0 ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 					/* translators: %d: number of deleted log entries. */
-					echo esc_html( sprintf( _n( '%d log entry deleted.', '%d log entries deleted.', absint( wp_unslash( $_GET['cleared'] ) ), 'smarto-smart-mcp' ), absint( wp_unslash( $_GET['cleared'] ) ) ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+					echo esc_html( sprintf( _n( '%d log entry deleted.', '%d log entries deleted.', $smcp_deleted, 'smarto-smart-mcp' ), $smcp_deleted ) );
 					?>
 				</p></div>
 			<?php endif; ?>
@@ -205,12 +209,19 @@ class Audit_Log_Page {
 					?>
 
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="smcp-audit-clear">
-						<h2><?php esc_html_e( 'Clear the log', 'smarto-smart-mcp' ); ?></h2>
-						<p><?php esc_html_e( 'Permanently delete all log entries. Export a CSV first if you need a copy.', 'smarto-smart-mcp' ); ?></p>
+						<h2><?php esc_html_e( 'Delete entries', 'smarto-smart-mcp' ); ?></h2>
+						<p><?php esc_html_e( 'Permanently delete log entries. Export a CSV first if you need a copy.', 'smarto-smart-mcp' ); ?></p>
 						<input type="hidden" name="action" value="<?php echo esc_attr( self::CLEAR_ACTION ); ?>">
 						<?php wp_nonce_field( self::CLEAR_ACTION ); ?>
+						<label for="smcp-al-period" class="smcp-al-period-label"><?php esc_html_e( 'Entries from', 'smarto-smart-mcp' ); ?></label>
+						<select name="period" id="smcp-al-period">
+							<option value="1"><?php esc_html_e( 'Today', 'smarto-smart-mcp' ); ?></option>
+							<option value="3"><?php esc_html_e( 'The last 3 days', 'smarto-smart-mcp' ); ?></option>
+							<option value="7"><?php esc_html_e( 'The last 7 days', 'smarto-smart-mcp' ); ?></option>
+							<option value="all"><?php esc_html_e( 'All time', 'smarto-smart-mcp' ); ?></option>
+						</select>
 						<label class="smcp-al-check"><input type="checkbox" name="confirm" value="1" required> <span><?php esc_html_e( 'I understand this cannot be undone.', 'smarto-smart-mcp' ); ?></span></label>
-						<button type="submit" class="smcp-al-btn is-danger" <?php disabled( 0, $all_count ); ?>><?php esc_html_e( 'Delete all entries', 'smarto-smart-mcp' ); ?></button>
+						<button type="submit" class="smcp-al-btn is-danger" <?php disabled( 0, $all_count ); ?>><?php esc_html_e( 'Delete entries', 'smarto-smart-mcp' ); ?></button>
 					</form>
 				</aside>
 
@@ -271,18 +282,33 @@ class Audit_Log_Page {
 						<?php endif; ?>
 					</form>
 
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="smcp-al-bulk" id="smcp-al-bulk">
+					<input type="hidden" name="action" value="<?php echo esc_attr( self::DELETE_ACTION ); ?>">
+					<input type="hidden" name="back" value="<?php echo esc_attr( (string) add_query_arg( $query + ( $paged > 1 ? array( 'paged' => $paged ) : array() ), $base_url ) ); ?>">
+					<?php wp_nonce_field( self::DELETE_ACTION ); ?>
+					<?php if ( $rows ) : ?>
+						<div class="smcp-al-bulkbar">
+							<button type="submit" class="smcp-al-btn is-danger smcp-al-delete-selected" disabled><?php esc_html_e( 'Delete selected', 'smarto-smart-mcp' ); ?></button>
+						</div>
+					<?php endif; ?>
 					<table class="smcp-audit-table">
 						<thead>
 							<tr>
+								<td class="column-cb">
+									<?php if ( $rows ) : ?>
+										<label class="screen-reader-text" for="smcp-al-all"><?php esc_html_e( 'Select all', 'smarto-smart-mcp' ); ?></label><input type="checkbox" id="smcp-al-all">
+									<?php endif; ?>
+								</td>
 								<th scope="col" class="column-when"><?php esc_html_e( 'When', 'smarto-smart-mcp' ); ?></th>
 								<th scope="col" class="column-user"><?php esc_html_e( 'User', 'smarto-smart-mcp' ); ?></th>
 								<th scope="col"><?php esc_html_e( 'Activity', 'smarto-smart-mcp' ); ?></th>
 								<th scope="col" class="column-status"><?php esc_html_e( 'Status', 'smarto-smart-mcp' ); ?></th>
+								<td class="column-delete"></td>
 							</tr>
 						</thead>
 						<tbody>
 							<?php if ( ! $rows ) : ?>
-								<tr class="smcp-al-empty"><td colspan="4">
+								<tr class="smcp-al-empty"><td colspan="6">
 									<?php
 									if ( $query ) {
 										esc_html_e( 'No entries match these filters.', 'smarto-smart-mcp' );
@@ -299,6 +325,7 @@ class Audit_Log_Page {
 								$model   = trim( (string) $row->provider . ' ' . (string) $row->model );
 								?>
 								<tr>
+									<td class="column-cb"><label class="screen-reader-text" for="smcp-al-<?php echo esc_attr( (string) $row->id ); ?>"><?php esc_html_e( 'Select entry', 'smarto-smart-mcp' ); ?></label><input type="checkbox" name="ids[]" value="<?php echo esc_attr( (string) $row->id ); ?>" id="smcp-al-<?php echo esc_attr( (string) $row->id ); ?>" class="smcp-al-cb"></td>
 									<td class="column-when">
 										<span class="smcp-al-date"><?php echo esc_html( mysql2date( get_option( 'date_format' ), (string) $row->created_at ) ); ?></span>
 										<span class="smcp-al-time"><?php echo esc_html( mysql2date( get_option( 'time_format' ), (string) $row->created_at ) ); ?></span>
@@ -334,10 +361,12 @@ class Audit_Log_Page {
 										<?php endif; ?>
 									</td>
 									<td class="column-status"><span class="smcp-audit-status is-<?php echo esc_attr( $status ); ?>"><?php echo esc_html( ucfirst( $status ) ); ?></span></td>
+									<td class="column-delete"><button type="submit" name="single" value="<?php echo esc_attr( (string) $row->id ); ?>" class="smcp-al-row-delete" aria-label="<?php esc_attr_e( 'Delete this entry', 'smarto-smart-mcp' ); ?>"><?php esc_html_e( 'Delete', 'smarto-smart-mcp' ); ?></button></td>
 								</tr>
 							<?php endforeach; ?>
 						</tbody>
 					</table>
+					</form>
 
 					<?php if ( $pages > 1 ) : ?>
 						<nav class="smcp-al-pages" aria-label="<?php esc_attr_e( 'Log pages', 'smarto-smart-mcp' ); ?>">
@@ -423,6 +452,56 @@ class Audit_Log_Page {
 	}
 
 	/**
+	 * Select all, the Delete selected button and "are you sure" prompts.
+	 *
+	 * @param string $hook Admin page hook.
+	 */
+	private function enqueue_script( string $hook ): void {
+		if ( false === strpos( $hook, self::SLUG ) ) {
+			return;
+		}
+		wp_register_script( 'smartmcp-audit-log', '', array(), SMART_MCP_VERSION, true );
+		wp_enqueue_script( 'smartmcp-audit-log' );
+		$t = array(
+			'one'      => __( 'Delete this log entry? This cannot be undone.', 'smarto-smart-mcp' ),
+			/* translators: %d: number of entries. */
+			'selected' => __( 'Delete %d selected log entries? This cannot be undone.', 'smarto-smart-mcp' ),
+		);
+		wp_add_inline_script(
+			'smartmcp-audit-log',
+			'(function(){var T=' . wp_json_encode( $t ) . ';' . <<<'JS'
+var form=document.getElementById('smcp-al-bulk');if(!form){return;}
+var all=document.getElementById('smcp-al-all');var btn=form.querySelector('.smcp-al-delete-selected');
+function boxes(){return Array.prototype.slice.call(form.querySelectorAll('.smcp-al-cb'));}
+function sync(){var n=boxes().filter(function(b){return b.checked;}).length;if(btn){btn.disabled=!n;}if(all){all.checked=n>0&&n===boxes().length;all.indeterminate=n>0&&n<boxes().length;}}
+if(all){all.addEventListener('change',function(){boxes().forEach(function(b){b.checked=all.checked;});sync();});}
+form.addEventListener('change',function(e){if(e.target.classList.contains('smcp-al-cb')){sync();}});
+form.addEventListener('submit',function(e){var single=e.submitter&&'single'===e.submitter.name;var n=boxes().filter(function(b){return b.checked;}).length;
+if(!window.confirm(single?T.one:T.selected.replace('%d',n))){e.preventDefault();}});})();
+JS
+		);
+	}
+
+	/**
+	 * Delete one entry (its row button) or the selected entries.
+	 */
+	public function handle_delete(): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You are not allowed to delete log entries.', 'smarto-smart-mcp' ), 403 );
+		}
+		check_admin_referer( self::DELETE_ACTION );
+
+		$single = isset( $_POST['single'] ) ? absint( wp_unslash( $_POST['single'] ) ) : 0;
+		$ids    = $single ? array( $single ) : ( isset( $_POST['ids'] ) ? array_map( 'absint', (array) wp_unslash( $_POST['ids'] ) ) : array() );
+		$count  = ( new Audit_Logger() )->delete_ids( $ids );
+
+		$back = isset( $_POST['back'] ) ? esc_url_raw( wp_unslash( $_POST['back'] ) ) : '';
+		$back = '' !== $back ? $back : admin_url( 'admin.php?page=' . self::SLUG );
+		wp_safe_redirect( add_query_arg( 'deleted', $count, remove_query_arg( 'deleted', $back ) ) );
+		exit;
+	}
+
+	/**
 	 * Delete all entries after an explicit confirmation.
 	 */
 	public function handle_clear(): void {
@@ -433,7 +512,9 @@ class Audit_Log_Page {
 
 		$deleted = 0;
 		if ( isset( $_POST['confirm'] ) && '1' === sanitize_key( wp_unslash( $_POST['confirm'] ) ) ) {
-			$deleted = ( new Audit_Logger() )->clear();
+			$period  = isset( $_POST['period'] ) ? sanitize_key( wp_unslash( $_POST['period'] ) ) : 'all';
+			$logger  = new Audit_Logger();
+			$deleted = in_array( $period, array( '1', '3', '7' ), true ) ? $logger->delete_recent( (int) $period ) : $logger->clear();
 		}
 
 		wp_safe_redirect(

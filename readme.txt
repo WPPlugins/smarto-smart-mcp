@@ -4,7 +4,7 @@ Tags: ai, chat, mcp, assistant, claude
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.0.8
+Stable tag: 1.0.9
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,7 +20,7 @@ The AI works through a permission-based tool registry. Every action it can take 
 
 Smart MCP: AI Chat for WordPress + MCP Server for Claude, ChatGPT & Cursor
 
-https://www.youtube.com/watch?v=8PnRToqJPYk
+https://www.youtube.com/watch?v=NRvWNPobdOo
 
 
 = What you can do =
@@ -91,7 +91,7 @@ Any client that supports the Model Context Protocol, for example Claude Desktop,
 
 External MCP clients are limited to content work: posts, pages, Elementor and block editor design, media, comments, taxonomies, store content and read-only site information. They cannot install, activate or update plugins and themes, manage users, change site settings or modify site code. External access is off by default and only works after you turn it on and generate a credential on the **Connect** page.
 
-By default, requests from an external client run as a non-administrative user who can edit posts (for example an Editor). You can choose that account, or create a dedicated Editor account, under **Smart MCP > Connect > Account used by AI clients**.
+By default, requests from an external client run as a non-administrative user who can edit posts (for example an Editor). You can choose that account, or create a dedicated Editor account, under **Smart MCP > Connect > Permissions**, in "What can AI apps do on this site?".
 
 = My site only has an administrator account. Can AI clients still edit pages? =
 
@@ -140,6 +140,10 @@ When you search for or read details about plugins and themes from chat, the plug
 
 When you ask the AI for an image without giving a URL, the image_search tool queries the Openverse API at `api.openverse.org`, a free library of openly licensed images run by WordPress.org. It sends only the search words the AI chose, for example "san diego beach". The image you pick is then downloaded from its original host (such as Flickr or Wikimedia Commons) into your media library. See the [Openverse terms of use](https://docs.openverse.org/terms_of_service.html) and the [WordPress.org privacy policy](https://wordpress.org/about/privacy/).
 
+= Test from the internet (wpsmarto.com) =
+
+Only when you click **Test from the internet** on the Connect page: your site sends its MCP server address (for example `https://example.com/wp-json/smart-mcp/v1/mcp`) to `wpsmarto.com/api/smart-mcp/reach-test`. Our server then sends that address the same requests an AI app sends, without any key, and returns who answered (your site, a security plugin, Cloudflare, your host's CDN or a firewall). Nothing else is sent and nothing is stored. See the [WP Smarto privacy policy](https://wpsmarto.com/privacy) and [terms](https://wpsmarto.com/terms).
+
 = Pixabay image search (optional) =
 
 Only if you save a Pixabay API key on the Settings page: the image_search tool sends your key and the search words to the Pixabay API at `pixabay.com/api/`, and a Pixabay page link you give the AI is looked up there by its image ID. The chosen image is then downloaded into your media library. Results are cached on your site for 24 hours. See the [Pixabay terms of service](https://pixabay.com/service/terms/), [API documentation](https://pixabay.com/api/docs/) and [privacy policy](https://pixabay.com/service/privacy/).
@@ -154,7 +158,7 @@ When you connect an external MCP client (Claude Desktop, Claude Code, Cursor, et
 
 1. Chat page: ask in plain language and the AI writes, edits and publishes content on your site. Conversations are saved, can be renamed and are listed on the left.
 2. Connect page: turn on the MCP server, external access and OAuth, and create an API key for AI clients.
-3. Account used by AI clients: choose a separate Editor account, or let AI clients work as your administrator account, limited to content.
+3. What can AI apps do on this site: choose a separate Editor account, or let AI clients work as your administrator account, limited to content.
 4. Connected Apps list: setup steps for Claude, ChatGPT, Cursor, VS Code and other apps, with OAuth or an API key.
 5. OAuth approval: see which app is asking, which account it will work as and what approving allows, then approve or deny.
 6. AI Providers: pick the provider and model the Chat page and Telegram use, and see at a glance which providers are ready.

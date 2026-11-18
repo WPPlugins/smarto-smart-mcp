@@ -44,6 +44,7 @@ class Client_Registry {
 			new Client_Amazon_Q(),
 			new Client_Zed(),
 			new Client_Opencode(),
+			new Client_Custom(),
 		);
 
 		/**

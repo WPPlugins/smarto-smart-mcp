@@ -61,6 +61,10 @@ class Client_Claude_Ai extends Abstract_Client {
 					'body'  => __( 'Click the button above. claude.ai opens with the connector pre-filled. Confirm to add it.', 'smarto-smart-mcp' ),
 				),
 				$this->sign_in_step(),
+				array(
+					'title' => __( 'Changed your permalinks or site address?', 'smarto-smart-mcp' ),
+					'body'  => __( 'A connector keeps the address it was added with. Remove the old Smart MCP connector in Claude, then add it again with the button above.', 'smarto-smart-mcp' ),
+				),
 			),
 		);
 	}

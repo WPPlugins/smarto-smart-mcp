@@ -249,7 +249,72 @@ class Approval_Manager {
 			$out['state']   = 'failed';
 			$out['message'] = (string) ( $result['error'] ?? $result['message'] ?? '' );
 		}
+		self::store_result( (int) $approval->user_id, (string) $approval->tool, $out['parameters'], $result );
 		return $out;
+	}
+
+	/**
+	 * Key for one request: same account, tool and arguments.
+	 *
+	 * @param int                  $user_id   Requesting user.
+	 * @param string               $tool_name Tool name.
+	 * @param array<string, mixed> $args      Tool arguments.
+	 */
+	private static function fingerprint( int $user_id, string $tool_name, array $args ): string {
+		// Round-trip through JSON so the arguments match what the approvals table stored.
+		$normalized = json_decode( (string) wp_json_encode( $args ), true );
+		return 'smartmcp_approved_' . md5( $user_id . '|' . $tool_name . '|' . wp_json_encode( $normalized ) );
+	}
+
+	/**
+	 * Keep an approved call's result for an hour, so an AI app that repeats
+	 * the same call gets it (once) instead of a new approval request.
+	 *
+	 * @param int                  $user_id   Requesting user.
+	 * @param string               $tool_name Tool name.
+	 * @param array<string, mixed> $args      Tool arguments.
+	 * @param array<string, mixed> $result    Tool result.
+	 */
+	private static function store_result( int $user_id, string $tool_name, array $args, array $result ): void {
+		set_transient( self::fingerprint( $user_id, $tool_name, $args ), $result, HOUR_IN_SECONDS );
+	}
+
+	/**
+	 * The stored result of an approved call with the same arguments, removed
+	 * once read, or null.
+	 *
+	 * @param int                  $user_id   Requesting user.
+	 * @param string               $tool_name Tool name.
+	 * @param array<string, mixed> $args      Tool arguments.
+	 * @return array<string, mixed>|null
+	 */
+	public static function take_result( int $user_id, string $tool_name, array $args ): ?array {
+		$key    = self::fingerprint( $user_id, $tool_name, $args );
+		$result = get_transient( $key );
+		if ( ! is_array( $result ) ) {
+			return null;
+		}
+		delete_transient( $key );
+		return $result;
+	}
+
+	/**
+	 * A pending, unexpired approval for the same account, tool and arguments.
+	 *
+	 * @param int                  $user_id   Requesting user.
+	 * @param string               $tool_name Tool name.
+	 * @param array<string, mixed> $args      Tool arguments.
+	 */
+	public function find_pending( int $user_id, string $tool_name, array $args ): int {
+		$want = self::fingerprint( $user_id, $tool_name, $args );
+		foreach ( $this->list( array( 'status' => 'pending', 'user_id' => $user_id, 'limit' => 50 ) ) as $row ) {
+			if ( (string) $row->tool === $tool_name
+				&& self::fingerprint( $user_id, $tool_name, $this->parameters( $row ) ) === $want
+				&& ! $this->is_expired( (int) $row->id ) ) {
+				return (int) $row->id;
+			}
+		}
+		return 0;
 	}
 
 	/**

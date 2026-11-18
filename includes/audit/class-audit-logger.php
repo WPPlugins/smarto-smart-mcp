@@ -14,6 +14,8 @@ class Audit_Logger {
 
 	/**
 	 * Table name (with prefix).
+	 *
+	 * @var string
 	 */
 	private string $table;
 
@@ -114,6 +116,45 @@ class Audit_Logger {
 		$deleted = $wpdb->query( $wpdb->prepare( 'DELETE FROM %i', $this->table ) );
 
 		return (int) $deleted;
+	}
+
+	/**
+	 * Delete chosen entries.
+	 *
+	 * @param int[] $ids Entry ids.
+	 * @return int Number of deleted entries.
+	 */
+	public function delete_ids( array $ids ): int {
+		global $wpdb;
+
+		$ids = array_values( array_unique( array_filter( array_map( 'absint', $ids ) ) ) );
+		if ( ! $ids ) {
+			return 0;
+		}
+		$deleted = 0;
+		foreach ( array_chunk( $ids, 200 ) as $chunk ) {
+			$placeholders = implode( ',', array_fill( 0, count( $chunk ), '%d' ) );
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Custom plugin table; $placeholders is only %d markers, every id is a placeholder.
+			$deleted += (int) $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE id IN ($placeholders)", array_merge( array( $this->table ), $chunk ) ) );
+		}
+		return $deleted;
+	}
+
+	/**
+	 * Delete the entries from the last few days: 1 is today, 3 is today and
+	 * the two days before, and so on (site time, from midnight).
+	 *
+	 * @param int $days Number of days.
+	 * @return int Number of deleted entries.
+	 */
+	public function delete_recent( int $days ): int {
+		global $wpdb;
+
+		$days  = max( 1, $days );
+		$since = gmdate( 'Y-m-d 00:00:00', (int) current_time( 'timestamp' ) - ( $days - 1 ) * DAY_IN_SECONDS ); // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- created_at is stored in site time.
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table with no WordPress API.
+		return (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at >= %s', $this->table, $since ) );
 	}
 
 	/**

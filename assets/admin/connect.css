@@ -1087,6 +1087,27 @@
 	background: var( --smcp-danger );
 }
 
+.smcp-cx-checks .is-info .smcp-cx-dot {
+	background: #9ca3af;
+}
+
+.smcp-cx-reach {
+	margin-top: 12px;
+}
+
+.smcp-cx-reach .smcp-cx-muted {
+	margin: 6px 0 0;
+}
+
+.smcp-cx-reach-result .smcp-cx-note {
+	margin-top: 8px;
+}
+
+.smcp-cx-link {
+	flex: none;
+	white-space: nowrap;
+}
+
 .smcp-cx-fix {
 	flex: none;
 	padding: 4px 12px;
@@ -1354,8 +1375,26 @@
 	border-color: var( --smcp-success-border );
 }
 
+.smcp-cx-note.is-fail {
+	background: #fef2f2;
+	border-color: #fecaca;
+}
+
+.smcp-cx-note.is-info {
+	background: #f3f4f6;
+	border-color: #e5e7eb;
+}
+
 .smcp-cx-note p {
 	margin: 0 0 8px;
+}
+
+.smcp-cx-reload {
+	margin: 0 0 16px;
+}
+
+.smcp-cx-reload p:last-child {
+	margin-bottom: 0;
 }
 
 /* Guide */
@@ -1853,6 +1892,11 @@
 	padding: 10px 0;
 	border-top: 1px solid var( --smcp-border );
 	font-size: 13px;
+	flex-direction: column;
+	border: 1px solid #c7d0e1;
+    padding: 10px;
+    margin-bottom: 15px;
+    border-radius: 8px;
 }
 
 .smcp-connect-page .smcp-cx-keylist li:first-child {
@@ -2146,4 +2190,94 @@
 	.smcp-connect-page .smcp-actor-row .smcp-btn {
 		flex: 1 1 100%;
 	}
+}
+
+/* Connect page tabs. */
+.smcp-cx-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin: 0 0 20px;
+	border-bottom: 1px solid var( --smcp-border );
+}
+
+.smcp-cx-tab {
+	margin: 0 0 -1px;
+	padding: 10px 16px;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	background: none;
+	color: var( --smcp-text-muted );
+	font-size: 14px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.smcp-cx-tab:hover {
+	color: var( --smcp-text );
+}
+
+.smcp-cx-tab[aria-selected="true"] {
+	border-bottom-color: var( --smcp-primary );
+	color: var( --smcp-primary );
+}
+
+.smcp-cx-tab:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-cx-panel > * + * {
+	margin-top: 20px;
+}
+
+/* "What can AI apps do on this site?": one list, one Save button. */
+.smcp-access-form .smcp-actor-options {
+	grid-template-columns: 1fr;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.smcp-access-form .smcp-actor-option {
+	gap: 8px;
+	padding: 16px;
+}
+
+.smcp-access-form .smcp-actor-option:has( input[type="radio"]:checked ) {
+	border-color: var( --smcp-primary );
+	box-shadow: 0 0 0 3px var( --smcp-primary-light );
+}
+
+.smcp-access-form .smcp-actor-option-head {
+	font-size: 14px;
+	color: var( --smcp-text );
+	cursor: pointer;
+}
+
+.smcp-access-form .smcp-actor-option-head input {
+	margin: 0;
+}
+
+.smcp-access-form .smcp-actor-option-desc {
+	display: block;
+	margin-left: 26px;
+}
+
+.smcp-access-form .smcp-actor-row,
+.smcp-access-form .smcp-actor-confirm,
+.smcp-access-form .smcp-actor-warn {
+	margin-left: 26px;
+}
+
+/* Connected apps: rename in place. */
+.smcp-cx-keyactions {
+	display: inline-flex;
+	flex: none;
+	gap: 6px;
+}
+
+.smcp-cx-rename-input {
+	width: 100%;
+	max-width: 260px;
 }

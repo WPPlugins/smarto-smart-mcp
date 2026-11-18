@@ -17,7 +17,7 @@
 	var configsEl = document.getElementById( 'smartmcp-connect-configs' );
 	var configs = configsEl ? JSON.parse( configsEl.dataset.configs || '{}' ) : {};
 
-	var CHECK_SECONDS = 180;
+	var CHECK_SECONDS = 300;
 	var POLL_MS = 3000;
 
 	var app = null;
@@ -152,28 +152,104 @@
 		var box = el( 'smcp-cx-ready' );
 		api( 'connect/checks' ).then( function ( res ) {
 			state.oauth_enabled = res.oauth ? 1 : 0;
-			var bad = res.checks.filter( function ( c ) { return 'ok' !== c.status; } );
+			var bad = res.checks.filter( function ( c ) { return 'ok' !== c.status && 'info' !== c.status; } );
 			var html = '<p class="smcp-cx-ready-title ' + ( bad.length ? 'is-warn' : 'is-ok' ) + '">' + esc( bad.length ? T.readySome : T.readyAll ) + '</p><ul class="smcp-cx-checks">';
 			res.checks.forEach( function ( c ) {
 				html += '<li class="is-' + esc( c.status ) + '"><span class="smcp-cx-dot" aria-hidden="true"></span><span><strong>' + esc( c.label ) + '</strong> ' + esc( c.text ) + '</span>';
+				if ( c.link ) {
+					html += ' <a class="smcp-btn smcp-btn-secondary smcp-cx-link" href="' + esc( c.link ) + '">' + esc( T.openSettings ) + '</a>';
+				}
 				if ( c.fix ) {
 					html += ' <button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-fix" data-fix="' + esc( c.fix ) + '">' + esc( 'actor' === c.fix ? T.fixActor : T.fix ) + '</button>';
 				}
 				html += '</li>';
 			} );
-			box.innerHTML = html + '</ul>';
+			box.innerHTML = html + '</ul>' + reachHtml();
 			box.classList.toggle( 'is-collapsed', ! bad.length );
 		} ).catch( function ( err ) {
 			box.innerHTML = '<p class="smcp-cx-error">' + esc( fmt( T.error, err.message ) ) + '</p>';
 		} );
 	}
 
+	// --- Tabs ---
+
+	var TAB_KEY = 'smartmcp:connect:tab';
+
+	function showTab( id, remember ) {
+		var tab = el( 'smcp-cx-tab-' + id );
+		if ( ! tab ) { return; }
+		document.querySelectorAll( '.smcp-cx-tab' ).forEach( function ( t ) {
+			var on = t === tab;
+			t.setAttribute( 'aria-selected', on ? 'true' : 'false' );
+			t.tabIndex = on ? 0 : -1;
+			el( t.getAttribute( 'aria-controls' ) ).hidden = ! on;
+		} );
+		if ( remember ) {
+			try { window.localStorage.setItem( TAB_KEY, id ); } catch ( e ) { /* storage may be blocked */ }
+		}
+	}
+
+	// Open the tab that holds an element (links, redirects after saving).
+	function showTabFor( target ) {
+		var panel = target && target.closest ? target.closest( '.smcp-cx-panel' ) : null;
+		if ( panel ) { showTab( panel.id.replace( 'smcp-cx-panel-', '' ), false ); }
+	}
+
+	document.addEventListener( 'click', function ( e ) {
+		var tab = e.target.closest( '.smcp-cx-tab' );
+		if ( tab ) { showTab( tab.id.replace( 'smcp-cx-tab-', '' ), true ); }
+	} );
+
+	document.addEventListener( 'keydown', function ( e ) {
+		var tab = e.target.closest ? e.target.closest( '.smcp-cx-tab' ) : null;
+		if ( ! tab || ( 'ArrowRight' !== e.key && 'ArrowLeft' !== e.key ) ) { return; }
+		var tabs = Array.prototype.slice.call( document.querySelectorAll( '.smcp-cx-tab' ) );
+		var next = tabs[ ( tabs.indexOf( tab ) + ( 'ArrowRight' === e.key ? 1 : tabs.length - 1 ) ) % tabs.length ];
+		showTab( next.id.replace( 'smcp-cx-tab-', '' ), true );
+		next.focus();
+		e.preventDefault();
+	} );
+
+	( function initTabs() {
+		var hashTarget = window.location.hash ? document.getElementById( window.location.hash.slice( 1 ) ) : null;
+		if ( hashTarget && hashTarget.closest( '.smcp-cx-panel' ) ) {
+			showTabFor( hashTarget );
+			hashTarget.scrollIntoView();
+			return;
+		}
+		var saved = '';
+		try { saved = window.localStorage.getItem( TAB_KEY ) || ''; } catch ( e ) { saved = ''; }
+		if ( saved ) { showTab( saved, false ); }
+	}() );
+
+	window.smartMcpShowTab = showTab;
+
+	// "Test from the internet": wpsmarto.com sends the requests an AI app sends.
+	function reachHtml() {
+		return '<div class="smcp-cx-reach"><button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-reach-btn">' + esc( T.reachTest ) + '</button>' +
+			'<p class="smcp-cx-muted">' + esc( T.reachHelp ) + '</p><div class="smcp-cx-reach-result" aria-live="polite"></div></div>';
+	}
+
+	document.addEventListener( 'click', function ( e ) {
+		var btn = e.target.closest( '.smcp-cx-reach-btn' );
+		if ( ! btn ) { return; }
+		var out = btn.parentNode.querySelector( '.smcp-cx-reach-result' );
+		btn.disabled = true;
+		out.innerHTML = '<p class="smcp-cx-waiting"><span class="smcp-cx-spinner" aria-hidden="true"></span>' + esc( T.reachTesting ) + '</p>';
+		api( 'connect/reach-test', { method: 'POST', body: {} } ).then( function ( res ) {
+			out.innerHTML = '<p class="smcp-cx-note is-' + esc( res.status || 'warn' ) + '">' + esc( res.text || '' ) +
+				( res.docs ? ' <a href="' + esc( res.docs ) + '" target="_blank" rel="noopener">' + esc( T.reachDocs ) + '</a>' : '' ) + '</p>';
+		} ).catch( function ( err ) {
+			out.innerHTML = '<p class="smcp-cx-note is-warn">' + esc( fmt( T.error, err.message ) ) + '</p>';
+		} ).then( function () { btn.disabled = false; } );
+	} );
+
 	document.addEventListener( 'click', function ( e ) {
 		var fix = e.target.closest( '.smcp-cx-fix' );
 		if ( ! fix ) { return; }
 		if ( 'actor' === fix.dataset.fix ) {
 			var actor = el( 'smcp-actor' );
-			if ( actor ) { actor.scrollIntoView( { behavior: 'smooth' } ); }
+			if ( actor ) { showTabFor( actor ); actor.scrollIntoView( { behavior: 'smooth' } ); }
 			return;
 		}
 		fix.disabled = true;
@@ -218,6 +294,7 @@
 		renderSetup();
 		renderCheckIdle();
 		if ( ! quiet ) {
+			showTab( 'connect', false );
 			el( 'smcp-cx-step-setup' ).scrollIntoView( { behavior: 'smooth', block: 'start' } );
 		}
 	}
@@ -550,7 +627,7 @@
 
 		var html = '<div class="smcp-cx-timeout"><p><strong>' + esc( T.checkTimeout ) + '</strong></p><ul>';
 		tips.forEach( function ( t ) { html += '<li>' + esc( t ) + '</li>'; } );
-		html += '</ul><button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-cx-check-again">' + esc( T.checkAgain ) + '</button></div>';
+		html += '</ul><p>' + esc( T.tipReach ) + '</p>' + reachHtml() + '<button type="button" class="smcp-btn smcp-btn-secondary" id="smcp-cx-check-again">' + esc( T.checkAgain ) + '</button></div>';
 		el( 'smcp-cx-check' ).innerHTML = html;
 		el( 'smcp-cx-check-again' ).addEventListener( 'click', function () {
 			var since = check.since;
@@ -562,7 +639,10 @@
 
 	// --- Connected apps ---
 
+	var lastKeys = [];
+
 	function renderKeys( keys ) {
+		lastKeys = keys || [];
 		var box = el( 'smcp-cx-keys' );
 		keyNames = {};
 		if ( ! keys || ! keys.length ) {
@@ -574,11 +654,15 @@
 			keyNames[ k.id ] = k.name;
 			var a = appById( k.app );
 			var used = k.last_used ? ( k.client ? fmt( T.lastUsedBy, ago( k.last_used ), k.client ) : fmt( T.lastUsed, ago( k.last_used ) ) ) : T.neverUsed;
-			html += '<li><div><strong>' + esc( k.name ) + '</strong>' + ( a && a.label !== k.name ? ' <span class="smcp-cx-muted">' + esc( a.label ) + '</span>' : '' ) +
-				'<span class="smcp-cx-keymeta">' + ( k.created ? esc( fmt( T.created, new Date( k.created * 1000 ).toLocaleDateString() ) ) + ' · ' : '' ) + esc( used ) + '</span></div>' +
-				'<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-remove" data-id="' + esc( k.id ) + '">' + esc( T.remove ) + '</button></li>';
+			html += '<li data-key="' + esc( k.id ) + '"><div class="smcp-cx-keyinfo"><strong class="smcp-cx-keyname">' + esc( k.name ) + '</strong>' + ( a && a.label !== k.name ? ' <span class="smcp-cx-muted">' + esc( a.label ) + '</span>' : '' ) +
+				'<span class="smcp-cx-keymeta">' + ( k.created ? esc( fmt( T.created, new Date( k.created * 1000 ).toLocaleDateString() ) ) + ' · ' : '' ) + esc( used ) + ( k.today ? ' · ' + esc( fmt( 1 === k.today ? T.requestToday : T.requestsToday, k.today ) ) : '' ) + '</span></div>' +
+				'<span class="smcp-cx-keyactions">' + ( 'earlier' !== k.id ? '<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-rename" data-id="' + esc( k.id ) + '">' + esc( T.rename ) + '</button> ' : '' ) +
+				'<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-remove" data-id="' + esc( k.id ) + '">' + esc( T.remove ) + '</button></span></li>';
 		} );
 		box.innerHTML = html + '</ul>';
+		box.querySelectorAll( '.smcp-cx-rename' ).forEach( function ( b ) {
+			b.addEventListener( 'click', function () { startRename( b.closest( 'li' ), b.dataset.id ); } );
+		} );
 		box.querySelectorAll( '.smcp-cx-remove' ).forEach( function ( b ) {
 			b.addEventListener( 'click', function () {
 				if ( ! window.confirm( fmt( T.removeConfirm, keyNames[ b.dataset.id ] || '' ) ) ) { return; }
@@ -587,6 +671,39 @@
 					renderKeys( res.keys );
 				} ).catch( function () { b.disabled = false; } );
 			} );
+		} );
+	}
+
+	// Rename a key in place: the name becomes a text field with Save and Cancel.
+	function startRename( row, id ) {
+		var info = row.querySelector( '.smcp-cx-keyinfo' );
+		var actions = row.querySelector( '.smcp-cx-keyactions' );
+		var old = keyNames[ id ] || '';
+		var inputId = 'smcp-cx-rename-' + id;
+		info.innerHTML = '<label class="screen-reader-text" for="' + inputId + '">' + esc( T.renameLabel ) + '</label>' +
+			'<input type="text" id="' + inputId + '" class="smcp-cx-rename-input" maxlength="80" value="' + esc( old ) + '">';
+		actions.innerHTML = '<button type="button" class="smcp-btn smcp-btn-primary smcp-cx-rename-save">' + esc( T.save ) + '</button> ' +
+			'<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-rename-cancel">' + esc( T.cancel ) + '</button>';
+		var input = el( inputId );
+		input.focus();
+		input.select();
+		function cancel() { renderKeys( lastKeys ); }
+		function save() {
+			var name = input.value.trim();
+			if ( ! name || name === old ) { cancel(); return; }
+			actions.querySelector( '.smcp-cx-rename-save' ).disabled = true;
+			api( 'connect/keys/' + encodeURIComponent( id ), { method: 'PATCH', body: { name: name } } ).then( function ( res ) {
+				renderKeys( res.keys );
+			} ).catch( function ( err ) {
+				window.alert( fmt( T.error, err.message ) );
+				cancel();
+			} );
+		}
+		actions.querySelector( '.smcp-cx-rename-save' ).addEventListener( 'click', save );
+		actions.querySelector( '.smcp-cx-rename-cancel' ).addEventListener( 'click', cancel );
+		input.addEventListener( 'keydown', function ( e ) {
+			if ( 'Enter' === e.key ) { e.preventDefault(); save(); }
+			if ( 'Escape' === e.key ) { cancel(); }
 		} );
 	}
 

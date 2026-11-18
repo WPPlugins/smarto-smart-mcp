@@ -77,12 +77,31 @@ class WooCommerce_Helper {
 			'length'         => $product->get_length(),
 			'width'          => $product->get_width(),
 			'height'         => $product->get_height(),
-			'categories'     => wp_list_pluck( $product->get_category_ids(), 'term_id' ),
-			'tags'           => wp_list_pluck( $product->get_tag_ids(), 'term_id' ),
+			'categories'     => self::term_list( $product->get_category_ids(), 'product_cat' ),
+			'tags'           => self::term_list( $product->get_tag_ids(), 'product_tag' ),
+			'image_id'       => (int) $image_id,
+			'gallery_image_ids' => array_map( 'intval', $gallery ),
 			'images'         => array_merge(
 				$image_id ? array( wp_get_attachment_url( $image_id ) ) : array(),
 				array_map( 'wp_get_attachment_url', $gallery )
 			),
+			'sale_from'      => $product->get_date_on_sale_from() ? $product->get_date_on_sale_from()->date( 'Y-m-d' ) : '',
+			'sale_to'        => $product->get_date_on_sale_to() ? $product->get_date_on_sale_to()->date( 'Y-m-d' ) : '',
+			'backorders'     => $product->get_backorders(),
+			'low_stock_amount' => $product->get_low_stock_amount(),
+			'sold_individually' => $product->get_sold_individually(),
+			'shipping_class' => $product->get_shipping_class(),
+			'tax_status'     => $product->get_tax_status(),
+			'tax_class'      => $product->get_tax_class(),
+			'catalog_visibility' => $product->get_catalog_visibility(),
+			'featured'       => $product->get_featured(),
+			'virtual'        => $product->get_virtual(),
+			'downloadable'   => $product->get_downloadable(),
+			'reviews_allowed' => $product->get_reviews_allowed(),
+			'menu_order'     => $product->get_menu_order(),
+			'purchase_note'  => $product->get_purchase_note(),
+			'upsell_ids'     => $product->get_upsell_ids(),
+			'cross_sell_ids' => $product->get_cross_sell_ids(),
 			'rating_count'   => $product->get_rating_count(),
 			'average_rating' => $product->get_average_rating(),
 			'total_sales'    => $product->get_total_sales(),
@@ -95,13 +114,39 @@ class WooCommerce_Helper {
 			if ( $attr instanceof \WC_Product_Attribute ) {
 				$attrs[ $name ] = array(
 					'name'      => $attr->get_name(),
-					'options'   => $attr->get_options(),
+					'label'     => wc_attribute_label( $attr->get_name() ),
+					'options'   => $attr->is_taxonomy()
+						? array_values( array_filter( array_map( static fn( $term ) => $term ? $term->name : '', $attr->get_terms() ? $attr->get_terms() : array() ) ) )
+						: $attr->get_options(),
 					'visible'   => $attr->get_visible(),
 					'variation' => $attr->get_variation(),
 				);
 			}
 		}
 		$data['attributes'] = $attrs;
+		if ( $product->is_type( 'variable' ) ) {
+			$data['default_attributes'] = $product->get_default_attributes();
+		}
+		if ( $product->is_type( 'external' ) ) {
+			$data['product_url'] = $product->get_product_url();
+			$data['button_text'] = $product->get_button_text();
+		}
+		if ( $product->is_type( 'grouped' ) ) {
+			$data['children'] = $product->get_children();
+		}
+		if ( $product->get_downloadable() ) {
+			$data['downloads'] = array_values(
+				array_map(
+					static fn( $download ) => array(
+						'name' => $download->get_name(),
+						'file' => $download->get_file(),
+					),
+					$product->get_downloads()
+				)
+			);
+			$data['download_limit']  = $product->get_download_limit();
+			$data['download_expiry'] = $product->get_download_expiry();
+		}
 
 		// Variations (for variable products).
 		if ( $product->is_type( 'variable' ) && $product->has_child() ) {
@@ -122,6 +167,27 @@ class WooCommerce_Helper {
 		}
 
 		return $data;
+	}
+
+	/**
+	 * Term ids to id and name pairs.
+	 *
+	 * @param int[]  $ids      Term ids.
+	 * @param string $taxonomy Taxonomy.
+	 * @return array<int, array{id: int, name: string}>
+	 */
+	private static function term_list( array $ids, string $taxonomy ): array {
+		$out = array();
+		foreach ( $ids as $id ) {
+			$term = get_term( (int) $id, $taxonomy );
+			if ( $term && ! is_wp_error( $term ) ) {
+				$out[] = array(
+					'id'   => (int) $term->term_id,
+					'name' => $term->name,
+				);
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -245,6 +311,9 @@ class WooCommerce_Helper {
 			'excluded_categories' => $coupon->get_excluded_product_categories(),
 			'exclude_sale_items'  => $coupon->get_exclude_sale_items(),
 			'email_restrictions'  => $coupon->get_email_restrictions(),
+			'product_categories'  => self::term_list( $coupon->get_product_categories(), 'product_cat' ),
+			'excluded_product_categories' => self::term_list( $coupon->get_excluded_product_categories(), 'product_cat' ),
+			'limit_usage_to_x_items' => $coupon->get_limit_usage_to_x_items(),
 			'used_by'             => $coupon->get_used_by(),
 		);
 	}

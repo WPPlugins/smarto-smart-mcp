@@ -15,6 +15,13 @@ use WP_User;
 class WooCommerce_Product_Tool extends Abstract_Tool {
 
 	/**
+	 * Fields sent in this call that do not apply to the product type.
+	 *
+	 * @var string[]
+	 */
+	private array $not_applied = array();
+
+	/**
 	 * Constructor.
 	 */
 	public function __construct() {
@@ -33,7 +40,7 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Manage WooCommerce shop products only (not other listings such as properties or events): list, search, create, update, delete. Supports simple, variable, grouped, and external products. Pass category and tag names in categories and tags; missing ones are created, so there is no need to create them first.', 'smarto-smart-mcp' );
+		return __( 'Manage WooCommerce shop products only (not other listings such as properties or events): list, search, create, update, delete, and their variations. Supports simple, variable, grouped, and external products, with images and gallery, attributes on the product (product_attributes), sale dates, stock and backorders, shipping, tax, downloads, upsells and cross-sells. Pass category and tag names in categories and tags; missing ones are created, so there is no need to create them first. For a variable product, do it in one create call: product_attributes (each with variation true) plus variations (attributes and price for each).', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -153,6 +160,174 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 					'type'        => 'boolean',
 					'description' => __( 'Downloadable product.', 'smarto-smart-mcp' ),
 				),
+				'image_id'  => array(
+					'type'        => 'integer',
+					'description' => __( 'Main image: media library attachment ID (0 removes it). Also sets a variation image.', 'smarto-smart-mcp' ),
+				),
+				'gallery_image_ids' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'integer' ),
+					'description' => __( 'Gallery images as attachment IDs, in order. Replaces the whole gallery; [] empties it.', 'smarto-smart-mcp' ),
+				),
+				'add_gallery_image_ids' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'integer' ),
+					'description' => __( 'Attachment IDs to add to the end of the gallery.', 'smarto-smart-mcp' ),
+				),
+				'remove_gallery_image_ids' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'integer' ),
+					'description' => __( 'Attachment IDs to remove from the gallery.', 'smarto-smart-mcp' ),
+				),
+				'product_attributes' => array(
+					'type'        => 'array',
+					'description' => __( 'Attributes on the product itself (create/update). Each: name (a global attribute such as "Color" or "pa_color", or any custom name), options (values), visible (show on product page, default true), variation (used for variations, default false). Missing global attribute values are created. Attributes not listed are kept.', 'smarto-smart-mcp' ),
+					'items'       => array(
+						'type'       => 'object',
+						'properties' => array(
+							'name'      => array( 'type' => 'string' ),
+							'options'   => array(
+								'type'  => 'array',
+								'items' => array( 'type' => 'string' ),
+							),
+							'visible'   => array( 'type' => 'boolean' ),
+							'variation' => array( 'type' => 'boolean' ),
+						),
+						'required'   => array( 'name', 'options' ),
+					),
+				),
+				'remove_attributes' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'string' ),
+					'description' => __( 'Attribute names to remove from the product (update).', 'smarto-smart-mcp' ),
+				),
+				'default_attributes' => array(
+					'type'        => 'object',
+					'description' => __( 'Variable product: the variation selected by default, e.g. {"pa_size": "large"}.', 'smarto-smart-mcp' ),
+				),
+				'sale_from' => array(
+					'type'        => 'string',
+					'description' => __( 'Sale start date, YYYY-MM-DD ("" clears it).', 'smarto-smart-mcp' ),
+				),
+				'sale_to'   => array(
+					'type'        => 'string',
+					'description' => __( 'Sale end date, YYYY-MM-DD ("" clears it).', 'smarto-smart-mcp' ),
+				),
+				'backorders' => array(
+					'type'        => 'string',
+					'enum'        => array( 'no', 'notify', 'yes' ),
+					'description' => __( 'Allow backorders.', 'smarto-smart-mcp' ),
+				),
+				'low_stock_amount' => array(
+					'type'        => 'integer',
+					'description' => __( 'Low stock threshold.', 'smarto-smart-mcp' ),
+				),
+				'sold_individually' => array(
+					'type'        => 'boolean',
+					'description' => __( 'Limit purchases to one per order.', 'smarto-smart-mcp' ),
+				),
+				'length'    => array(
+					'type'        => 'string',
+					'description' => __( 'Length.', 'smarto-smart-mcp' ),
+				),
+				'width'     => array(
+					'type'        => 'string',
+					'description' => __( 'Width.', 'smarto-smart-mcp' ),
+				),
+				'height'    => array(
+					'type'        => 'string',
+					'description' => __( 'Height.', 'smarto-smart-mcp' ),
+				),
+				'shipping_class' => array(
+					'type'        => 'string',
+					'description' => __( 'Shipping class name or slug ("" for none).', 'smarto-smart-mcp' ),
+				),
+				'tax_status' => array(
+					'type'        => 'string',
+					'enum'        => array( 'taxable', 'shipping', 'none' ),
+					'description' => __( 'Tax status.', 'smarto-smart-mcp' ),
+				),
+				'tax_class' => array(
+					'type'        => 'string',
+					'description' => __( 'Tax class slug ("" for standard).', 'smarto-smart-mcp' ),
+				),
+				'slug'      => array(
+					'type'        => 'string',
+					'description' => __( 'URL slug.', 'smarto-smart-mcp' ),
+				),
+				'catalog_visibility' => array(
+					'type'        => 'string',
+					'enum'        => array( 'visible', 'catalog', 'search', 'hidden' ),
+					'description' => __( 'Where the product shows: shop and search, shop only, search only, or hidden.', 'smarto-smart-mcp' ),
+				),
+				'menu_order' => array(
+					'type'        => 'integer',
+					'description' => __( 'Custom sort position.', 'smarto-smart-mcp' ),
+				),
+				'purchase_note' => array(
+					'type'        => 'string',
+					'description' => __( 'Note sent to the customer after purchase.', 'smarto-smart-mcp' ),
+				),
+				'reviews_allowed' => array(
+					'type'        => 'boolean',
+					'description' => __( 'Allow customer reviews.', 'smarto-smart-mcp' ),
+				),
+				'product_url' => array(
+					'type'        => 'string',
+					'description' => __( 'External product: the URL the buy button goes to.', 'smarto-smart-mcp' ),
+				),
+				'button_text' => array(
+					'type'        => 'string',
+					'description' => __( 'External product: buy button text.', 'smarto-smart-mcp' ),
+				),
+				'children'  => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'integer' ),
+					'description' => __( 'Grouped product: IDs of the products in the group.', 'smarto-smart-mcp' ),
+				),
+				'downloads' => array(
+					'type'        => 'array',
+					'description' => __( 'Downloadable product: files, each with name and file (URL). Replaces the list.', 'smarto-smart-mcp' ),
+					'items'       => array(
+						'type'       => 'object',
+						'properties' => array(
+							'name' => array( 'type' => 'string' ),
+							'file' => array( 'type' => 'string' ),
+						),
+						'required'   => array( 'file' ),
+					),
+				),
+				'download_limit' => array(
+					'type'        => 'integer',
+					'description' => __( 'Download limit (-1 for unlimited).', 'smarto-smart-mcp' ),
+				),
+				'download_expiry' => array(
+					'type'        => 'integer',
+					'description' => __( 'Days until download links expire (-1 for never).', 'smarto-smart-mcp' ),
+				),
+				'upsell_ids' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'integer' ),
+					'description' => __( 'Upsell product IDs.', 'smarto-smart-mcp' ),
+				),
+				'cross_sell_ids' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'integer' ),
+					'description' => __( 'Cross-sell product IDs.', 'smarto-smart-mcp' ),
+				),
+				'variations' => array(
+					'type'        => 'array',
+					'description' => __( 'Variable product (create/update): variations to add in the same call. Each: attributes (e.g. {"size": "Large", "color": "Blue"}), regular_price, sale_price, sku, stock_quantity. Set product_attributes with variation true in the same call.', 'smarto-smart-mcp' ),
+					'items'       => array( 'type' => 'object' ),
+				),
+				'enabled'   => array(
+					'type'        => 'boolean',
+					'description' => __( 'Variation: enabled (false hides it from customers).', 'smarto-smart-mcp' ),
+				),
+				'force'     => array(
+					'type'        => 'boolean',
+					'description' => __( 'Delete permanently instead of moving to the trash (delete).', 'smarto-smart-mcp' ),
+				),
 				// Variation fields.
 				'parent_id'       => array(
 					'type'        => 'integer',
@@ -184,9 +359,10 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			return $wc_error;
 		}
 
-		$action = $arguments['action'] ?? '';
+		$action            = $arguments['action'] ?? '';
+		$this->not_applied = array();
 
-		return match ( $action ) {
+		$result = match ( $action ) {
 			'list'   => $this->list_products( $arguments ),
 			'search' => $this->search_products( $arguments ),
 			'get'    => $this->get_product( $arguments ),
@@ -200,6 +376,13 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			'delete_variation' => $this->delete_variation( $arguments ),
 			default  => $this->error( __( 'Invalid action.', 'smarto-smart-mcp' ) ),
 		};
+
+		if ( $this->not_applied && ! empty( $result['success'] ) ) {
+			$result['not_applied_for_type'] = array_values( array_unique( $this->not_applied ) );
+			$result['not_applied_note']     = __( 'These fields do not apply to this product type, so they were NOT changed. Do not tell the user they were changed.', 'smarto-smart-mcp' );
+		}
+
+		return $result;
 	}
 
 	/**
@@ -307,55 +490,9 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 		$product->set_name( $name );
 		$product->set_status( $args['status'] ?? 'draft' );
 
-		if ( isset( $args['regular_price'] ) ) {
-			$product->set_regular_price( (string) $args['regular_price'] );
-		}
-		if ( isset( $args['sale_price'] ) ) {
-			$product->set_sale_price( (string) $args['sale_price'] );
-		}
-		if ( isset( $args['description'] ) ) {
-			$product->set_description( wp_kses_post( (string) $args['description'] ) );
-		}
-		if ( isset( $args['short_description'] ) ) {
-			$product->set_short_description( wp_kses_post( (string) $args['short_description'] ) );
-		}
-		if ( isset( $args['sku'] ) ) {
-			$product->set_sku( sanitize_text_field( (string) $args['sku'] ) );
-		}
-		if ( isset( $args['manage_stock'] ) ) {
-			$product->set_manage_stock( (bool) $args['manage_stock'] );
-		}
-		if ( isset( $args['stock_quantity'] ) ) {
-			$product->set_stock_quantity( (int) $args['stock_quantity'] );
-		}
-		if ( isset( $args['stock_status'] ) ) {
-			$product->set_stock_status( $args['stock_status'] );
-		}
-		if ( isset( $args['weight'] ) ) {
-			$product->set_weight( (string) $args['weight'] );
-		}
-		if ( isset( $args['categories'] ) && is_array( $args['categories'] ) ) {
-			$ids = Post_Fields::term_ids( $args['categories'], 'product_cat', wp_get_current_user() );
-			if ( is_string( $ids ) ) {
-				return $this->error( $ids );
-			}
-			$product->set_category_ids( $ids );
-		}
-		if ( isset( $args['tags'] ) && is_array( $args['tags'] ) ) {
-			$ids = Post_Fields::term_ids( $args['tags'], 'product_tag', wp_get_current_user() );
-			if ( is_string( $ids ) ) {
-				return $this->error( $ids );
-			}
-			$product->set_tag_ids( $ids );
-		}
-		if ( isset( $args['featured'] ) ) {
-			$product->set_featured( (bool) $args['featured'] );
-		}
-		if ( isset( $args['virtual'] ) ) {
-			$product->set_virtual( (bool) $args['virtual'] );
-		}
-		if ( isset( $args['downloadable'] ) ) {
-			$product->set_downloadable( (bool) $args['downloadable'] );
+		$error = $this->apply_fields( $product, $args );
+		if ( '' !== $error ) {
+			return $this->error( $error );
 		}
 
 		$product_id = $product->save();
@@ -364,12 +501,18 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			return $this->error( __( 'Failed to create product.', 'smarto-smart-mcp' ) );
 		}
 
+		$added = $this->add_variations( $product_id, $args );
+		if ( is_string( $added ) ) {
+			return $this->error( $added );
+		}
+
 		$saved = wc_get_product( $product_id );
 
 		return $this->success( array(
-			'product'  => WooCommerce_Helper::format_product( $saved ),
-			'created'  => true,
-			'edit_url' => get_edit_post_link( $product_id, 'raw' ),
+			'product'            => WooCommerce_Helper::format_product( $saved ),
+			'created'            => true,
+			'variations_created' => $added,
+			'edit_url'           => get_edit_post_link( $product_id, 'raw' ),
 		) );
 	}
 
@@ -395,60 +538,28 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 		if ( isset( $args['name'] ) ) {
 			$product->set_name( sanitize_text_field( (string) $args['name'] ) );
 		}
-		if ( isset( $args['regular_price'] ) ) {
-			$product->set_regular_price( (string) $args['regular_price'] );
-		}
-		if ( isset( $args['sale_price'] ) ) {
-			$product->set_sale_price( (string) $args['sale_price'] );
-		}
-		if ( isset( $args['description'] ) ) {
-			$product->set_description( wp_kses_post( (string) $args['description'] ) );
-		}
-		if ( isset( $args['short_description'] ) ) {
-			$product->set_short_description( wp_kses_post( (string) $args['short_description'] ) );
-		}
-		if ( isset( $args['sku'] ) ) {
-			$product->set_sku( sanitize_text_field( (string) $args['sku'] ) );
-		}
 		if ( isset( $args['status'] ) ) {
 			$product->set_status( $args['status'] );
 		}
-		if ( isset( $args['manage_stock'] ) ) {
-			$product->set_manage_stock( (bool) $args['manage_stock'] );
-		}
-		if ( isset( $args['stock_quantity'] ) ) {
-			$product->set_stock_quantity( (int) $args['stock_quantity'] );
-		}
-		if ( isset( $args['stock_status'] ) ) {
-			$product->set_stock_status( $args['stock_status'] );
-		}
-		if ( isset( $args['weight'] ) ) {
-			$product->set_weight( (string) $args['weight'] );
-		}
-		if ( isset( $args['categories'] ) && is_array( $args['categories'] ) ) {
-			$ids = Post_Fields::term_ids( $args['categories'], 'product_cat', wp_get_current_user() );
-			if ( is_string( $ids ) ) {
-				return $this->error( $ids );
-			}
-			$product->set_category_ids( $ids );
-		}
-		if ( isset( $args['tags'] ) && is_array( $args['tags'] ) ) {
-			$ids = Post_Fields::term_ids( $args['tags'], 'product_tag', wp_get_current_user() );
-			if ( is_string( $ids ) ) {
-				return $this->error( $ids );
-			}
-			$product->set_tag_ids( $ids );
-		}
-		if ( isset( $args['featured'] ) ) {
-			$product->set_featured( (bool) $args['featured'] );
+
+		$error = $this->apply_fields( $product, $args );
+		if ( '' !== $error ) {
+			return $this->error( $error );
 		}
 
 		$product->save();
+
+		$added = $this->add_variations( $id, $args );
+		if ( is_string( $added ) ) {
+			return $this->error( $added );
+		}
+
 		$saved = wc_get_product( $id );
 
 		return $this->success( array(
-			'product'  => WooCommerce_Helper::format_product( $saved ),
-			'updated'  => true,
+			'product'            => WooCommerce_Helper::format_product( $saved ),
+			'updated'            => true,
+			'variations_created' => $added,
 		) );
 	}
 
@@ -488,7 +599,7 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 	 * @return array<string, mixed>
 	 */
 	private function list_variations( array $args ): array {
-		$parent_id = (int) ( $args['parent_id'] ?? 0 );
+		$parent_id = (int) ( $args['parent_id'] ?? $args['id'] ?? 0 );
 		$product   = wc_get_product( $parent_id );
 
 		if ( ! $product || ! $product->is_type( 'variable' ) ) {
@@ -538,7 +649,7 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 	 * @return array<string, mixed>
 	 */
 	private function create_variation( array $args ): array {
-		$parent_id = (int) ( $args['parent_id'] ?? 0 );
+		$parent_id = (int) ( $args['parent_id'] ?? $args['id'] ?? 0 );
 		$product   = wc_get_product( $parent_id );
 
 		if ( ! $product || ! $product->is_type( 'variable' ) ) {
@@ -551,23 +662,10 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 		if ( isset( $args['attributes'] ) && is_array( $args['attributes'] ) ) {
 			$variation->set_attributes( $this->normalize_variation_attributes( $args['attributes'], $product ) );
 		}
-		if ( isset( $args['regular_price'] ) ) {
-			$variation->set_regular_price( (string) $args['regular_price'] );
-		}
-		if ( isset( $args['sale_price'] ) ) {
-			$variation->set_sale_price( (string) $args['sale_price'] );
-		}
-		if ( isset( $args['sku'] ) ) {
-			$variation->set_sku( sanitize_text_field( (string) $args['sku'] ) );
-		}
-		if ( isset( $args['manage_stock'] ) ) {
-			$variation->set_manage_stock( (bool) $args['manage_stock'] );
-		}
-		if ( isset( $args['stock_quantity'] ) ) {
-			$variation->set_stock_quantity( (int) $args['stock_quantity'] );
-		}
-		if ( isset( $args['stock_status'] ) ) {
-			$variation->set_stock_status( $args['stock_status'] );
+
+		$error = $this->apply_fields( $variation, $args );
+		if ( '' !== $error ) {
+			return $this->error( $error );
 		}
 
 		$variation_id = $variation->save();
@@ -598,27 +696,14 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			return $this->error( __( 'Variation not found.', 'smarto-smart-mcp' ) );
 		}
 
-		if ( isset( $args['regular_price'] ) ) {
-			$variation->set_regular_price( (string) $args['regular_price'] );
-		}
-		if ( isset( $args['sale_price'] ) ) {
-			$variation->set_sale_price( (string) $args['sale_price'] );
-		}
-		if ( isset( $args['sku'] ) ) {
-			$variation->set_sku( sanitize_text_field( (string) $args['sku'] ) );
-		}
-		if ( isset( $args['manage_stock'] ) ) {
-			$variation->set_manage_stock( (bool) $args['manage_stock'] );
-		}
-		if ( isset( $args['stock_quantity'] ) ) {
-			$variation->set_stock_quantity( (int) $args['stock_quantity'] );
-		}
-		if ( isset( $args['stock_status'] ) ) {
-			$variation->set_stock_status( $args['stock_status'] );
-		}
 		if ( isset( $args['attributes'] ) && is_array( $args['attributes'] ) ) {
 			$parent = wc_get_product( $variation->get_parent_id() );
 			$variation->set_attributes( $this->normalize_variation_attributes( $args['attributes'], $parent ? $parent : $variation ) );
+		}
+
+		$error = $this->apply_fields( $variation, $args );
+		if ( '' !== $error ) {
+			return $this->error( $error );
 		}
 
 		$variation->save();
@@ -655,6 +740,446 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 	}
 
 	/**
+	 * Apply the optional fields to a product or variation before saving.
+	 *
+	 * @param \WC_Product          $product Product or variation.
+	 * @param array<string, mixed> $args    Arguments.
+	 * @return string Error message, or '' on success.
+	 */
+	private function apply_fields( \WC_Product $product, array $args ): string {
+		$is_variation = $product->is_type( 'variation' );
+
+		try {
+			foreach ( array( 'regular_price', 'sale_price', 'weight', 'length', 'width', 'height' ) as $field ) {
+				if ( isset( $args[ $field ] ) ) {
+					$product->{'set_' . $field}( wc_clean( (string) $args[ $field ] ) );
+				}
+			}
+			if ( isset( $args['description'] ) ) {
+				$product->set_description( wp_kses_post( (string) $args['description'] ) );
+			}
+			if ( isset( $args['sku'] ) ) {
+				$product->set_sku( sanitize_text_field( (string) $args['sku'] ) );
+			}
+			if ( isset( $args['manage_stock'] ) ) {
+				$product->set_manage_stock( (bool) $args['manage_stock'] );
+			}
+			if ( isset( $args['stock_quantity'] ) ) {
+				$product->set_stock_quantity( (int) $args['stock_quantity'] );
+			}
+			if ( isset( $args['stock_status'] ) ) {
+				$product->set_stock_status( (string) $args['stock_status'] );
+			}
+			if ( isset( $args['backorders'] ) ) {
+				$product->set_backorders( (string) $args['backorders'] );
+				// WooCommerce resets backorders to "no" on save unless stock is managed.
+				if ( 'no' !== $args['backorders'] && ! $product->get_manage_stock() ) {
+					$this->not_applied[] = 'backorders (needs manage_stock true)';
+				}
+			}
+			if ( isset( $args['low_stock_amount'] ) ) {
+				$product->set_low_stock_amount( (int) $args['low_stock_amount'] );
+			}
+			foreach ( array( 'virtual', 'downloadable' ) as $field ) {
+				if ( isset( $args[ $field ] ) ) {
+					$product->{'set_' . $field}( (bool) $args[ $field ] );
+				}
+			}
+			if ( array_key_exists( 'sale_from', $args ) ) {
+				$product->set_date_on_sale_from( '' === (string) $args['sale_from'] ? null : sanitize_text_field( (string) $args['sale_from'] ) );
+			}
+			if ( array_key_exists( 'sale_to', $args ) ) {
+				$product->set_date_on_sale_to( '' === (string) $args['sale_to'] ? null : sanitize_text_field( (string) $args['sale_to'] ) . ' 23:59:59' );
+			}
+			if ( isset( $args['tax_status'] ) && ! $is_variation ) {
+				$product->set_tax_status( (string) $args['tax_status'] );
+			}
+			if ( isset( $args['tax_class'] ) ) {
+				$class = sanitize_title( (string) $args['tax_class'] );
+				if ( '' !== $class && 'standard' !== $class && ! in_array( $class, \WC_Tax::get_tax_class_slugs(), true ) ) {
+					/* translators: %s: tax class. */
+					return sprintf( __( 'Tax class "%s" does not exist.', 'smarto-smart-mcp' ), $class );
+				}
+				$product->set_tax_class( 'standard' === $class ? '' : $class );
+			}
+			if ( isset( $args['shipping_class'] ) ) {
+				$class_id = $this->shipping_class_id( (string) $args['shipping_class'] );
+				if ( $class_id < 0 ) {
+					/* translators: %s: shipping class. */
+					return sprintf( __( 'Shipping class "%s" does not exist. Create it in WooCommerce > Settings > Shipping > Classes first.', 'smarto-smart-mcp' ), sanitize_text_field( (string) $args['shipping_class'] ) );
+				}
+				$product->set_shipping_class_id( $class_id );
+			}
+			if ( isset( $args['image_id'] ) ) {
+				$image_id = (int) $args['image_id'];
+				if ( $image_id && ! wp_attachment_is_image( $image_id ) ) {
+					/* translators: %d: attachment id. */
+					return sprintf( __( 'Image %d is not an image in the media library.', 'smarto-smart-mcp' ), $image_id );
+				}
+				$product->set_image_id( $image_id ? $image_id : '' );
+			}
+			if ( isset( $args['downloads'] ) && is_array( $args['downloads'] ) ) {
+				$product->set_downloads( $this->downloads( $args['downloads'] ) );
+			}
+			if ( isset( $args['download_limit'] ) ) {
+				$product->set_download_limit( (int) $args['download_limit'] );
+			}
+			if ( isset( $args['download_expiry'] ) ) {
+				$product->set_download_expiry( (int) $args['download_expiry'] );
+			}
+
+			if ( $is_variation ) {
+				if ( isset( $args['enabled'] ) ) {
+					$product->set_status( $args['enabled'] ? 'publish' : 'private' );
+				}
+				$this->skip( $args, array( 'short_description', 'categories', 'tags', 'featured', 'sold_individually', 'reviews_allowed', 'slug', 'catalog_visibility', 'menu_order', 'purchase_note', 'upsell_ids', 'cross_sell_ids', 'gallery_image_ids', 'add_gallery_image_ids', 'remove_gallery_image_ids', 'product_url', 'button_text', 'children', 'product_attributes', 'remove_attributes', 'default_attributes', 'tax_status' ) );
+				return '';
+			}
+			$this->skip( $args, array( 'enabled' ) );
+
+			if ( isset( $args['short_description'] ) ) {
+				$product->set_short_description( wp_kses_post( (string) $args['short_description'] ) );
+			}
+			foreach ( array( 'categories' => 'product_cat', 'tags' => 'product_tag' ) as $field => $taxonomy ) {
+				if ( isset( $args[ $field ] ) && is_array( $args[ $field ] ) ) {
+					$ids = Post_Fields::term_ids( $args[ $field ], $taxonomy, wp_get_current_user() );
+					if ( is_string( $ids ) ) {
+						return $ids;
+					}
+					if ( 'categories' === $field ) {
+						$product->set_category_ids( $ids );
+					} else {
+						$product->set_tag_ids( $ids );
+					}
+				}
+			}
+			foreach ( array( 'featured', 'sold_individually', 'reviews_allowed' ) as $field ) {
+				if ( isset( $args[ $field ] ) ) {
+					$product->{'set_' . $field}( (bool) $args[ $field ] );
+				}
+			}
+			if ( isset( $args['slug'] ) ) {
+				$product->set_slug( sanitize_title( (string) $args['slug'] ) );
+			}
+			if ( isset( $args['catalog_visibility'] ) ) {
+				$product->set_catalog_visibility( (string) $args['catalog_visibility'] );
+			}
+			if ( isset( $args['menu_order'] ) ) {
+				$product->set_menu_order( (int) $args['menu_order'] );
+			}
+			if ( isset( $args['purchase_note'] ) ) {
+				$product->set_purchase_note( wp_kses_post( (string) $args['purchase_note'] ) );
+			}
+			foreach ( array( 'upsell_ids', 'cross_sell_ids' ) as $field ) {
+				if ( isset( $args[ $field ] ) && is_array( $args[ $field ] ) ) {
+					$product->{'set_' . $field}( array_values( array_filter( array_map( 'absint', $args[ $field ] ) ) ) );
+				}
+			}
+
+			$gallery_error = $this->apply_gallery( $product, $args );
+			if ( '' !== $gallery_error ) {
+				return $gallery_error;
+			}
+
+			if ( $product->is_type( 'external' ) ) {
+				if ( isset( $args['product_url'] ) ) {
+					$product->set_product_url( esc_url_raw( (string) $args['product_url'] ) );
+				}
+				if ( isset( $args['button_text'] ) ) {
+					$product->set_button_text( sanitize_text_field( (string) $args['button_text'] ) );
+				}
+			} else {
+				$this->skip( $args, array( 'product_url', 'button_text' ) );
+			}
+			if ( $product->is_type( 'grouped' ) ) {
+				if ( isset( $args['children'] ) && is_array( $args['children'] ) ) {
+					$product->set_children( array_values( array_filter( array_map( 'absint', $args['children'] ) ) ) );
+				}
+			} else {
+				$this->skip( $args, array( 'children' ) );
+			}
+			if ( ! $product->is_type( 'variable' ) ) {
+				$this->skip( $args, array( 'default_attributes' ) );
+			}
+
+			$items = isset( $args['product_attributes'] ) && is_array( $args['product_attributes'] ) ? $args['product_attributes'] : array();
+			// Models often send product attributes in the variation field; accept them instead of ignoring them.
+			if ( ! $items && isset( $args['attributes'] ) && is_array( $args['attributes'] ) ) {
+				$items = $this->attributes_from_map( $args['attributes'] );
+			}
+			$remove = isset( $args['remove_attributes'] ) && is_array( $args['remove_attributes'] ) ? $args['remove_attributes'] : array();
+			if ( $items || $remove ) {
+				$attribute_error = $this->apply_attributes( $product, $items, $remove );
+				if ( '' !== $attribute_error ) {
+					return $attribute_error;
+				}
+			}
+			if ( isset( $args['default_attributes'] ) && is_array( $args['default_attributes'] ) && $product->is_type( 'variable' ) ) {
+				$product->set_default_attributes( $this->normalize_variation_attributes( $args['default_attributes'], $product ) );
+			}
+		} catch ( \WC_Data_Exception $e ) {
+			return $e->getMessage();
+		}
+
+		return '';
+	}
+
+	/**
+	 * Create the variations passed with a variable product.
+	 *
+	 * @param int                  $product_id Product id.
+	 * @param array<string, mixed> $args       Arguments.
+	 * @return int|string Number created, or an error message.
+	 */
+	private function add_variations( int $product_id, array $args ) {
+		if ( empty( $args['variations'] ) || ! is_array( $args['variations'] ) ) {
+			return 0;
+		}
+		$product = wc_get_product( $product_id );
+		if ( ! $product || ! $product->is_type( 'variable' ) ) {
+			$this->not_applied[] = 'variations (only for type variable)';
+			return 0;
+		}
+		$count = 0;
+		foreach ( $args['variations'] as $variation ) {
+			if ( ! is_array( $variation ) ) {
+				continue;
+			}
+			$result = $this->create_variation( array( 'parent_id' => $product_id ) + $variation );
+			if ( empty( $result['success'] ) ) {
+				/* translators: 1: number created, 2: error. */
+				return sprintf( __( 'Created %1$d variations, then one failed: %2$s', 'smarto-smart-mcp' ), $count, (string) ( $result['error'] ?? '' ) );
+			}
+			++$count;
+		}
+		return $count;
+	}
+
+	/**
+	 * Remember fields that were sent but do not apply to this product type.
+	 *
+	 * @param array<string, mixed> $args   Arguments.
+	 * @param string[]             $fields Fields that do not apply.
+	 */
+	private function skip( array $args, array $fields ): void {
+		foreach ( $fields as $field ) {
+			if ( array_key_exists( $field, $args ) ) {
+				$this->not_applied[] = $field;
+			}
+		}
+	}
+
+	/**
+	 * Attribute items from a list of items or a name => values map.
+	 *
+	 * @param array<mixed> $attributes Attributes as sent.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function attributes_from_map( array $attributes ): array {
+		if ( isset( $attributes[0] ) ) {
+			return array_values( array_filter( $attributes, 'is_array' ) );
+		}
+		$items = array();
+		foreach ( $attributes as $name => $values ) {
+			$items[] = array(
+				'name'    => (string) $name,
+				'options' => is_array( $values ) ? $values : array_map( 'trim', explode( '|', str_replace( ',', '|', (string) $values ) ) ),
+			);
+		}
+		return $items;
+	}
+
+	/**
+	 * Replace, add to or remove from the gallery.
+	 *
+	 * @param \WC_Product          $product Product.
+	 * @param array<string, mixed> $args    Arguments.
+	 * @return string Error message, or ''.
+	 */
+	private function apply_gallery( \WC_Product $product, array $args ): string {
+		$touched = false;
+		$gallery = array_map( 'intval', $product->get_gallery_image_ids() );
+		if ( isset( $args['gallery_image_ids'] ) && is_array( $args['gallery_image_ids'] ) ) {
+			$gallery = array_map( 'absint', $args['gallery_image_ids'] );
+			$touched = true;
+		}
+		if ( isset( $args['add_gallery_image_ids'] ) && is_array( $args['add_gallery_image_ids'] ) ) {
+			$gallery = array_merge( $gallery, array_map( 'absint', $args['add_gallery_image_ids'] ) );
+			$touched = true;
+		}
+		if ( isset( $args['remove_gallery_image_ids'] ) && is_array( $args['remove_gallery_image_ids'] ) ) {
+			$gallery = array_diff( $gallery, array_map( 'absint', $args['remove_gallery_image_ids'] ) );
+			$touched = true;
+		}
+		if ( ! $touched ) {
+			return '';
+		}
+		$gallery = array_values( array_unique( array_filter( $gallery ) ) );
+		foreach ( $gallery as $image_id ) {
+			if ( ! wp_attachment_is_image( $image_id ) ) {
+				/* translators: %d: attachment id. */
+				return sprintf( __( 'Image %d is not an image in the media library.', 'smarto-smart-mcp' ), $image_id );
+			}
+		}
+		$product->set_gallery_image_ids( $gallery );
+		return '';
+	}
+
+	/**
+	 * Set and remove attributes on the product itself. Attributes that are
+	 * not named are kept as they are.
+	 *
+	 * @param \WC_Product                      $product Product.
+	 * @param array<int, array<string, mixed>> $items   Attributes to set.
+	 * @param array<int, string>               $remove  Attribute names to remove.
+	 * @return string Error message, or ''.
+	 */
+	private function apply_attributes( \WC_Product $product, array $items, array $remove ): string {
+		$attrs = $product->get_attributes();
+
+		foreach ( $remove as $name ) {
+			$key = $this->attribute_key( $attrs, (string) $name );
+			if ( null === $key ) {
+				/* translators: %s: attribute name. */
+				return sprintf( __( 'The product has no attribute "%s".', 'smarto-smart-mcp' ), sanitize_text_field( (string) $name ) );
+			}
+			unset( $attrs[ $key ] );
+		}
+
+		foreach ( $items as $item ) {
+			$name = is_array( $item ) ? trim( sanitize_text_field( (string) ( $item['name'] ?? '' ) ) ) : '';
+			if ( '' === $name ) {
+				return __( 'Every attribute needs a name.', 'smarto-smart-mcp' );
+			}
+			$options = array_values(
+				array_filter(
+					array_map( static fn( $option ) => trim( sanitize_text_field( (string) $option ) ), (array) ( $item['options'] ?? array() ) ),
+					'strlen'
+				)
+			);
+
+			$attr     = new \WC_Product_Attribute();
+			$taxonomy = $this->global_attribute( $name );
+			if ( '' !== $taxonomy ) {
+				$term_ids = array();
+				foreach ( $options as $option ) {
+					$term = get_term_by( 'name', $option, $taxonomy );
+					if ( ! $term ) {
+						$term = get_term_by( 'slug', sanitize_title( $option ), $taxonomy );
+					}
+					if ( ! $term ) {
+						$inserted = wp_insert_term( $option, $taxonomy );
+						if ( is_wp_error( $inserted ) ) {
+							return $inserted->get_error_message();
+						}
+						$term_ids[] = (int) $inserted['term_id'];
+					} else {
+						$term_ids[] = (int) $term->term_id;
+					}
+				}
+				$attr->set_id( wc_attribute_taxonomy_id_by_name( $taxonomy ) );
+				$attr->set_name( $taxonomy );
+				$attr->set_options( $term_ids );
+				$new_key = $taxonomy;
+			} else {
+				$attr->set_id( 0 );
+				$attr->set_name( $name );
+				$attr->set_options( $options );
+				$new_key = sanitize_title( $name );
+			}
+
+			$old_key  = $this->attribute_key( $attrs, $name );
+			$existing = null !== $old_key ? $attrs[ $old_key ] : null;
+			$attr->set_visible( isset( $item['visible'] ) ? (bool) $item['visible'] : ( $existing ? $existing->get_visible() : true ) );
+			$attr->set_variation( isset( $item['variation'] ) ? (bool) $item['variation'] : ( $existing ? $existing->get_variation() : false ) );
+			$attr->set_position( $existing ? $existing->get_position() : count( $attrs ) );
+			if ( null !== $old_key ) {
+				unset( $attrs[ $old_key ] );
+			}
+			$attrs[ $new_key ] = $attr;
+		}
+
+		$product->set_attributes( $attrs );
+		return '';
+	}
+
+	/**
+	 * Taxonomy of the global attribute with this name or label, or ''.
+	 *
+	 * @param string $name Attribute name, label or pa_ taxonomy.
+	 */
+	private function global_attribute( string $name ): string {
+		$slug = wc_sanitize_taxonomy_name( (string) preg_replace( '/^pa_/i', '', $name ) );
+		foreach ( wc_get_attribute_taxonomies() as $tax ) {
+			if ( $tax->attribute_name === $slug || 0 === strcasecmp( (string) $tax->attribute_label, $name ) ) {
+				$taxonomy = wc_attribute_taxonomy_name( $tax->attribute_name );
+				return taxonomy_exists( $taxonomy ) ? $taxonomy : '';
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Key of the product attribute that matches a name, or null.
+	 *
+	 * @param array<string, \WC_Product_Attribute> $attrs Product attributes.
+	 * @param string                               $name  Name, label or pa_ taxonomy.
+	 */
+	private function attribute_key( array $attrs, string $name ): ?string {
+		$want  = strtolower( trim( $name ) );
+		$short = sanitize_title( (string) preg_replace( '/^pa_/', '', $want ) );
+		foreach ( $attrs as $key => $attr ) {
+			$attr_name = strtolower( $attr->get_name() );
+			if ( $want === strtolower( (string) $key )
+				|| $want === $attr_name
+				|| $short === sanitize_title( (string) preg_replace( '/^pa_/', '', $attr_name ) )
+				|| $want === strtolower( wc_attribute_label( $attr->get_name() ) ) ) {
+				return (string) $key;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Shipping class id from a name or slug: 0 for none, -1 when not found.
+	 *
+	 * @param string $value Name or slug.
+	 */
+	private function shipping_class_id( string $value ): int {
+		$value = trim( sanitize_text_field( $value ) );
+		if ( '' === $value ) {
+			return 0;
+		}
+		$term = get_term_by( 'slug', sanitize_title( $value ), 'product_shipping_class' );
+		if ( ! $term ) {
+			$term = get_term_by( 'name', $value, 'product_shipping_class' );
+		}
+		return $term ? (int) $term->term_id : -1;
+	}
+
+	/**
+	 * Download objects from name and file pairs.
+	 *
+	 * @param array<int, mixed> $items Downloads.
+	 * @return array<string, \WC_Product_Download>
+	 */
+	private function downloads( array $items ): array {
+		$out = array();
+		foreach ( $items as $item ) {
+			$file = is_array( $item ) ? esc_url_raw( (string) ( $item['file'] ?? '' ) ) : '';
+			if ( '' === $file ) {
+				continue;
+			}
+			$download = new \WC_Product_Download();
+			$download->set_id( md5( $file ) );
+			$download->set_name( sanitize_text_field( (string) ( $item['name'] ?? wp_basename( $file ) ) ) );
+			$download->set_file( $file );
+			$out[ $download->get_id() ] = $download;
+		}
+		return $out;
+	}
+
+	/**
 	 * Format a variation for response.
 	 *
 	 * @param \WC_Product_Variation $variation Variation object.
@@ -672,6 +1197,14 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			'stock_quantity' => $variation->get_stock_quantity(),
 			'stock_status'   => $variation->get_stock_status(),
 			'weight'         => $variation->get_weight(),
+			'length'         => $variation->get_length(),
+			'width'          => $variation->get_width(),
+			'height'         => $variation->get_height(),
+			'image_id'       => (int) $variation->get_image_id(),
+			'description'    => $variation->get_description(),
+			'enabled'        => 'publish' === $variation->get_status(),
+			'sale_from'      => $variation->get_date_on_sale_from() ? $variation->get_date_on_sale_from()->date( 'Y-m-d' ) : '',
+			'sale_to'        => $variation->get_date_on_sale_to() ? $variation->get_date_on_sale_to()->date( 'Y-m-d' ) : '',
 		);
 	}
 
@@ -706,7 +1239,18 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 		foreach ( $attributes as $key => $value ) {
 			$lk = strtolower( sanitize_key( (string) $key ) );
 			$actual_key = $key_map[ $lk ] ?? $key_map[ str_replace( 'pa_', '', $lk ) ] ?? $key;
-			$normalized[ $actual_key ] = sanitize_text_field( (string) $value );
+			$value      = sanitize_text_field( (string) $value );
+			// Taxonomy attributes store the term slug; accept the term name too.
+			if ( taxonomy_exists( (string) $actual_key ) && '' !== $value ) {
+				$term = get_term_by( 'slug', sanitize_title( $value ), (string) $actual_key );
+				if ( ! $term ) {
+					$term = get_term_by( 'name', $value, (string) $actual_key );
+				}
+				if ( $term ) {
+					$value = $term->slug;
+				}
+			}
+			$normalized[ $actual_key ] = $value;
 		}
 
 		return $normalized;

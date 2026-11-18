@@ -9,6 +9,7 @@ namespace SmartMCP\Admin;
 
 use SmartMCP\Admin\Connect\Client_Registry;
 use SmartMCP\Mcp\Mcp_Keys;
+use SmartMCP\Mcp\Mcp_Tool_Sync;
 use SmartMCP\Settings\Settings;
 
 /**
@@ -46,6 +47,7 @@ class Connect_Page {
 		'opencode'       => array( 'code', false, 'key', true ),
 		'amazon-q'       => array( 'code', false, 'key', true ),
 		'zed'            => array( 'code', false, 'key', false ),
+		'custom'         => array( 'other', true, 'key', false ),
 	);
 
 	/**
@@ -95,21 +97,50 @@ class Connect_Page {
 		echo '</aside>';
 
 		echo '<div class="smcp-cx-main">';
+
+		// Three tabs keep the page short: setting up an app, what apps may do, and the rest.
+		$tabs = array(
+			'connect'     => __( 'Connect an app', 'smarto-smart-mcp' ),
+			'permissions' => __( 'Permissions', 'smarto-smart-mcp' ),
+			'more'        => __( 'More settings', 'smarto-smart-mcp' ),
+		);
+		echo '<div class="smcp-cx-tabs" role="tablist" aria-label="' . esc_attr__( 'Connect sections', 'smarto-smart-mcp' ) . '">';
+		foreach ( $tabs as $id => $label ) {
+			$first = 'connect' === $id;
+			echo '<button type="button" role="tab" class="smcp-cx-tab" id="smcp-cx-tab-' . esc_attr( $id ) . '" aria-controls="smcp-cx-panel-' . esc_attr( $id ) . '" aria-selected="' . ( $first ? 'true' : 'false' ) . '"' . ( $first ? '' : ' tabindex="-1"' ) . '>' . esc_html( $label ) . '</button>';
+		}
+		echo '</div>';
+
+		echo '<div class="smcp-cx-panel" role="tabpanel" id="smcp-cx-panel-connect" aria-labelledby="smcp-cx-tab-connect">';
+		if ( Mcp_Tool_Sync::any_stale() ) {
+			echo '<div class="smcp-cx-note smcp-cx-reload" role="status"><p><strong>' . esc_html__( 'Reconnect your AI apps to load the new tools', 'smarto-smart-mcp' ) . '</strong></p>'
+				. '<p>' . esc_html__( 'Smart MCP was updated or its tool settings changed after an AI app loaded its tool list, and apps keep the list they loaded first. In each app, reconnect Smart MCP (in Claude Desktop, quit and reopen it), then start a new chat. This note goes away once the app loads the new list.', 'smarto-smart-mcp' ) . '</p></div>';
+		}
 		echo '<div class="smcp-cx-wizard">';
 		$this->render_step_app( $apps );
 		$this->render_step_setup();
 		$this->render_step_check();
 		echo '</div>';
+		echo '</div>'; // Connect panel.
 
+		echo '<div class="smcp-cx-panel" role="tabpanel" id="smcp-cx-panel-permissions" aria-labelledby="smcp-cx-tab-permissions" hidden>';
 		( new Mcp_Actor_Section() )->render();
 
 		/**
-		 * Fires after the "Account used by AI clients" section, for add-ons
-		 * that offer settings for external AI clients.
+		 * Fires after "What can AI apps do on this site?" on the Permissions
+		 * tab, for add-ons that offer settings for external AI clients.
 		 */
 		do_action( 'smartmcp_connect_page_sections' );
+		echo '</div>';
 
+		echo '<div class="smcp-cx-panel" role="tabpanel" id="smcp-cx-panel-more" aria-labelledby="smcp-cx-tab-more" hidden>';
+		/**
+		 * Fires on the More settings tab of the Connect page, for add-on
+		 * settings that most sites do not need (for example Cloudflare).
+		 */
+		do_action( 'smartmcp_connect_page_more' );
 		$this->render_advanced( $state );
+		echo '</div>';
 		echo '</div>'; // .smcp-cx-main
 		echo '</div>'; // .smcp-cx-shell
 
@@ -159,8 +190,9 @@ class Connect_Page {
 		echo '<div class="smcp-cx-step-body">';
 
 		$groups = array(
-			'chat' => __( 'Chat apps', 'smarto-smart-mcp' ),
-			'code' => __( 'Coding tools', 'smarto-smart-mcp' ),
+			'chat'  => __( 'Chat apps', 'smarto-smart-mcp' ),
+			'code'  => __( 'Coding tools', 'smarto-smart-mcp' ),
+			'other' => __( 'Your own agent', 'smarto-smart-mcp' ),
 		);
 		foreach ( $groups as $group => $label ) {
 			$popular = array_filter( $apps, static fn ( $app ) => $group === $app['group'] && $app['popular'] );
@@ -293,8 +325,8 @@ class Connect_Page {
 	 * @param array<string, mixed> $state Connect state.
 	 */
 	private function render_advanced( array $state ): void {
-		echo '<details class="smcp-cx-card smcp-cx-advanced" id="smcp-cx-advanced">';
-		echo '<summary>' . esc_html__( 'Advanced settings', 'smarto-smart-mcp' ) . '</summary>';
+		echo '<section class="smcp-cx-card smcp-cx-advanced" id="smcp-cx-advanced">';
+		echo '<h2>' . esc_html__( 'Connection settings', 'smarto-smart-mcp' ) . '</h2>';
 
 		echo '<div class="smcp-toggle-group">';
 		$this->render_toggle( 'smcp-connect-external', __( 'Access for AI apps', 'smarto-smart-mcp' ), __( 'Lets apps outside wp-admin connect with a key or sign-in. Turned on for you when you create a key.', 'smarto-smart-mcp' ), ! empty( $state['allow_external'] ) );
@@ -324,7 +356,7 @@ class Connect_Page {
 		do_action( 'smartmcp_connect_auth_cards' );
 		echo '</div>';
 
-		echo '</details>';
+		echo '</section>';
 	}
 
 	/**
@@ -398,7 +430,6 @@ class Connect_Page {
 			'oauthOn'        => __( 'Browser sign-in is on.', 'smarto-smart-mcp' ),
 			'oauthTurnedOn'  => __( 'Browser sign-in was off, so it was turned on.', 'smarto-smart-mcp' ),
 			'easiest'        => __( 'Easiest: paste this message into the app', 'smarto-smart-mcp' ),
-			'copyMessage'    => __( 'Copy message', 'smarto-smart-mcp' ),
 			'promptAfter'    => __( 'When the app says it is connected, start a new chat. Tools only load in new chats.', 'smarto-smart-mcp' ),
 			'promptWhereClaude' => __( 'Open Claude Desktop, switch to the Code tab, paste this message and send it. Allow the command it asks to run. For regular Claude chats, use "Add as a Claude connector" below.', 'smarto-smart-mcp' ),
 			'promptWhereCodex' => __( 'Open the Codex app, start a new chat, paste this message and send it. Allow the change it asks for.', 'smarto-smart-mcp' ),
@@ -431,6 +462,10 @@ class Connect_Page {
 			'tipNode'        => __( 'The config file method needs Node.js installed on your computer.', 'smarto-smart-mcp' ),
 			'noKeys'         => __( 'No keys yet. Create one in step 2.', 'smarto-smart-mcp' ),
 			'remove'         => __( 'Remove', 'smarto-smart-mcp' ),
+			'rename'         => __( 'Rename', 'smarto-smart-mcp' ),
+			'renameLabel'    => __( 'New name', 'smarto-smart-mcp' ),
+			'save'           => __( 'Save', 'smarto-smart-mcp' ),
+			'cancel'         => __( 'Cancel', 'smarto-smart-mcp' ),
 			/* translators: %s: key name. */
 			'removeConfirm'  => __( 'Remove "%s"? Apps using this key stop working until you give them a new key.', 'smarto-smart-mcp' ),
 			/* translators: %s: date. */
@@ -440,6 +475,10 @@ class Connect_Page {
 			/* translators: 1: date, 2: app name. */
 			'lastUsedBy'     => __( 'Last used %1$s by %2$s', 'smarto-smart-mcp' ),
 			'neverUsed'      => __( 'Not used yet', 'smarto-smart-mcp' ),
+			/* translators: %d: number of requests. */
+			'requestToday'   => __( '%d request today', 'smarto-smart-mcp' ),
+			/* translators: %d: number of requests. */
+			'requestsToday'  => __( '%d requests today', 'smarto-smart-mcp' ),
 			'noRecent'       => __( 'No connections yet.', 'smarto-smart-mcp' ),
 			'unknownApp'     => __( 'An app', 'smarto-smart-mcp' ),
 			/* translators: %s: app name. */
@@ -451,6 +490,12 @@ class Connect_Page {
 			'hoursAgo'       => __( '%d h ago', 'smarto-smart-mcp' ),
 			'fix'            => __( 'Turn on', 'smarto-smart-mcp' ),
 			'fixActor'       => __( 'Choose account', 'smarto-smart-mcp' ),
+			'openSettings'   => __( 'Open settings', 'smarto-smart-mcp' ),
+			'reachTest'      => __( 'Test from the internet', 'smarto-smart-mcp' ),
+			'reachTesting'   => __( 'Testing from the internet…', 'smarto-smart-mcp' ),
+			'reachHelp'      => __( 'Our server sends your MCP address the same requests an AI app sends, without any key, and shows who answered. Only the address is sent.', 'smarto-smart-mcp' ),
+			'reachDocs'      => __( 'How to fix it', 'smarto-smart-mcp' ),
+			'tipReach'       => __( 'Nothing arrived from the app. Your host, CDN or firewall may block AI apps before they reach WordPress. Test from the internet to find out.', 'smarto-smart-mcp' ),
 			'readyAll'       => __( 'Your site is ready for AI apps.', 'smarto-smart-mcp' ),
 			'readySome'      => __( 'A few things to check before connecting:', 'smarto-smart-mcp' ),
 			'saving'         => __( 'Saving…', 'smarto-smart-mcp' ),

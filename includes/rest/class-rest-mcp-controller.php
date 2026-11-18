@@ -10,7 +10,9 @@ namespace SmartMCP\Rest;
 use SmartMCP\Mcp\Mcp_Activity;
 use SmartMCP\Mcp\Mcp_Auth;
 use SmartMCP\Mcp\Mcp_Keys;
+use SmartMCP\Mcp\Mcp_Rate_Limit;
 use SmartMCP\Mcp\Mcp_Server;
+use SmartMCP\Mcp\Mcp_Tool_Sync;
 use SmartMCP\OAuth\OAuth_Metadata;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -30,6 +32,9 @@ class Rest_Mcp_Controller extends Rest_Base {
 	 * instead of a REST 404).
 	 */
 	public function register_routes(): void {
+		if ( ! has_filter( 'rest_post_dispatch', array( self::class, 'no_store' ) ) ) {
+			add_filter( 'rest_post_dispatch', array( self::class, 'no_store' ), 10, 3 );
+		}
 		$this->register_route(
 			'/mcp',
 			array(
@@ -63,27 +68,41 @@ class Rest_Mcp_Controller extends Rest_Base {
 	 * protected-resource metadata, which is how Claude discovers the
 	 * authorization server.
 	 *
+	 * Streamable HTTP clients send GET with Accept: text/event-stream to open
+	 * a server stream. This server has none, and the MCP spec says to answer
+	 * 405 then; a 200 JSON made Claude Desktop and Claude Code reconnect in a
+	 * loop (tens of thousands of requests a day). The 405 comes before any
+	 * sign-in work, so it costs almost nothing.
+	 *
 	 * @param WP_REST_Request $request Request object.
 	 * @return WP_REST_Response
 	 */
 	public function probe( WP_REST_Request $request ): WP_REST_Response {
-		$auth = new Mcp_Auth();
-
-		if ( ! $auth->is_enabled() || false === $auth->authenticate() ) {
+		if ( false !== stripos( (string) $request->get_header( 'accept' ), 'text/event-stream' ) ) {
 			$response = new WP_REST_Response(
 				array(
 					'jsonrpc' => '2.0',
 					'error'   => array(
 						'code'    => -32000,
-						'message' => 'Unauthorized',
+						'message' => 'Method Not Allowed: this server has no event stream. Send JSON-RPC requests with POST.',
 					),
 				),
-				401
+				405
 			);
-
-			$this->add_auth_challenge_header( $response );
-
+			$response->header( 'Allow', 'POST' );
 			return $response;
+		}
+
+		$blocked = $this->rate_limited();
+		if ( $blocked ) {
+			return $blocked;
+		}
+
+		$auth = new Mcp_Auth();
+
+		if ( ! $auth->is_enabled() || false === $auth->authenticate() ) {
+			Mcp_Rate_Limit::record_failure();
+			return $this->unauthorized( $auth );
 		}
 
 		return new WP_REST_Response(
@@ -142,23 +161,20 @@ class Rest_Mcp_Controller extends Rest_Base {
 	 * @return WP_REST_Response
 	 */
 	public function handle( WP_REST_Request $request ): WP_REST_Response {
+		$blocked = $this->rate_limited();
+		if ( $blocked ) {
+			return $blocked;
+		}
+
 		$auth = new Mcp_Auth();
 
 		if ( ! $auth->is_enabled() || false === $auth->authenticate() ) {
-			$response = new WP_REST_Response(
-				array(
-					'jsonrpc' => '2.0',
-					'error'   => array(
-						'code'    => -32000,
-						'message' => 'Unauthorized',
-					),
-				),
-				401
-			);
+			Mcp_Rate_Limit::record_failure();
+			return $this->unauthorized( $auth );
+		}
 
-			$this->add_auth_challenge_header( $response );
-
-			return $response;
+		if ( $auth->is_external() && Mcp_Rate_Limit::over_credential_limit( $auth->credential() ) ) {
+			return $this->too_many( 60 );
 		}
 
 		$user = $this->resolve_actor( $auth );
@@ -203,7 +219,33 @@ class Rest_Mcp_Controller extends Rest_Base {
 			return new WP_REST_Response( null, 204 );
 		}
 
+		if ( $auth->is_external() ) {
+			$response = $this->sync_tool_list( '' !== $auth->credential() ? $auth->credential() : 'other', $method, $response );
+		}
+
 		return new WP_REST_Response( $response, 200 );
+	}
+
+	/**
+	 * Remember the tool list an app loads, and add a reconnect note to tool
+	 * results while the app still holds an older list.
+	 *
+	 * @param string               $credential Credential id.
+	 * @param string               $method     JSON-RPC method.
+	 * @param array<string, mixed> $response   JSON-RPC response.
+	 * @return array<string, mixed>
+	 */
+	private function sync_tool_list( string $credential, string $method, array $response ): array {
+		if ( 'tools/list' === $method && isset( $response['result'] ) ) {
+			Mcp_Tool_Sync::listed( $credential );
+		} elseif ( 'tools/call' === $method && isset( $response['result']['content'] ) && is_array( $response['result']['content'] ) && Mcp_Tool_Sync::is_stale( $credential ) ) {
+			$response['result']['content'][] = array(
+				'type' => 'text',
+				'text' => Mcp_Tool_Sync::stale_note(),
+			);
+		}
+
+		return $response;
 	}
 
 	/**
@@ -230,6 +272,7 @@ class Rest_Mcp_Controller extends Rest_Base {
 		}
 
 		Mcp_Activity::record( '' !== $credential ? $credential : 'other', $method, $client );
+		Mcp_Activity::count( '' !== $credential ? $credential : 'other' );
 
 		if ( 0 === strpos( $credential, 'key:' ) ) {
 			Mcp_Keys::touch( substr( $credential, 4 ), $client );
@@ -251,6 +294,96 @@ class Rest_Mcp_Controller extends Rest_Base {
 		}
 
 		return new WP_User( 0 );
+	}
+
+	/**
+	 * A 429 when this client IP failed to sign in too often, or null.
+	 */
+	private function rate_limited(): ?WP_REST_Response {
+		$wait = Mcp_Rate_Limit::blocked_for();
+		return $wait > 0 ? $this->too_many( $wait ) : null;
+	}
+
+	/**
+	 * 429 Too Many Requests with Retry-After.
+	 *
+	 * @param int $seconds Seconds to wait.
+	 */
+	private function too_many( int $seconds ): WP_REST_Response {
+		$response = new WP_REST_Response(
+			array(
+				'jsonrpc' => '2.0',
+				'error'   => array(
+					'code'    => -32000,
+					'message' => __( 'Too many requests. Wait a moment and try again.', 'smarto-smart-mcp' ),
+				),
+			),
+			429
+		);
+		$response->header( 'Retry-After', (string) $seconds );
+		return $response;
+	}
+
+	/**
+	 * MCP answers are per request and per credential: never cache them
+	 * (a cached probe or error behind a CDN would be served to other clients).
+	 *
+	 * @param \WP_HTTP_Response|mixed $response Response.
+	 * @param mixed                    $server   Server.
+	 * @param WP_REST_Request|mixed    $request  Request.
+	 * @return \WP_HTTP_Response|mixed
+	 */
+	public static function no_store( $response, $server, $request ) {
+		unset( $server );
+		if ( $response instanceof \WP_HTTP_Response && $request instanceof WP_REST_Request && 0 === strpos( $request->get_route(), '/smart-mcp/v1/mcp' ) ) {
+			$response->header( 'Cache-Control', 'no-store' );
+		}
+		return $response;
+	}
+
+	/**
+	 * 401 JSON-RPC error with a hint and, when OAuth is on, the discovery header.
+	 *
+	 * @param Mcp_Auth $auth Auth.
+	 */
+	private function unauthorized( Mcp_Auth $auth ): WP_REST_Response {
+		$response = new WP_REST_Response(
+			array(
+				'jsonrpc' => '2.0',
+				'error'   => array(
+					'code'    => -32000,
+					'message' => __( 'Unauthorized.', 'smarto-smart-mcp' ) . ' ' . $this->unauthorized_hint( $auth ),
+				),
+			),
+			401
+		);
+
+		$this->add_auth_challenge_header( $response );
+
+		return $response;
+	}
+
+	/**
+	 * Why the request was refused, in words the site owner can act on.
+	 * Without browser sign-in the 401 carries no discovery pointer, so say so.
+	 *
+	 * @param Mcp_Auth $auth Auth.
+	 */
+	private function unauthorized_hint( Mcp_Auth $auth ): string {
+		$settings = \SmartMCP\Settings\Settings::get_instance();
+		if ( ! $auth->is_enabled() ) {
+			return __( 'The MCP server is off. Turn it on in Smart MCP > Connect.', 'smarto-smart-mcp' );
+		}
+		$bearer = 0 === strpos( Mcp_Auth::authorization_header(), 'Bearer ' );
+		if ( 1 !== (int) $settings->get( 'allow_external_mcp', 0 ) && ! ( new OAuth_Metadata() )->is_enabled() ) {
+			return __( 'Access for AI apps is off. Turn it on in Smart MCP > Connect.', 'smarto-smart-mcp' );
+		}
+		if ( ! ( new OAuth_Metadata() )->is_enabled() ) {
+			return $bearer
+				? __( 'The API key is not valid. Create a new key in Smart MCP > Connect. Browser sign-in is off.', 'smarto-smart-mcp' )
+				: __( 'Browser sign-in is off. Turn it on in Smart MCP > Connect, or use an API key.', 'smarto-smart-mcp' );
+		}
+		return $bearer ? __( 'The key or sign-in is not valid or has expired. Sign in again, or create a new key in Smart MCP > Connect.', 'smarto-smart-mcp' ) : __( 'Sign in or use an API key.', 'smarto-smart-mcp' );
 	}
 
 	/**

@@ -44,12 +44,34 @@ class Client_Chatgpt extends Abstract_Client {
 	 * @return array<string, mixed>
 	 */
 	public function get_config( string $endpoint, string $mode ): array {
+		unset( $mode );
 		return array(
 			'kind'      => 'connector',
 			'connector' => 'https://chatgpt.com/plugins',
 			'cta'       => __( 'Open ChatGPT plugins', 'smarto-smart-mcp' ),
-			'hint'      => __( 'Works on public https:// sites. ChatGPT reaches your site from its own servers.', 'smarto-smart-mcp' ),
-			'steps'     => array(
+			'hint'      => __( 'Works on public https:// sites. ChatGPT reaches your site from its own servers, so bot protection on your host or CDN can block it.', 'smarto-smart-mcp' ),
+			'steps'     => $this->steps( $endpoint ),
+		);
+	}
+
+	/**
+	 * Setup steps, with a Cloudflare step when the site is behind Cloudflare:
+	 * its Bot Fight Mode challenges ChatGPT's servers, which cannot answer.
+	 *
+	 * @param string $endpoint MCP endpoint URL.
+	 * @return array<int, array<string, string>>
+	 */
+	private function steps( string $endpoint ): array {
+		$steps = array();
+		if ( ! empty( $_SERVER['HTTP_CF_RAY'] ) ) {
+			$steps[] = array(
+				'title' => __( 'Your site is behind Cloudflare', 'smarto-smart-mcp' ),
+				'body'  => __( 'Cloudflare Bot Fight Mode blocks ChatGPT, which then says "Some app settings were rejected". Turn it off (Cloudflare > Security > Settings), or keep it on and allow OpenAI\'s ChatGPT addresses with IP Access Rules (see the Cloudflare guide in our docs).', 'smarto-smart-mcp' ),
+			);
+		}
+		return array_merge(
+			$steps,
+			array(
 				array(
 					'title' => __( 'Add a custom MCP server', 'smarto-smart-mcp' ),
 					'body'  => __( 'On chatgpt.com/plugins, click the + button, then Add custom MCP server. Name it Smart MCP.', 'smarto-smart-mcp' ),
@@ -67,7 +89,11 @@ class Client_Chatgpt extends Abstract_Client {
 					'title' => __( 'Use it in a new chat', 'smarto-smart-mcp' ),
 					'body'  => __( 'Start a new chat, type @ and choose Smart MCP. Chats that were already open do not see it.', 'smarto-smart-mcp' ),
 				),
-			),
+				array(
+					'title' => __( 'Changed your permalinks or site address?', 'smarto-smart-mcp' ),
+					'body'  => __( 'ChatGPT keeps the address the server was added with. Remove the old Smart MCP plugin in ChatGPT, then add it again with the new address above.', 'smarto-smart-mcp' ),
+				),
+			)
 		);
 	}
 }

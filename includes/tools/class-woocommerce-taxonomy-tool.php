@@ -52,8 +52,8 @@ class WooCommerce_Taxonomy_Tool extends Abstract_Tool {
 				),
 				'taxonomy'    => array(
 					'type'        => 'string',
-					'enum'        => array( 'category', 'tag', 'attribute', 'attribute_term' ),
-					'description' => __( 'Taxonomy type.', 'smarto-smart-mcp' ),
+					'enum'        => array( 'category', 'tag', 'attribute', 'attribute_term', 'shipping_class' ),
+					'description' => __( 'Taxonomy type. shipping_class manages the shipping classes products can use.', 'smarto-smart-mcp' ),
 				),
 				'id'          => array(
 					'type'        => 'integer',
@@ -78,6 +78,10 @@ class WooCommerce_Taxonomy_Tool extends Abstract_Tool {
 				'parent_id'   => array(
 					'type'        => 'integer',
 					'description' => __( 'Parent term ID (categories).', 'smarto-smart-mcp' ),
+				),
+				'image_id'    => array(
+					'type'        => 'integer',
+					'description' => __( 'Category image: media library attachment ID (0 removes it). Product categories only.', 'smarto-smart-mcp' ),
 				),
 				'display'     => array(
 					'type'        => 'string',
@@ -125,10 +129,39 @@ class WooCommerce_Taxonomy_Tool extends Abstract_Tool {
 		return match ( $taxonomy ) {
 			'category'       => $this->handle_term( 'product_cat', $action, $arguments ),
 			'tag'            => $this->handle_term( 'product_tag', $action, $arguments ),
+			'shipping_class' => $this->handle_term( 'product_shipping_class', $action, $arguments ),
 			'attribute'      => $this->handle_attribute( $action, $arguments ),
 			'attribute_term' => $this->handle_attribute_term( $action, $arguments ),
 			default          => $this->error( __( 'Invalid taxonomy.', 'smarto-smart-mcp' ) ),
 		};
+	}
+
+	/**
+	 * Set or remove a product category's image.
+	 *
+	 * @param string               $taxonomy Taxonomy.
+	 * @param int                  $term_id  Term id.
+	 * @param array<string, mixed> $args     Arguments.
+	 * @return string Error message, or ''.
+	 */
+	private function apply_term_image( string $taxonomy, int $term_id, array $args ): string {
+		if ( ! isset( $args['image_id'] ) ) {
+			return '';
+		}
+		if ( 'product_cat' !== $taxonomy ) {
+			return __( 'Only product categories have an image.', 'smarto-smart-mcp' );
+		}
+		$image_id = (int) $args['image_id'];
+		if ( $image_id && ! wp_attachment_is_image( $image_id ) ) {
+			/* translators: %d: attachment id. */
+			return sprintf( __( 'Image %d is not an image in the media library.', 'smarto-smart-mcp' ), $image_id );
+		}
+		if ( $image_id ) {
+			update_term_meta( $term_id, 'thumbnail_id', $image_id );
+		} else {
+			delete_term_meta( $term_id, 'thumbnail_id' );
+		}
+		return '';
 	}
 
 	/**
@@ -140,7 +173,12 @@ class WooCommerce_Taxonomy_Tool extends Abstract_Tool {
 	 * @return array<string, mixed>
 	 */
 	private function handle_term( string $taxonomy, string $action, array $args ): array {
-		$label = 'product_cat' === $taxonomy ? __( 'category', 'smarto-smart-mcp' ) : __( 'tag', 'smarto-smart-mcp' );
+		$labels = array(
+			'product_cat'            => __( 'category', 'smarto-smart-mcp' ),
+			'product_tag'            => __( 'tag', 'smarto-smart-mcp' ),
+			'product_shipping_class' => __( 'shipping class', 'smarto-smart-mcp' ),
+		);
+		$label  = $labels[ $taxonomy ] ?? $taxonomy;
 
 		return match ( $action ) {
 			'list'   => $this->list_terms( $taxonomy, $args, $label ),
@@ -259,6 +297,10 @@ class WooCommerce_Taxonomy_Tool extends Abstract_Tool {
 			return $this->error( $result->get_error_message() );
 		}
 
+		$image_error = $this->apply_term_image( $taxonomy, (int) $result['term_id'], $args );
+		if ( '' !== $image_error ) {
+			return $this->error( $image_error );
+		}
 		$term = get_term( $result['term_id'], $taxonomy );
 
 		return $this->success( array(
@@ -307,6 +349,10 @@ class WooCommerce_Taxonomy_Tool extends Abstract_Tool {
 			return $this->error( $result->get_error_message() );
 		}
 
+		$image_error = $this->apply_term_image( $taxonomy, (int) $result['term_id'], $args );
+		if ( '' !== $image_error ) {
+			return $this->error( $image_error );
+		}
 		$updated = get_term( $result['term_id'], $taxonomy );
 
 		return $this->success( array(

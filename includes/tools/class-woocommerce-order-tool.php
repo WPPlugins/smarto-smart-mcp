@@ -48,7 +48,7 @@ class WooCommerce_Order_Tool extends Abstract_Tool {
 			'properties' => array(
 				'action'        => array(
 					'type'        => 'string',
-					'enum'        => array( 'list', 'search', 'get', 'create', 'update_status', 'add_note', 'list_notes', 'delete_note', 'list_refunds', 'get_refund', 'create_refund', 'delete_refund' ),
+					'enum'        => array( 'list', 'search', 'get', 'create', 'update', 'resend_email', 'update_status', 'add_note', 'list_notes', 'delete_note', 'list_refunds', 'get_refund', 'create_refund', 'delete_refund' ),
 					'description' => __( 'Operation to perform.', 'smarto-smart-mcp' ),
 				),
 				'id'            => array(
@@ -107,6 +107,31 @@ class WooCommerce_Order_Tool extends Abstract_Tool {
 						),
 					),
 					'description' => __( 'Products to add (create). Each: {product_id, quantity}.', 'smarto-smart-mcp' ),
+				),
+				'remove_item_ids' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'integer' ),
+					'description' => __( 'update: order item ids to remove (see get).', 'smarto-smart-mcp' ),
+				),
+				'fees'           => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'object' ),
+					'description' => __( 'create/update: fees to add, each {"name": "Gift wrap", "amount": 5}. A negative amount is a discount.', 'smarto-smart-mcp' ),
+				),
+				'coupons'        => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'string' ),
+					'description' => __( 'create/update: coupon codes to apply.', 'smarto-smart-mcp' ),
+				),
+				'remove_coupons' => array(
+					'type'        => 'array',
+					'items'       => array( 'type' => 'string' ),
+					'description' => __( 'update: coupon codes to remove.', 'smarto-smart-mcp' ),
+				),
+				'email'          => array(
+					'type'        => 'string',
+					'enum'        => array( 'customer_invoice', 'new_order', 'customer_processing_order', 'customer_completed_order', 'customer_on_hold_order' ),
+					'description' => __( 'resend_email: which email. customer_invoice sends the order details with a payment link to the customer; new_order goes to the shop admin.', 'smarto-smart-mcp' ),
 				),
 				'payment_method' => array(
 					'type'        => 'string',
@@ -176,6 +201,8 @@ class WooCommerce_Order_Tool extends Abstract_Tool {
 			'search'        => $this->search_orders( $arguments ),
 			'get'           => $this->get_order( $arguments ),
 			'create'        => $this->create_order( $arguments ),
+			'update'        => $this->update_order( $arguments ),
+			'resend_email'  => $this->resend_email( $arguments ),
 			'update_status' => $this->update_order_status( $arguments ),
 			'add_note'      => $this->add_order_note( $arguments ),
 			'list_notes'    => $this->list_order_notes( $arguments ),
@@ -260,18 +287,55 @@ class WooCommerce_Order_Tool extends Abstract_Tool {
 	}
 
 	/**
-	 * Create an order.
+	 * Update an order: addresses, customer, note, payment method, items, fees and coupons.
 	 *
 	 * @param array<string, mixed> $args Arguments.
 	 * @return array<string, mixed>
 	 */
-	private function create_order( array $args ): array {
-		$order = new \WC_Order();
-		$order->set_created_via( 'smarto-smart-mcp' );
-		$order->set_status( $args['status'] ?? 'pending' );
-		$order->set_customer_note( isset( $args['customer_note'] ) ? sanitize_textarea_field( (string) $args['customer_note'] ) : '' );
-		$order->set_currency( get_woocommerce_currency() );
+	private function update_order( array $args ): array {
+		$order = wc_get_order( (int) ( $args['id'] ?? 0 ) );
+		if ( ! $order ) {
+			return $this->error( __( 'Order not found.', 'smarto-smart-mcp' ) );
+		}
+		if ( isset( $args['customer_note'] ) ) {
+			$order->set_customer_note( sanitize_textarea_field( (string) $args['customer_note'] ) );
+		}
+		foreach ( (array) ( $args['remove_item_ids'] ?? array() ) as $item_id ) {
+			$item = $order->get_item( (int) $item_id );
+			if ( ! $item ) {
+				/* translators: %d: order item id. */
+				return $this->error( sprintf( __( 'Order item %d is not on this order.', 'smarto-smart-mcp' ), (int) $item_id ) );
+			}
+			$order->remove_item( (int) $item_id );
+		}
+		foreach ( (array) ( $args['remove_coupons'] ?? array() ) as $code ) {
+			$order->remove_coupon( wc_format_coupon_code( (string) $code ) );
+		}
+		$error = $this->apply_order_fields( $order, $args );
+		if ( '' !== $error ) {
+			return $this->error( $error );
+		}
+		$order->calculate_totals();
+		$order->save();
+		if ( ! empty( $args['status'] ) ) {
+			$order->update_status( sanitize_key( (string) $args['status'] ) );
+		}
+		return $this->success(
+			array(
+				'order'   => WooCommerce_Helper::format_order( wc_get_order( $order->get_id() ) ),
+				'updated' => true,
+			)
+		);
+	}
 
+	/**
+	 * Fields shared by create and update.
+	 *
+	 * @param \WC_Order            $order Order.
+	 * @param array<string, mixed> $args  Arguments.
+	 * @return string Error message, or ''.
+	 */
+	private function apply_order_fields( \WC_Order $order, array $args ): string {
 		// Customer.
 		if ( isset( $args['customer_id'] ) ) {
 			$order->set_customer_id( (int) $args['customer_id'] );
@@ -326,6 +390,87 @@ class WooCommerce_Order_Tool extends Abstract_Tool {
 					$order->add_product( $product, $quantity );
 				}
 			}
+		}
+
+
+		foreach ( (array) ( $args['fees'] ?? array() ) as $fee_args ) {
+			if ( ! is_array( $fee_args ) || '' === trim( (string) ( $fee_args['name'] ?? '' ) ) ) {
+				return __( 'Every fee needs a name and an amount.', 'smarto-smart-mcp' );
+			}
+			$fee = new \WC_Order_Item_Fee();
+			$fee->set_name( sanitize_text_field( (string) $fee_args['name'] ) );
+			$fee->set_amount( (string) (float) ( $fee_args['amount'] ?? 0 ) );
+			$fee->set_total( (string) (float) ( $fee_args['amount'] ?? 0 ) );
+			$fee->set_tax_status( 'none' );
+			$order->add_item( $fee );
+		}
+		foreach ( (array) ( $args['coupons'] ?? array() ) as $code ) {
+			$result = $order->apply_coupon( wc_format_coupon_code( (string) $code ) );
+			if ( is_wp_error( $result ) ) {
+				return $result->get_error_message();
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Send an order email again.
+	 *
+	 * @param array<string, mixed> $args Arguments.
+	 * @return array<string, mixed>
+	 */
+	private function resend_email( array $args ): array {
+		$order = wc_get_order( (int) ( $args['id'] ?? 0 ) );
+		if ( ! $order ) {
+			return $this->error( __( 'Order not found.', 'smarto-smart-mcp' ) );
+		}
+		$map  = array(
+			'customer_invoice'          => 'WC_Email_Customer_Invoice',
+			'new_order'                 => 'WC_Email_New_Order',
+			'customer_processing_order' => 'WC_Email_Customer_Processing_Order',
+			'customer_completed_order'  => 'WC_Email_Customer_Completed_Order',
+			'customer_on_hold_order'    => 'WC_Email_Customer_On_Hold_Order',
+		);
+		$type = (string) ( $args['email'] ?? 'customer_invoice' );
+		if ( ! isset( $map[ $type ] ) ) {
+			return $this->error( __( 'Unknown email type.', 'smarto-smart-mcp' ) );
+		}
+		$emails = WC()->mailer()->get_emails();
+		$email  = $emails[ $map[ $type ] ] ?? null;
+		if ( ! $email ) {
+			return $this->error( __( 'This email is not available on this store.', 'smarto-smart-mcp' ) );
+		}
+		if ( 'customer_invoice' !== $type && ! $email->is_enabled() ) {
+			return $this->error( __( 'This email is turned off in WooCommerce > Settings > Emails.', 'smarto-smart-mcp' ) );
+		}
+		$email->trigger( $order->get_id(), $order );
+		/* translators: %s: email type. */
+		$order->add_order_note( sprintf( __( 'Order email "%s" sent again by Smart MCP.', 'smarto-smart-mcp' ), $type ) );
+		return $this->success(
+			array(
+				'sent'      => $type,
+				'order_id'  => $order->get_id(),
+				'recipient' => 'new_order' === $type ? $email->get_recipient() : $order->get_billing_email(),
+			)
+		);
+	}
+
+	/**
+	 * Create an order.
+	 *
+	 * @param array<string, mixed> $args Arguments.
+	 * @return array<string, mixed>
+	 */
+	private function create_order( array $args ): array {
+		$order = new \WC_Order();
+		$order->set_created_via( 'smarto-smart-mcp' );
+		$order->set_status( $args['status'] ?? 'pending' );
+		$order->set_customer_note( isset( $args['customer_note'] ) ? sanitize_textarea_field( (string) $args['customer_note'] ) : '' );
+		$order->set_currency( get_woocommerce_currency() );
+
+		$error = $this->apply_order_fields( $order, $args );
+		if ( '' !== $error ) {
+			return $this->error( $error );
 		}
 
 		$order->calculate_totals();

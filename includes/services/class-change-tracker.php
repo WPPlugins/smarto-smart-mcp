@@ -16,8 +16,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * While a tool that changes things runs, the first write to each post in a
- * session saves that post's fields and meta. Undo puts them back and moves
- * posts created in the session to the trash.
+ * session saves that post's fields, and the first write to each meta key
+ * saves that key's old value. Undo puts them back and moves posts created
+ * in the session to the trash.
+ *
+ * Points live in one non-autoloaded option per post, not in post meta, so
+ * code that loads all of a post's meta (sitemaps, page builders) never loads
+ * them. Points from older versions (full meta snapshots in post meta) are
+ * still read and restored.
  */
 final class Change_Tracker {
 
@@ -28,6 +34,18 @@ final class Change_Tracker {
 	private const MAX_SESSIONS = 30;
 
 	private const MAX_PER_POST = 3;
+
+	private const POINT_OPTION = 'smartmcp_undo_p';
+
+	/**
+	 * Restore points and sessions older than this are removed by the daily cleanup.
+	 */
+	private const MAX_AGE = 14 * DAY_IN_SECONDS;
+
+	/**
+	 * A single meta value bigger than this is not saved; undo leaves it as is.
+	 */
+	private const MAX_VALUE_BYTES = 2 * MB_IN_BYTES;
 
 	private const SKIP_META = array( self::META, '_edit_lock', '_edit_last', '_wp_old_slug', '_wp_old_date' );
 
@@ -60,6 +78,13 @@ final class Change_Tracker {
 	private static array $saved = array();
 
 	/**
+	 * "post_id|meta_key" pairs already saved for the current session in this request.
+	 *
+	 * @var array<string, true>
+	 */
+	private static array $saved_keys = array();
+
+	/**
 	 * Hook WordPress writes.
 	 */
 	public static function register(): void {
@@ -68,6 +93,7 @@ final class Change_Tracker {
 		add_filter( 'add_post_metadata', array( self::class, 'before_meta' ), 10, 3 );
 		add_filter( 'delete_post_metadata', array( self::class, 'before_meta' ), 10, 3 );
 		add_action( 'wp_insert_post', array( self::class, 'inserted' ), 10, 3 );
+		add_action( 'smartmcp_cleanup_old_conversations', array( self::class, 'cleanup' ) );
 	}
 
 	/**
@@ -76,8 +102,9 @@ final class Change_Tracker {
 	 * @param string $session Session key.
 	 */
 	public static function set_session( string $session ): void {
-		self::$session = sanitize_key( $session );
-		self::$saved   = array();
+		self::$session    = sanitize_key( $session );
+		self::$saved      = array();
+		self::$saved_keys = array();
 	}
 
 	/**
@@ -137,6 +164,7 @@ final class Change_Tracker {
 	public static function before_meta( $check, $object_id, $meta_key ) {
 		if ( self::$active && ! self::$restoring && ! in_array( (string) $meta_key, self::SKIP_META, true ) ) {
 			self::save_point( (int) $object_id );
+			self::save_meta_key( (int) $object_id, (string) $meta_key );
 		}
 		return $check;
 	}
@@ -282,8 +310,7 @@ final class Change_Tracker {
 			return;
 		}
 
-		$points = get_post_meta( $post_id, self::META, true );
-		$points = is_array( $points ) ? $points : array();
+		$points = self::get_points( $post_id );
 		if ( isset( $points[ self::$session ] ) ) {
 			return;
 		}
@@ -292,28 +319,128 @@ final class Change_Tracker {
 		foreach ( self::FIELDS as $field ) {
 			$fields[ $field ] = $post->$field;
 		}
-		$meta = array();
-		foreach ( (array) get_post_meta( $post_id ) as $key => $values ) {
-			if ( in_array( (string) $key, self::SKIP_META, true ) ) {
-				continue;
-			}
-			$meta[ $key ] = array_map( 'maybe_unserialize', (array) $values );
-		}
 
 		$points[ self::$session ] = array(
-			'time'   => time(),
-			'fields' => $fields,
-			'meta'   => $meta,
+			'time'      => time(),
+			'fields'    => $fields,
+			'changed'   => array(),
+			'too_large' => array(),
 		);
-		$points                   = array_slice( $points, -self::MAX_PER_POST, null, true );
+		self::put_points( $post_id, array_slice( $points, -self::MAX_PER_POST, null, true ) );
+		self::index( $post_id, false );
+	}
 
+	/**
+	 * Save one meta key's value before its first change in the session.
+	 *
+	 * @param int    $post_id Post id.
+	 * @param string $key     Meta key.
+	 */
+	private static function save_meta_key( int $post_id, string $key ): void {
+		$pair = $post_id . '|' . $key;
+		if ( $post_id <= 0 || $post_id > self::$max_id || isset( self::$saved_keys[ $pair ] ) ) {
+			return;
+		}
+		self::$saved_keys[ $pair ] = true;
+
+		$points = self::get_points( $post_id );
+		$point  = $points[ self::$session ] ?? null;
+		// Older points hold every meta key already.
+		if ( ! is_array( $point ) || isset( $point['meta'] ) ) {
+			return;
+		}
+		$changed = (array) ( $point['changed'] ?? array() );
+		$large   = (array) ( $point['too_large'] ?? array() );
+		if ( array_key_exists( $key, $changed ) || in_array( $key, $large, true ) ) {
+			return;
+		}
+
+		$values = metadata_exists( 'post', $post_id, $key ) ? (array) get_post_meta( $post_id, $key ) : null;
+		if ( null !== $values && strlen( (string) maybe_serialize( $values ) ) > self::MAX_VALUE_BYTES ) {
+			$large[] = $key;
+		} else {
+			$changed[ $key ] = $values;
+		}
+
+		$point['changed']         = $changed;
+		$point['too_large']       = $large;
+		$points[ self::$session ] = $point;
+		self::put_points( $post_id, $points );
+	}
+
+	/**
+	 * A post's restore points, from its option or (older versions) its meta.
+	 *
+	 * @param int $post_id Post id.
+	 * @return array<string, array<string, mixed>>
+	 */
+	private static function get_points( int $post_id ): array {
+		$points = get_option( self::POINT_OPTION . $post_id, null );
+		if ( null === $points ) {
+			$points = get_post_meta( $post_id, self::META, true );
+		}
+		return is_array( $points ) ? $points : array();
+	}
+
+	/**
+	 * Store a post's restore points, moving older ones out of post meta.
+	 *
+	 * @param int                                 $post_id Post id.
+	 * @param array<string, array<string, mixed>> $points  Points.
+	 */
+	private static function put_points( int $post_id, array $points ): void {
+		$was             = self::$restoring;
 		self::$restoring = true;
 		try {
-			update_post_meta( $post_id, self::META, wp_slash( $points ) );
+			if ( $points ) {
+				update_option( self::POINT_OPTION . $post_id, $points, false );
+			} else {
+				delete_option( self::POINT_OPTION . $post_id );
+			}
+			if ( metadata_exists( 'post', $post_id, self::META ) ) {
+				delete_post_meta( $post_id, self::META );
+			}
 		} finally {
-			self::$restoring = false;
+			self::$restoring = $was;
 		}
-		self::index( $post_id, false );
+	}
+
+	/**
+	 * Daily: remove restore points and sessions older than two weeks.
+	 */
+	public static function cleanup(): void {
+		global $wpdb;
+
+		$cutoff = time() - self::MAX_AGE;
+
+		$index = self::read_index();
+		foreach ( $index as $key => $session ) {
+			if ( (int) $session['started'] < $cutoff ) {
+				unset( $index[ $key ] );
+			}
+		}
+		update_option( self::OPTION, $index, false );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This plugin's own per-post options; no API lists options by prefix.
+		$names = $wpdb->get_col( $wpdb->prepare( 'SELECT option_name FROM %i WHERE option_name LIKE %s LIMIT 500', $wpdb->options, $wpdb->esc_like( self::POINT_OPTION ) . '%' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Posts that still hold restore points from older versions.
+		$legacy = $wpdb->get_col( $wpdb->prepare( 'SELECT DISTINCT post_id FROM %i WHERE meta_key = %s LIMIT 500', $wpdb->postmeta, self::META ) );
+
+		$post_ids = array_map( 'intval', (array) $legacy );
+		foreach ( (array) $names as $name ) {
+			$post_ids[] = (int) substr( (string) $name, strlen( self::POINT_OPTION ) );
+		}
+
+		foreach ( array_unique( array_filter( $post_ids ) ) as $post_id ) {
+			$points = self::get_points( $post_id );
+			$kept   = array_filter(
+				$points,
+				static fn( $point ) => is_array( $point ) && (int) ( $point['time'] ?? 0 ) >= $cutoff
+			);
+			if ( $kept !== $points || metadata_exists( 'post', $post_id, self::META ) ) {
+				self::put_points( $post_id, $kept );
+			}
+		}
 	}
 
 	/**
@@ -323,19 +450,24 @@ final class Change_Tracker {
 	 * @param string $session Session key.
 	 */
 	private static function restore_post( int $post_id, string $session ): bool {
-		$points = get_post_meta( $post_id, self::META, true );
-		if ( ! is_array( $points ) || ! isset( $points[ $session ] ) ) {
+		$points = self::get_points( $post_id );
+		if ( ! isset( $points[ $session ] ) ) {
 			return false;
 		}
 		$point = $points[ $session ];
 
 		wp_update_post( wp_slash( array( 'ID' => $post_id ) + (array) $point['fields'] ) );
 
-		$saved_meta = (array) $point['meta'];
-		foreach ( array_keys( (array) get_post_meta( $post_id ) ) as $key ) {
-			if ( ! isset( $saved_meta[ $key ] ) && ! in_array( (string) $key, self::SKIP_META, true ) ) {
-				delete_post_meta( $post_id, $key );
+		if ( isset( $point['meta'] ) ) {
+			// Older full snapshot: put every key back as it was.
+			$saved_meta = (array) $point['meta'];
+			foreach ( array_keys( (array) get_post_meta( $post_id ) ) as $key ) {
+				if ( ! isset( $saved_meta[ $key ] ) && ! in_array( (string) $key, self::SKIP_META, true ) ) {
+					delete_post_meta( $post_id, $key );
+				}
 			}
+		} else {
+			$saved_meta = (array) ( $point['changed'] ?? array() );
 		}
 		foreach ( $saved_meta as $key => $values ) {
 			delete_post_meta( $post_id, $key );
@@ -345,11 +477,7 @@ final class Change_Tracker {
 		}
 
 		unset( $points[ $session ] );
-		if ( $points ) {
-			update_post_meta( $post_id, self::META, wp_slash( $points ) );
-		} else {
-			delete_post_meta( $post_id, self::META );
-		}
+		self::put_points( $post_id, $points );
 		clean_post_cache( $post_id );
 		return true;
 	}

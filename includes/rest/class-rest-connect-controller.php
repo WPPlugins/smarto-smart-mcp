@@ -75,9 +75,16 @@ class Rest_Connect_Controller extends Rest_Base {
 		$this->register_route(
 			'/connect/keys/(?P<id>[a-z0-9]+)',
 			array(
-				'methods'             => WP_REST_Server::DELETABLE,
-				'callback'            => array( $this, 'delete_key' ),
-				'permission_callback' => $admin,
+				array(
+					'methods'             => WP_REST_Server::DELETABLE,
+					'callback'            => array( $this, 'delete_key' ),
+					'permission_callback' => $admin,
+				),
+				array(
+					'methods'             => 'PATCH',
+					'callback'            => array( $this, 'rename_key' ),
+					'permission_callback' => $admin,
+				),
 			)
 		);
 		$this->register_route(
@@ -85,6 +92,14 @@ class Rest_Connect_Controller extends Rest_Base {
 			array(
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => array( $this, 'activity' ),
+				'permission_callback' => $admin,
+			)
+		);
+		$this->register_route(
+			'/connect/reach-test',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'reach_test' ),
 				'permission_callback' => $admin,
 			)
 		);
@@ -140,6 +155,38 @@ class Rest_Connect_Controller extends Rest_Base {
 			)
 			: $this->header_check();
 
+		$pretty   = '' !== (string) get_option( 'permalink_structure' );
+		$checks[] = array(
+			'id'     => 'permalinks',
+			'label'  => __( 'Permalinks', 'smarto-smart-mcp' ),
+			'status' => $pretty ? 'ok' : 'warn',
+			'text'   => $pretty
+				? __( 'Pretty addresses are on', 'smarto-smart-mcp' )
+				: __( 'Your site uses plain permalinks, so Claude.ai and ChatGPT cannot find the server address. Choose "Post name" under Settings > Permalinks.', 'smarto-smart-mcp' ),
+			'link'   => $pretty ? '' : admin_url( 'options-permalink.php' ),
+		);
+
+		$oauth_ready = ( new \SmartMCP\OAuth\OAuth_Manager() )->is_enabled();
+		$checks[]    = array(
+			'id'     => 'oauth',
+			'label'  => __( 'Browser sign-in', 'smarto-smart-mcp' ),
+			'status' => $oauth_ready ? 'ok' : 'info',
+			'text'   => $oauth_ready
+				? __( 'On', 'smarto-smart-mcp' )
+				: __( 'Off: Claude.ai and ChatGPT need it. Apps that use an API key still work.', 'smarto-smart-mcp' ),
+			'fix'    => $oauth_ready ? '' : 'oauth',
+		);
+
+		$hosting = $this->hosting_hint();
+		if ( $hosting ) {
+			$checks[] = array(
+				'id'     => 'hosting',
+				'label'  => __( 'Hosting', 'smarto-smart-mcp' ),
+				'status' => 'info',
+				'text'   => $hosting,
+			);
+		}
+
 		$actor    = Mcp_Auth::external_actor_user_id( 0 );
 		$checks[] = array(
 			'id'     => 'actor',
@@ -147,7 +194,7 @@ class Rest_Connect_Controller extends Rest_Base {
 			'status' => $actor > 0 ? 'ok' : 'fail',
 			'text'   => $actor > 0
 				? sprintf( /* translators: %s: user display name. */ __( 'AI apps work as %s', 'smarto-smart-mcp' ), (string) get_the_author_meta( 'display_name', $actor ) )
-				: __( 'Choose the account AI apps work as, under "Account used by AI clients" below.', 'smarto-smart-mcp' ),
+				: __( 'Choose what AI apps can do and the account they work as, in the Permissions tab.', 'smarto-smart-mcp' ),
 			'fix'    => $actor > 0 ? '' : 'actor',
 		);
 
@@ -156,6 +203,156 @@ class Rest_Connect_Controller extends Rest_Base {
 				'checks' => $checks,
 				'oauth'  => 1 === (int) $settings->get( 'mcp_oauth_enabled', 0 ),
 			)
+		);
+	}
+
+	/**
+	 * A hint when the host or CDN is known to block AI apps sometimes. Read
+	 * from this request only, nothing is sent anywhere.
+	 */
+	private function hosting_hint(): string {
+		$platform   = isset( $_SERVER['H_PLATFORM'] ) ? sanitize_text_field( wp_unslash( $_SERVER['H_PLATFORM'] ) ) : '';
+		$cdn_loop   = isset( $_SERVER['HTTP_CDN_LOOP'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_CDN_LOOP'] ) ) : '';
+		$hostinger  = 'hostinger' === strtolower( $platform ) || str_ends_with( (string) gethostname(), '.main-hosting.eu' );
+		$cloudflare = ! empty( $_SERVER['HTTP_CF_RAY'] ) || false !== stripos( $cdn_loop, 'cloudflare' );
+		if ( $hostinger && $cloudflare ) {
+			return __( 'Hostinger, behind Cloudflare. If an app cannot connect, Hostinger\'s CDN or Cloudflare bot protection may block it: click Test from the internet.', 'smarto-smart-mcp' );
+		}
+		if ( $hostinger ) {
+			return __( 'Hostinger. If an app cannot connect, Hostinger\'s CDN may block it: click Test from the internet.', 'smarto-smart-mcp' );
+		}
+		if ( $cloudflare ) {
+			return __( 'Behind Cloudflare. If an app cannot connect, Cloudflare bot protection may block it: click Test from the internet.', 'smarto-smart-mcp' );
+		}
+		return '';
+	}
+
+	/**
+	 * Ask wpsmarto.com to send this site's MCP address the requests an AI app
+	 * sends, from the internet, and say who answered. Runs only when the site
+	 * owner clicks the button; sends only the MCP address, never a key.
+	 */
+	public function reach_test(): WP_REST_Response {
+		$endpoint = esc_url_raw( rest_url( 'smart-mcp/v1/mcp' ) );
+		/**
+		 * Filters the address of the "Test from the internet" service.
+		 *
+		 * @param string $url Service URL.
+		 */
+		$service  = (string) apply_filters( 'smartmcp_reach_test_service', 'https://wpsmarto.com/api/smart-mcp/reach-test' );
+		$response = wp_remote_post(
+			$service,
+			array(
+				'timeout' => 45,
+				'headers' => array( 'Content-Type' => 'application/json' ),
+				'body'    => wp_json_encode( array( 'url' => $endpoint ) ),
+			)
+		);
+		if ( is_wp_error( $response ) ) {
+			return new WP_REST_Response(
+				array(
+					'status' => 'warn',
+					'text'   => __( 'The test service could not be reached from your server. Try again in a few minutes.', 'smarto-smart-mcp' ),
+				)
+			);
+		}
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		$data = json_decode( (string) wp_remote_retrieve_body( $response ), true );
+		if ( ! is_array( $data ) || ( $code >= 400 && empty( $data['error'] ) ) ) {
+			return new WP_REST_Response(
+				array(
+					'status' => 'warn',
+					'text'   => __( 'The test service could not be reached from your server. Try again in a few minutes.', 'smarto-smart-mcp' ),
+				)
+			);
+		}
+		if ( ! empty( $data['error'] ) ) {
+			return new WP_REST_Response(
+				array(
+					'status' => 'warn',
+					'text'   => sanitize_text_field( (string) $data['error'] ),
+				)
+			);
+		}
+		return new WP_REST_Response( $this->reach_message( $data ) );
+	}
+
+	/**
+	 * What the test result means for the site owner.
+	 *
+	 * @param array<string, mixed> $data Test result.
+	 * @return array{status: string, text: string, docs: string}
+	 */
+	private function reach_message( array $data ): array {
+		$verdict  = sanitize_key( (string) ( $data['verdict'] ?? '' ) );
+		$apps_ok  = ! empty( $data['apps_ok'] );
+		$detail   = '';
+		$provider = sanitize_key( (string) ( $data['provider'] ?? '' ) );
+		foreach ( (array) ( $data['probes'] ?? array() ) as $probe ) {
+			if ( is_array( $probe ) && ( $probe['verdict'] ?? '' ) === $verdict && ! empty( $probe['detail'] ) ) {
+				$detail = sanitize_text_field( (string) $probe['detail'] );
+				break;
+			}
+		}
+		$docs = 'https://wpsmarto.com/smart-mcp/docs#cdn-hosting';
+
+		switch ( $verdict ) {
+			case 'ok':
+			case 'rate_limited':
+				return array(
+					'status' => 'ok',
+					'text'   => __( 'AI apps on the internet can reach your site. If an app still does not connect, check its key and setup.', 'smarto-smart-mcp' ),
+					'docs'   => 'https://wpsmarto.com/smart-mcp/docs#fix-clients',
+				);
+			case 'cloudflare_bic':
+				$text = $apps_ok
+					? __( 'Claude, ChatGPT and most apps can reach your site. Cloudflare\'s Browser Integrity Check blocks some self-built agents (those using Python\'s default web client). To allow them, add a Cloudflare Configuration Rule that turns Browser Integrity Check off for /wp-json/smart-mcp/.', 'smarto-smart-mcp' )
+					: __( 'Cloudflare\'s Browser Integrity Check blocks AI apps. Add a Cloudflare Configuration Rule that turns it off for /wp-json/smart-mcp/.', 'smarto-smart-mcp' );
+				return array(
+					'status' => $apps_ok ? 'info' : 'fail',
+					'text'   => $text,
+					'docs'   => $docs,
+				);
+			case 'cloudflare_challenge':
+				$text = __( 'Cloudflare shows AI apps a challenge, so they cannot connect. This comes from Bot Fight Mode, Under Attack mode or a security rule. Bot Fight Mode also stops ChatGPT from connecting and cannot be limited to one path: turn it off under Security > Settings, or allow OpenAI\'s ChatGPT addresses with IP Access Rules. For a security rule, let /wp-json/smart-mcp/ through.', 'smarto-smart-mcp' );
+				break;
+			case 'cloudflare_block':
+				/* translators: %s: Cloudflare error code. */
+				$text = sprintf( __( 'A Cloudflare security rule blocks AI apps (error %s). Add a Cloudflare rule that skips security checks for /wp-json/smart-mcp/.', 'smarto-smart-mcp' ), $detail );
+				break;
+			case 'host_cdn_hostinger':
+				$text = __( 'Hostinger\'s CDN blocks AI apps before they reach WordPress. Turn the CDN off on your website\'s CDN page in hPanel (it has no setting for one path). If Cloudflare is in front of your site, it already does the CDN\'s job.', 'smarto-smart-mcp' );
+				break;
+			case 'host_cdn':
+				/* translators: %s: CDN name. */
+				$text = sprintf( __( 'Your host\'s CDN (%s) blocks AI apps before they reach WordPress. Ask your host to let /wp-json/smart-mcp/ through, or turn the CDN off.', 'smarto-smart-mcp' ), $provider );
+				break;
+			case 'server_firewall':
+				$text = __( 'A firewall on your server blocks AI apps. Ask your host to allow automated requests to /wp-json/smart-mcp/ and to keep the Authorization header.', 'smarto-smart-mcp' );
+				break;
+			case 'security_plugin':
+				/* translators: %s: error code. */
+				$text = sprintf( __( 'A security plugin or a REST API setting blocks AI apps (%s). Allow /wp-json/smart-mcp/ in it.', 'smarto-smart-mcp' ), $detail );
+				$docs = 'https://wpsmarto.com/smart-mcp/docs#security-plugins';
+				break;
+			case 'not_found':
+				$text = __( 'From the internet, the MCP server address was not found. Check that Smart MCP is active, that permalinks are not Plain, and that the site address in Settings > General is the one apps use.', 'smarto-smart-mcp' );
+				break;
+			case 'redirect':
+				/* translators: %s: redirect target. */
+				$text = sprintf( __( 'The MCP address redirects to %s. Apps should use the final address: check the site address in Settings > General and add the connector again.', 'smarto-smart-mcp' ), $detail );
+				break;
+			case 'unreachable':
+				$text = __( 'Your site could not be reached from the internet (no answer or the address was not found). Apps on the internet cannot connect to local, private or password-protected sites.', 'smarto-smart-mcp' );
+				break;
+			default:
+				/* translators: %s: HTTP status. */
+				$text = sprintf( __( 'Something in front of your site answered AI apps with an unexpected response (%s). See the guide for what to check.', 'smarto-smart-mcp' ), $detail );
+		}
+		return array(
+			'status' => 'fail',
+			'text'   => $text,
+			'docs'   => $docs,
 		);
 	}
 
@@ -173,6 +370,9 @@ class Rest_Connect_Controller extends Rest_Base {
 		}
 
 		Settings::get_instance()->set( self::FIXES[ $id ], 1 );
+		if ( 'oauth' === $id ) {
+			( new \SmartMCP\OAuth\OAuth_Manager() )->ensure_client();
+		}
 
 		return new WP_REST_Response( array( 'success' => true ) );
 	}
@@ -224,6 +424,23 @@ class Rest_Connect_Controller extends Rest_Base {
 			return new WP_REST_Response( array( 'message' => __( 'Key not found.', 'smarto-smart-mcp' ) ), 404 );
 		}
 
+		return new WP_REST_Response( array( 'keys' => Mcp_Keys::all() ) );
+	}
+
+	/**
+	 * Rename a connected app's key.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function rename_key( WP_REST_Request $request ): WP_REST_Response {
+		$body = $this->json_body( $request );
+		$name = isset( $body['name'] ) ? (string) $body['name'] : '';
+		if ( '' === trim( $name ) ) {
+			return new WP_REST_Response( array( 'message' => __( 'Enter a name.', 'smarto-smart-mcp' ) ), 400 );
+		}
+		if ( ! Mcp_Keys::rename( (string) $request['id'], $name ) ) {
+			return new WP_REST_Response( array( 'message' => __( 'This key cannot be renamed.', 'smarto-smart-mcp' ) ), 404 );
+		}
 		return new WP_REST_Response( array( 'keys' => Mcp_Keys::all() ) );
 	}
 

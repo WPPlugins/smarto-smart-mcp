@@ -744,3 +744,44 @@ a.smcp-al-figure:focus-visible {
 		transition: none;
 	}
 }
+
+/* Deleting entries: checkboxes, row buttons and the period choice. */
+.smcp-al-bulkbar {
+	display: flex;
+	justify-content: flex-end;
+	margin: 0 0 10px;
+}
+
+.smcp-audit-table .column-cb {
+	width: 28px;
+}
+
+.smcp-audit-table .column-delete {
+	width: 64px;
+	text-align: right;
+}
+
+.smcp-al-row-delete {
+	padding: 4px 8px;
+	border: 0;
+	background: none;
+	color: #b91c1c;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.smcp-al-row-delete:hover,
+.smcp-al-row-delete:focus-visible {
+	text-decoration: underline;
+}
+
+.smcp-al-period-label {
+	display: block;
+	margin: 8px 0 4px;
+	font-weight: 600;
+}
+
+.smcp-audit-clear select {
+	width: 100%;
+	margin-bottom: 8px;
+}
