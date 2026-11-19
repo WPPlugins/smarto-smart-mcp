@@ -46,6 +46,11 @@ class OAuth_Manager {
 	private const REFRESH_TTL = 30 * DAY_IN_SECONDS;
 
 	/**
+	 * Option with the app name per OAuth client id, for the Connect page.
+	 */
+	private const CLIENTS_OPTION = 'smartmcp_oauth_clients';
+
+	/**
 	 * OAuth tokens table name (with prefix).
 	 *
 	 * @var string
@@ -132,6 +137,8 @@ class OAuth_Manager {
 	 */
 	public function issue_code( int $user_id, string $client_id, string $code_challenge, string $redirect_uri, string $scope = '' ): string {
 		$code = wp_generate_password( 48, false, false );
+
+		$this->remember_client( $client_id, $redirect_uri );
 
 		set_transient(
 			$this->code_transient_key( $code ),
@@ -323,6 +330,67 @@ class OAuth_Manager {
 			array( 'refresh_token_hash' => $hash ),
 			array( '%s' )
 		);
+	}
+
+	/**
+	 * Remember which app a client id belongs to, so the Connect page can name
+	 * the connection. Keeps the newest 100.
+	 *
+	 * @param string $client_id    Client id.
+	 * @param string $redirect_uri Redirect URI the app sent.
+	 */
+	private function remember_client( string $client_id, string $redirect_uri ): void {
+		$clients = get_option( self::CLIENTS_OPTION, array() );
+		$clients = is_array( $clients ) ? $clients : array();
+		$name    = OAuth_Consent::label_for_redirect( $redirect_uri );
+		if ( '' === $name ) {
+			$name = (string) wp_parse_url( $redirect_uri, PHP_URL_HOST );
+		}
+
+		unset( $clients[ $client_id ] );
+		$clients[ $client_id ] = substr( sanitize_text_field( $name ), 0, 80 );
+		update_option( self::CLIENTS_OPTION, array_slice( $clients, -100, null, true ), false );
+	}
+
+	/**
+	 * Browser sign-in connections, newest first. Each token row is one
+	 * connection: a refresh replaces the row.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	public function connections(): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT id, client_id, user_id, created_at FROM %i ORDER BY id DESC LIMIT 200', $this->table ) );
+		$clients = get_option( self::CLIENTS_OPTION, array() );
+		$clients = is_array( $clients ) ? $clients : array();
+		$out     = array();
+
+		foreach ( (array) $rows as $row ) {
+			$user  = get_userdata( (int) $row->user_id );
+			$out[] = array(
+				'id'      => (int) $row->id,
+				'name'    => (string) ( $clients[ $row->client_id ] ?? '' ),
+				'user'    => $user ? (string) $user->display_name : '',
+				'renewed' => (int) strtotime( (string) $row->created_at . ' UTC' ),
+			);
+		}
+
+		return $out;
+	}
+
+	/**
+	 * Disconnect one browser sign-in connection. The app has to sign in again.
+	 *
+	 * @param int $id Token row id.
+	 * @return bool Whether a connection was removed.
+	 */
+	public function revoke_connection( int $id ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (bool) $wpdb->delete( $this->table, array( 'id' => $id ), array( '%d' ) );
 	}
 
 	/**

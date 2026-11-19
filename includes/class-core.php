@@ -219,48 +219,64 @@ final class Core {
 	}
 
 	/**
-	 * Serve OAuth well-known metadata at the site root on init (priority 0)
-	 * MCP clients that only check root-level well-known paths will discover
-	 * SmartMCP's OAuth endpoints, not another plugin's.
+	 * Serve OAuth well-known metadata at the site root on init (priority 0),
+	 * for MCP clients that only check root-level well-known paths.
 	 *
-	 * - /.well-known/oauth-authorization-server
-	 * - /.well-known/oauth-protected-resource
-	 * - /.well-known/oauth-protected-resource/<path>
+	 * Smart MCP answers only its own documents, so another plugin's sign-in
+	 * on the same site keeps working:
+	 * - /.well-known/oauth-protected-resource/<Smart MCP endpoint path>
+	 * - /.well-known/oauth-authorization-server/smart-mcp and the OIDC forms
+	 * - the bare root documents, unless the site is marked as shared
 	 */
 	public function serve_well_known_oauth(): void {
 		$request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$path        = wp_parse_url( $request_uri, PHP_URL_PATH );
 		$path        = $path ? untrailingslashit( $path ) : '';
 
-		// Only act on OAuth well-known paths.
-		$is_oauth_well_known = '/.well-known/oauth-authorization-server' === $path
-			|| '/.well-known/oauth-protected-resource' === $path
-			|| 0 === strpos( $path, '/.well-known/oauth-protected-resource/' );
+		if ( false === strpos( $path, '/.well-known/' ) ) {
+			return;
+		}
 
-		if ( ! $is_oauth_well_known ) {
+		$metadata    = new \SmartMCP\OAuth\OAuth_Metadata();
+		$mcp_url     = esc_url_raw( rest_url( 'smart-mcp/v1/mcp' ) );
+		$mcp_path    = untrailingslashit( (string) wp_parse_url( $mcp_url, PHP_URL_PATH ) );
+		$path_issuer = $metadata->path_issuer_url();
+		$issuer_path = untrailingslashit( (string) wp_parse_url( $path_issuer, PHP_URL_PATH ) );
+		$shared      = $metadata->shares_site();
+
+		$resource_paths = array( '/.well-known/oauth-protected-resource' . $mcp_path );
+		$issuer_paths   = array(
+			'/.well-known/oauth-authorization-server' . $issuer_path,
+			'/.well-known/openid-configuration' . $issuer_path,
+			$issuer_path . '/.well-known/openid-configuration',
+			$issuer_path . '/.well-known/oauth-authorization-server',
+		);
+		$root_paths     = array( '/.well-known/oauth-authorization-server' );
+		if ( ! $shared ) {
+			$resource_paths[] = '/.well-known/oauth-protected-resource';
+		}
+
+		$is_resource = in_array( $path, $resource_paths, true );
+		$is_issuer   = in_array( $path, $issuer_paths, true );
+		$is_root     = ! $shared && in_array( $path, $root_paths, true );
+
+		if ( ! $is_resource && ! $is_issuer && ! $is_root ) {
 			return;
 		}
 
 		$settings = \SmartMCP\Settings\Settings::get_instance();
 		$mcp_on   = 1 === (int) $settings->get( 'mcp_enabled', 1 ) && 1 === (int) $settings->get( 'allow_external_mcp', 0 );
 
-		if ( ! $mcp_on || ! ( new \SmartMCP\OAuth\OAuth_Metadata() )->is_enabled() ) {
+		if ( ! $mcp_on || ! $metadata->is_enabled() ) {
 			return;
 		}
 
-		if ( '/.well-known/oauth-protected-resource' === $path || 0 === strpos( $path, '/.well-known/oauth-protected-resource/' ) ) {
-			$this->serve_json(
-				( new \SmartMCP\OAuth\OAuth_Metadata() )->protected_resource( esc_url_raw( rest_url( 'smart-mcp/v1/mcp' ) ) )
-			);
-
+		if ( $is_resource ) {
+			$this->serve_json( $metadata->protected_resource( $mcp_url ) );
 			return;
 		}
 
-		if ( '/.well-known/oauth-authorization-server' === $path ) {
-			$this->serve_json( ( new \SmartMCP\OAuth\OAuth_Metadata() )->authorization_server() );
-
-			return;
-		}
+		$this->serve_json( $metadata->authorization_server( $is_issuer ? $path_issuer : '' ) );
 	}
 
 	/**
@@ -281,8 +297,10 @@ final class Core {
 		$settings = \SmartMCP\Settings\Settings::get_instance();
 		$mcp_on   = 1 === (int) $settings->get( 'mcp_enabled', 1 ) && 1 === (int) $settings->get( 'allow_external_mcp', 0 );
 
-		// OAuth fallback redirects (only when OAuth is enabled).
-		if ( $mcp_on && ( new \SmartMCP\OAuth\OAuth_Metadata() )->is_enabled() ) {
+		// OAuth fallback redirects (only when OAuth is enabled and no other
+		// plugin's sign-in shares the site root).
+		$metadata = new \SmartMCP\OAuth\OAuth_Metadata();
+		if ( $mcp_on && $metadata->is_enabled() && ! $metadata->shares_site() ) {
 			// Claude's origin fallback: /authorize and /token.
 			if ( '/authorize' === $path ) {
 				// Forward the original query, URL-encoding each value so

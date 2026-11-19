@@ -40,6 +40,20 @@ class Auth_Shim {
 	);
 
 	/**
+	 * Whether the actor lookup is running right now.
+	 *
+	 * @var bool
+	 */
+	private bool $resolving = false;
+
+	/**
+	 * Actor resolved for this request, or null before the first lookup.
+	 *
+	 * @var int|null
+	 */
+	private ?int $resolved = null;
+
+	/**
 	 * Register the early identity hook.
 	 *
 	 * Priority 25: after WordPress cookie auth (20), but before plugins that
@@ -57,7 +71,7 @@ class Auth_Shim {
 	 * @return int|false
 	 */
 	public function resolve_identity( $user ) {
-		if ( $user ) {
+		if ( $user || $this->resolving ) {
 			return $user;
 		}
 
@@ -88,9 +102,19 @@ class Auth_Shim {
 		// API-key auth has no specific user; resolve the external actor. The
 		// free plugin caps this to a non-administrative user (Pro can override
 		// the actor through the `smartmcp_mcp_external_user_id` filter).
-		$user_id = Mcp_Auth::external_actor_user_id( 0 );
+		// Loading users and capabilities runs other plugins' hooks, and some of
+		// them ask for the current user, which re-enters this filter. Without
+		// the guard that loops until PHP dies with a 500.
+		if ( null === $this->resolved ) {
+			$this->resolving = true;
+			try {
+				$this->resolved = Mcp_Auth::external_actor_user_id( 0 );
+			} finally {
+				$this->resolving = false;
+			}
+		}
 
-		return $user_id > 0 ? $user_id : 0;
+		return $this->resolved > 0 ? $this->resolved : 0;
 	}
 
 	/**

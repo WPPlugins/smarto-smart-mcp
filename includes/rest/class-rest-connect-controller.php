@@ -88,6 +88,14 @@ class Rest_Connect_Controller extends Rest_Base {
 			)
 		);
 		$this->register_route(
+			'/connect/oauth/(?P<id>\d+)',
+			array(
+				'methods'             => WP_REST_Server::DELETABLE,
+				'callback'            => array( $this, 'delete_oauth' ),
+				'permission_callback' => $admin,
+			)
+		);
+		$this->register_route(
 			'/connect/activity',
 			array(
 				'methods'             => WP_REST_Server::READABLE,
@@ -381,7 +389,27 @@ class Rest_Connect_Controller extends Rest_Base {
 	 * Keys and recent connections.
 	 */
 	public function keys(): WP_REST_Response {
-		return new WP_REST_Response( array( 'keys' => Mcp_Keys::all() ) );
+		return new WP_REST_Response(
+			array(
+				'keys'  => Mcp_Keys::all(),
+				'oauth' => ( new \SmartMCP\OAuth\OAuth_Manager() )->connections(),
+			)
+		);
+	}
+
+	/**
+	 * Disconnect one browser sign-in connection.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function delete_oauth( WP_REST_Request $request ): WP_REST_Response {
+		$manager = new \SmartMCP\OAuth\OAuth_Manager();
+
+		if ( ! $manager->revoke_connection( (int) $request['id'] ) ) {
+			return new WP_REST_Response( array( 'message' => __( 'Connection not found.', 'smarto-smart-mcp' ) ), 404 );
+		}
+
+		return new WP_REST_Response( array( 'oauth' => $manager->connections() ) );
 	}
 
 	/**

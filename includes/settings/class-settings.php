@@ -67,6 +67,7 @@ class Settings {
 			'mcp_oauth_enabled'          => 0, // Enable OAuth 2.0 (authorization-code + PKCE) for MCP clients.
 			'mcp_oauth_client_id'        => '', // Client ID the plugin generates for the MCP OAuth server.
 			'mcp_oauth_client_secret'    => '', // Hashed client secret (empty = PKCE-only).
+			'mcp_oauth_shared_site'      => 0, // Another plugin also offers browser sign-in: use the /smart-mcp issuer, leave the root well-known paths alone.
 			// Per-provider default model.
 			'openai_model'               => self::RECOMMENDED_OPENAI_MODEL,
 			'anthropic_model'            => self::RECOMMENDED_ANTHROPIC_MODEL,
@@ -267,6 +268,10 @@ class Settings {
 
 		if ( isset( $input['mcp_oauth_enabled'] ) ) {
 			$current['mcp_oauth_enabled'] = empty( $input['mcp_oauth_enabled'] ) ? 0 : 1;
+		}
+
+		if ( isset( $input['mcp_oauth_shared_site'] ) ) {
+			$current['mcp_oauth_shared_site'] = empty( $input['mcp_oauth_shared_site'] ) ? 0 : 1;
 		}
 
 		update_option( self::OPTION_NAME, $current );

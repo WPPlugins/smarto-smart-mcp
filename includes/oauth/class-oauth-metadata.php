@@ -18,8 +18,16 @@ use SmartMCP\Settings\Settings;
  * - /.well-known/oauth-protected-resource
  * - /.well-known/oauth-authorization-server
  * - /.well-known/oauth-authorization-server/<issuer-path>
+ * - /.well-known/openid-configuration/<issuer-path>
+ * - /<issuer-path>/.well-known/openid-configuration
  */
 class OAuth_Metadata {
+
+	/**
+	 * Issuer path used when another plugin on the site also offers
+	 * browser sign-in and owns the root well-known documents.
+	 */
+	public const ISSUER_PATH = 'smart-mcp';
 
 	/**
 	 * Whether OAuth is enabled.
@@ -49,13 +57,14 @@ class OAuth_Metadata {
 	/**
 	 * Authorization server metadata (RFC 8414 / OIDC discovery).
 	 *
+	 * @param string $issuer Issuer the document was requested for (empty: the current issuer).
 	 * @return array<string, mixed>
 	 */
-	public function authorization_server(): array {
+	public function authorization_server( string $issuer = '' ): array {
 		$base = untrailingslashit( rest_url( 'smart-mcp/v1/oauth' ) );
 
 		return array(
-			'issuer'                                => $this->issuer_url(),
+			'issuer'                                => '' !== $issuer ? $issuer : $this->issuer_url(),
 			'authorization_endpoint'                => esc_url_raw( rest_url( 'smart-mcp/v1/oauth/authorize' ) ),
 			'token_endpoint'                        => esc_url_raw( rest_url( 'smart-mcp/v1/oauth/token' ) ),
 			'revocation_endpoint'                   => esc_url_raw( rest_url( 'smart-mcp/v1/oauth/revoke' ) ),
@@ -70,8 +79,16 @@ class OAuth_Metadata {
 	}
 
 	/**
-	 * The OAuth issuer URL (host root, so Claude can resolve the auth
-	 * server metadata at /.well-known/oauth-authorization-server).
+	 * Whether another plugin on the site also offers browser sign-in, so
+	 * Smart MCP uses its own issuer path and leaves the root documents alone.
+	 */
+	public function shares_site(): bool {
+		return 1 === (int) Settings::get_instance()->get( 'mcp_oauth_shared_site', 0 );
+	}
+
+	/**
+	 * The OAuth issuer URL. The host root by default, so existing
+	 * connections keep their issuer; the path issuer when the site is shared.
 	 *
 	 * @return string
 	 */
@@ -83,6 +100,13 @@ class OAuth_Metadata {
 			return esc_url_raw( $issuer );
 		}
 
-		return esc_url_raw( home_url( '/' ) );
+		return $this->shares_site() ? $this->path_issuer_url() : esc_url_raw( home_url( '/' ) );
+	}
+
+	/**
+	 * The issuer with Smart MCP's own path (https://site/smart-mcp).
+	 */
+	public function path_issuer_url(): string {
+		return esc_url_raw( home_url( '/' . self::ISSUER_PATH ) );
 	}
 }

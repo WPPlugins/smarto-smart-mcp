@@ -70,6 +70,7 @@ class Connect_Page {
 			'mcp_enabled'    => (int) ( $settings['mcp_enabled'] ?? 1 ),
 			'allow_external' => (int) ( $settings['allow_external_mcp'] ?? 0 ),
 			'oauth_enabled'  => (int) ( $settings['mcp_oauth_enabled'] ?? 0 ),
+			'oauth_shared'   => (int) ( $settings['mcp_oauth_shared_site'] ?? 0 ),
 			'has_key'        => Mcp_Keys::exists(),
 			'has_oauth'      => ! empty( $settings['mcp_oauth_client_id'] ),
 			'username'       => wp_get_current_user()->user_login ?? '',
@@ -87,13 +88,12 @@ class Connect_Page {
 			. ' data-text="' . esc_attr( (string) wp_json_encode( $this->text() ) ) . '"></div>';
 		echo '<div id="smartmcp-connect-configs" hidden data-configs="' . esc_attr( (string) wp_json_encode( $configs ) ) . '"></div>';
 
-		// Full width: the server switch, site check and connected apps stay in view on the left,
+		// Full width: the server switch and site check stay in view on the left,
 		// the steps and the settings for AI clients take the main column.
 		echo '<div class="smcp-cx-shell">';
-		echo '<aside class="smcp-cx-rail" aria-label="' . esc_attr__( 'Server and connected apps', 'smarto-smart-mcp' ) . '">';
+		echo '<aside class="smcp-cx-rail" aria-label="' . esc_attr__( 'Server and site check', 'smarto-smart-mcp' ) . '">';
 		$this->render_power( ! empty( $state['mcp_enabled'] ) );
 		echo '<section class="smcp-cx-ready" id="smcp-cx-ready" aria-live="polite"><p class="smcp-cx-muted">' . esc_html__( 'Checking your site…', 'smarto-smart-mcp' ) . '</p></section>';
-		$this->render_apps_list();
 		echo '</aside>';
 
 		echo '<div class="smcp-cx-main">';
@@ -101,6 +101,7 @@ class Connect_Page {
 		// Three tabs keep the page short: setting up an app, what apps may do, and the rest.
 		$tabs = array(
 			'connect'     => __( 'Connect an app', 'smarto-smart-mcp' ),
+			'apps'        => __( 'Connected apps', 'smarto-smart-mcp' ),
 			'permissions' => __( 'Permissions', 'smarto-smart-mcp' ),
 			'more'        => __( 'More settings', 'smarto-smart-mcp' ),
 		);
@@ -122,6 +123,10 @@ class Connect_Page {
 		$this->render_step_check();
 		echo '</div>';
 		echo '</div>'; // Connect panel.
+
+		echo '<div class="smcp-cx-panel" role="tabpanel" id="smcp-cx-panel-apps" aria-labelledby="smcp-cx-tab-apps" hidden>';
+		$this->render_apps_list();
+		echo '</div>';
 
 		echo '<div class="smcp-cx-panel" role="tabpanel" id="smcp-cx-panel-permissions" aria-labelledby="smcp-cx-tab-permissions" hidden>';
 		( new Mcp_Actor_Section() )->render();
@@ -291,7 +296,7 @@ class Connect_Page {
 	private function render_apps_list(): void {
 		echo '<section class="smcp-cx-card" id="smcp-cx-connected">';
 		echo '<h2>' . esc_html__( 'Connected apps', 'smarto-smart-mcp' ) . '</h2>';
-		echo '<p class="smcp-cx-muted">' . esc_html__( 'Each app has its own key. Removing a key disconnects only that app.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<p class="smcp-cx-muted">' . esc_html__( 'Every app that can reach this site, grouped by app. An app can have more than one connection, for example a key on each computer. Removing a connection disconnects only that one.', 'smarto-smart-mcp' ) . '</p>';
 		echo '<div id="smcp-cx-keys"><p class="smcp-cx-muted">' . esc_html__( 'Loading…', 'smarto-smart-mcp' ) . '</p></div>';
 		echo '<h3>' . esc_html__( 'Recent connections', 'smarto-smart-mcp' ) . '</h3>';
 		echo '<div id="smcp-cx-recent"><p class="smcp-cx-muted">' . esc_html__( 'Loading…', 'smarto-smart-mcp' ) . '</p></div>';
@@ -331,6 +336,7 @@ class Connect_Page {
 		echo '<div class="smcp-toggle-group">';
 		$this->render_toggle( 'smcp-connect-external', __( 'Access for AI apps', 'smarto-smart-mcp' ), __( 'Lets apps outside wp-admin connect with a key or sign-in. Turned on for you when you create a key.', 'smarto-smart-mcp' ), ! empty( $state['allow_external'] ) );
 		$this->render_toggle( 'smcp-connect-oauth', __( 'Browser sign-in (OAuth)', 'smarto-smart-mcp' ), __( 'Needed for the Claude.ai and ChatGPT websites. Turned on for you when you choose it.', 'smarto-smart-mcp' ), ! empty( $state['oauth_enabled'] ) );
+		$this->render_toggle( 'smcp-connect-oauth-shared', __( 'Another plugin on this site also uses browser sign-in', 'smarto-smart-mcp' ), __( 'Turn on only if another plugin offers its own browser sign-in for AI apps. Smart MCP then uses its own sign-in address and leaves the shared one to the other plugin. Remove and add Smart MCP again in Claude.ai or ChatGPT after changing this.', 'smarto-smart-mcp' ), ! empty( $state['oauth_shared'] ) );
 		echo '</div>';
 		echo '<p class="smcp-cx-save" id="smcp-connect-save-status" aria-live="polite"></p>';
 
@@ -424,7 +430,38 @@ class Connect_Page {
 			'createKey'      => __( 'Create key and fill in the steps', 'smarto-smart-mcp' ),
 			'creating'       => __( 'Creating…', 'smarto-smart-mcp' ),
 			/* translators: %s: app name. */
-			'keyReady'       => __( 'Key created for %s. It is already filled in below. It is shown only once; copy it now if you want to keep it.', 'smarto-smart-mcp' ),
+			'keyReady'       => __( 'Key created for %s and filled in below. It is shown only until you leave or reload this page, so copy it now if you want to keep it.', 'smarto-smart-mcp' ),
+			'createNewKey'   => __( 'Create a new key', 'smarto-smart-mcp' ),
+			'newKey'         => __( 'Need another key for this app?', 'smarto-smart-mcp' ),
+			'newKeyHint'     => __( 'For example for a second computer, or if you lost the key above. Each key keeps working until you remove it.', 'smarto-smart-mcp' ),
+			/* translators: %s: app name. */
+			'hasKey'         => __( '%s already has a key.', 'smarto-smart-mcp' ),
+			/* translators: 1: app name, 2: number of keys. */
+			'hasKeys'        => __( '%1$s already has %2$d keys.', 'smarto-smart-mcp' ),
+			'hasKeyHint'     => __( 'A key is shown only once, when it is created, so it cannot be shown again. If the app already works, there is nothing to do. Lost the key, or setting up another computer? Create a new key below, then remove the old one in Connected apps once the app uses the new key.', 'smarto-smart-mcp' ),
+			'olderKeysNote'  => __( 'Older keys for this app still work. Once the app uses the new key, remove them in Connected apps.', 'smarto-smart-mcp' ),
+			'openApps'       => __( 'Open Connected apps', 'smarto-smart-mcp' ),
+			'tabApps'        => __( 'Connected apps', 'smarto-smart-mcp' ),
+			/* translators: %d: number of connections. */
+			'tabAppsCount'   => __( 'Connected apps (%d)', 'smarto-smart-mcp' ),
+			/* translators: %d: number of connections. */
+			'oneConnection'  => __( '%d connection', 'smarto-smart-mcp' ),
+			/* translators: %d: number of connections. */
+			'connections'    => __( '%d connections', 'smarto-smart-mcp' ),
+			'addAnother'     => __( 'Add another', 'smarto-smart-mcp' ),
+			'otherKeys'      => __( 'Other keys', 'smarto-smart-mcp' ),
+			'kindKey'        => __( 'API key', 'smarto-smart-mcp' ),
+			'kindOauth'      => __( 'Browser sign-in', 'smarto-smart-mcp' ),
+			'browserApp'     => __( 'Browser sign-in apps', 'smarto-smart-mcp' ),
+			/* translators: %s: user name. */
+			'signedInAs'     => __( 'Approved by %s', 'smarto-smart-mcp' ),
+			/* translators: %s: how long ago, such as "5 minutes ago". */
+			'renewed'        => __( 'Sign-in renewed %s', 'smarto-smart-mcp' ),
+			'disconnect'     => __( 'Disconnect', 'smarto-smart-mcp' ),
+			/* translators: %s: app name. */
+			'disconnectConfirm' => __( 'Disconnect this %s connection? The app has to sign in again before it can reach this site.', 'smarto-smart-mcp' ),
+			'noApps'         => __( 'No apps are connected yet.', 'smarto-smart-mcp' ),
+			'connectFirst'   => __( 'Connect an app', 'smarto-smart-mcp' ),
 			'keyNeeded'      => __( 'Create a key above first. It fills in here by itself.', 'smarto-smart-mcp' ),
 			'turnedOn'       => __( 'Access for AI apps was off, so it was turned on.', 'smarto-smart-mcp' ),
 			'oauthOn'        => __( 'Browser sign-in is on.', 'smarto-smart-mcp' ),
@@ -460,7 +497,6 @@ class Connect_Page {
 			'tipSignIn'      => __( 'Finish the sign-in in your browser: log in to WordPress as an administrator and click Approve.', 'smarto-smart-mcp' ),
 			'tipPlan'        => __( 'On the free Claude plan, only one custom connector is allowed.', 'smarto-smart-mcp' ),
 			'tipNode'        => __( 'The config file method needs Node.js installed on your computer.', 'smarto-smart-mcp' ),
-			'noKeys'         => __( 'No keys yet. Create one in step 2.', 'smarto-smart-mcp' ),
 			'remove'         => __( 'Remove', 'smarto-smart-mcp' ),
 			'rename'         => __( 'Rename', 'smarto-smart-mcp' ),
 			'renameLabel'    => __( 'New name', 'smarto-smart-mcp' ),
@@ -468,6 +504,8 @@ class Connect_Page {
 			'cancel'         => __( 'Cancel', 'smarto-smart-mcp' ),
 			/* translators: %s: key name. */
 			'removeConfirm'  => __( 'Remove "%s"? Apps using this key stop working until you give them a new key.', 'smarto-smart-mcp' ),
+			/* translators: 1: key name, 2: how long ago, such as "5 minutes ago". */
+			'removeConfirmUsed' => __( 'Remove "%1$s"? It was last used %2$s, so an app may still use it. That app stops working until you give it a new key.', 'smarto-smart-mcp' ),
 			/* translators: %s: date. */
 			'created'        => __( 'Created %s', 'smarto-smart-mcp' ),
 			/* translators: %s: date. */

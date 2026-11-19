@@ -156,6 +156,20 @@ class OAuth_Consent {
 	 *
 	 * @param string $host Redirect host.
 	 */
+	/**
+	 * Friendly app name for a redirect URI, or an empty string.
+	 *
+	 * @param string $redirect_uri Redirect URI.
+	 */
+	public static function label_for_redirect( string $redirect_uri ): string {
+		return ( new self() )->client_label( (string) wp_parse_url( $redirect_uri, PHP_URL_HOST ) );
+	}
+
+	/**
+	 * Friendly app name for a redirect host, or an empty string.
+	 *
+	 * @param string $host Redirect host.
+	 */
 	private function client_label( string $host ): string {
 		$host = strtolower( $host );
 		foreach ( self::KNOWN_CLIENTS as $suffix => $label ) {

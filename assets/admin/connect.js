@@ -22,9 +22,10 @@
 
 	var app = null;
 	var method = '';
-	var keyId = '';
 	var authModes = {};
 	var keyNames = {};
+	var lastKeys = [];
+	var lastOauth = [];
 	var check = { timer: 0, since: 0, started: 0 };
 
 	// --- Helpers ---
@@ -52,6 +53,7 @@
 
 	function ssGet( k ) { try { return window.sessionStorage.getItem( k ) || ''; } catch ( e ) { return ''; } }
 	function ssSet( k, v ) { try { window.sessionStorage.setItem( k, v ); } catch ( e ) { /* private mode */ } }
+	function ssDel( k ) { try { window.sessionStorage.removeItem( k ); } catch ( e ) { /* private mode */ } }
 	function lsGet( k ) { try { return window.localStorage.getItem( k ) || ''; } catch ( e ) { return ''; } }
 	function lsSet( k, v ) { try { window.localStorage.setItem( k, v ); } catch ( e ) { /* private mode */ } }
 
@@ -119,8 +121,57 @@
 
 	// --- Credentials ---
 
+	// The plain key lives in memory only, per app, with its id: the site keeps a
+	// hash, so the key can be shown only while this page stays open.
+	var shownKeys = {};
+
+	// Keys kept in the tab by earlier versions must not come back after a reload.
+	( function forgetStoredKeys() {
+		try {
+			for ( var i = window.sessionStorage.length - 1; i >= 0; i-- ) {
+				var name = window.sessionStorage.key( i );
+				if ( name && 0 === name.indexOf( 'smartmcp:connect:key' ) ) {
+					window.sessionStorage.removeItem( name );
+				}
+			}
+		} catch ( e ) { /* private mode */ }
+	}() );
+
 	function liveKey() {
-		return app ? ssGet( 'smartmcp:connect:key:' + app.id ) : '';
+		return app && shownKeys[ app.id ] ? shownKeys[ app.id ].key : '';
+	}
+
+	function liveKeyId() {
+		return app && shownKeys[ app.id ] ? shownKeys[ app.id ].id : '';
+	}
+
+	// Keys in the list that belong to an app, newest first.
+	function keysFor( appId ) {
+		return lastKeys.filter( function ( k ) { return k.app === appId; } ).sort( function ( a, b ) { return b.created - a.created; } );
+	}
+
+	// "Codex app", then "Codex app 2" and so on, so keys stay easy to tell apart.
+	function defaultKeyName() {
+		var names = lastKeys.map( function ( k ) { return k.name; } );
+		if ( names.indexOf( app.label ) === -1 ) { return app.label; }
+		var n = 2;
+		while ( names.indexOf( app.label + ' ' + n ) !== -1 ) { n++; }
+		return app.label + ' ' + n;
+	}
+
+	// Drop shown keys that were removed, then redraw the open app's setup.
+	function syncShownKeys( keys ) {
+		Object.keys( shownKeys ).forEach( function ( appId ) {
+			var id = shownKeys[ appId ].id;
+			if ( ! ( keys || [] ).some( function ( k ) { return k.id === id; } ) ) {
+				delete shownKeys[ appId ];
+				if ( app && app.id === appId && check.timer ) { stopCheck(); renderCheckIdle(); }
+			}
+		} );
+		if ( app && 'key' === method ) {
+			renderCredential();
+			renderGuide();
+		}
 	}
 
 	function header() {
@@ -223,6 +274,13 @@
 	}() );
 
 	window.smartMcpShowTab = showTab;
+
+	document.addEventListener( 'click', function ( e ) {
+		if ( e.target.closest( '.smcp-cx-open-apps' ) ) {
+			showTab( 'apps', true );
+			el( 'smcp-cx-tab-apps' ).focus();
+		}
+	} );
 
 	// "Test from the internet": wpsmarto.com sends the requests an AI app sends.
 	function reachHtml() {
@@ -414,43 +472,90 @@
 		}
 
 		var key = liveKey();
+		var older = keysFor( app.id ).filter( function ( k ) { return k.id !== liveKeyId(); } );
+		var html = '';
+
 		if ( key ) {
-			box.innerHTML = '<div class="smcp-cx-note is-ok"><p>' + esc( fmt( T.keyReady, app.label ) ) + '</p>' + codeBlock( esc( key ), undefined, { label: T.labelKey } ) + '</div>';
-			return;
+			html += '<div class="smcp-cx-note is-ok"><p>' + esc( fmt( T.keyReady, app.label ) ) + '</p>' + codeBlock( esc( key ), undefined, { label: T.labelKey } ) + '</div>';
+			if ( older.length ) {
+				html += '<p class="smcp-cx-muted">' + esc( T.olderKeysNote ) + ' <button type="button" class="smcp-cx-linkbtn smcp-cx-open-apps">' + esc( T.openApps ) + '</button></p>';
+			}
+			html += '<details class="smcp-cx-newkey"><summary>' + esc( T.newKey ) + '</summary><p class="smcp-cx-muted">' + esc( T.newKeyHint ) + '</p>' + createForm() + '</details>';
+		} else {
+			if ( older.length ) {
+				html += '<div class="smcp-cx-note"><p><strong>' + esc( fmt( 1 === older.length ? T.hasKey : T.hasKeys, app.label, older.length ) ) + '</strong></p><p>' + esc( T.hasKeyHint ) + '</p>' +
+					'<p><button type="button" class="smcp-cx-linkbtn smcp-cx-open-apps">' + esc( T.openApps ) + '</button></p></div>';
+			}
+			html += createForm();
 		}
 
-		box.innerHTML = '<div class="smcp-cx-create"><label for="smcp-cx-key-name">' + esc( T.keyName ) + '</label>' +
-			'<div class="smcp-cx-create-row"><input type="text" id="smcp-cx-key-name" maxlength="80" value="' + esc( app.label ) + '">' +
-			'<button type="button" class="smcp-btn smcp-btn-primary" id="smcp-cx-create">' + esc( T.createKey ) + '</button></div>' +
-			'<p class="smcp-cx-error" id="smcp-cx-create-error" hidden></p></div>';
+		box.innerHTML = html;
+		el( 'smcp-cx-create' ).addEventListener( 'click', createKey );
+	}
 
-		el( 'smcp-cx-create' ).addEventListener( 'click', function () {
-			var btn = el( 'smcp-cx-create' );
-			btn.disabled = true;
-			btn.textContent = T.creating;
-			api( 'connect/keys', { method: 'POST', body: { name: el( 'smcp-cx-key-name' ).value, app: app.id } } ).then( function ( res ) {
-				ssSet( 'smartmcp:connect:key:' + app.id, res.key );
-				keyId = res.id;
-				state.has_key = true;
-				if ( res.enabled && res.enabled.length ) {
-					syncToggle( 'mcp', true );
-					syncToggle( 'external', true );
-					loadChecks();
-				}
-				renderCredential();
-				if ( res.enabled && res.enabled.length ) {
-					el( 'smcp-cx-credential' ).insertAdjacentHTML( 'beforeend', '<p class="smcp-cx-note">' + esc( T.turnedOn ) + '</p>' );
-				}
-				renderGuide();
-				renderKeys( res.keys );
-				startCheck();
-			} ).catch( function ( err ) {
-				btn.disabled = false;
-				btn.textContent = T.createKey;
-				var e = el( 'smcp-cx-create-error' );
-				e.hidden = false;
-				e.textContent = fmt( T.error, err.message );
-			} );
+	function createForm() {
+		return '<div class="smcp-cx-create"><label for="smcp-cx-key-name">' + esc( T.keyName ) + '</label>' +
+			'<div class="smcp-cx-create-row"><input type="text" id="smcp-cx-key-name" maxlength="80" value="' + esc( defaultKeyName() ) + '">' +
+			'<button type="button" class="smcp-btn smcp-btn-primary" id="smcp-cx-create">' + esc( liveKey() || keysFor( app.id ).length ? T.createNewKey : T.createKey ) + '</button></div>' +
+			'<p class="smcp-cx-error" id="smcp-cx-create-error" hidden></p></div>';
+	}
+
+	function createKey() {
+		var btn = el( 'smcp-cx-create' );
+		var label = btn.textContent;
+		btn.disabled = true;
+		btn.textContent = T.creating;
+		api( 'connect/keys', { method: 'POST', body: { name: el( 'smcp-cx-key-name' ).value, app: app.id } } ).then( function ( res ) {
+			shownKeys[ app.id ] = { key: res.key, id: res.id };
+			state.has_key = true;
+			if ( res.enabled && res.enabled.length ) {
+				syncToggle( 'mcp', true );
+				syncToggle( 'external', true );
+				loadChecks();
+			}
+			renderKeys( res.keys );
+			if ( res.enabled && res.enabled.length ) {
+				el( 'smcp-cx-credential' ).insertAdjacentHTML( 'beforeend', '<p class="smcp-cx-note">' + esc( T.turnedOn ) + '</p>' );
+			}
+			startCheck();
+		} ).catch( function ( err ) {
+			btn.disabled = false;
+			btn.textContent = label;
+			var e = el( 'smcp-cx-create-error' );
+			e.hidden = false;
+			e.textContent = fmt( T.error, err.message );
+		} );
+	}
+
+	function keyMeta( k ) {
+		var used = k.last_used ? ( k.client ? fmt( T.lastUsedBy, ago( k.last_used ), k.client ) : fmt( T.lastUsed, ago( k.last_used ) ) ) : T.neverUsed;
+		return ( k.created ? fmt( T.created, new Date( k.created * 1000 ).toLocaleDateString() ) + ' \u00b7 ' : '' ) + used + ( k.today ? ' \u00b7 ' + fmt( 1 === k.today ? T.requestToday : T.requestsToday, k.today ) : '' );
+	}
+
+	function removeOauth( id, btn ) {
+		var c = lastOauth.filter( function ( x ) { return String( x.id ) === String( id ); } )[0] || { name: '' };
+		if ( ! window.confirm( fmt( T.disconnectConfirm, c.name || T.browserApp ) ) ) { return; }
+		if ( btn ) { btn.disabled = true; }
+		api( 'connect/oauth/' + encodeURIComponent( id ), { method: 'DELETE' } ).then( function ( res ) {
+			lastOauth = res.oauth || [];
+			renderKeys( lastKeys );
+		} ).catch( function ( err ) {
+			if ( btn ) { btn.disabled = false; }
+			window.alert( fmt( T.error, err.message ) );
+		} );
+	}
+
+	// Remove a key after a confirm that warns when an app used it recently.
+	function removeKey( id, btn ) {
+		var k = lastKeys.filter( function ( x ) { return x.id === id; } )[0] || { name: '' };
+		var text = k.last_used ? fmt( T.removeConfirmUsed, k.name, ago( k.last_used ) ) : fmt( T.removeConfirm, k.name );
+		if ( ! window.confirm( text ) ) { return; }
+		if ( btn ) { btn.disabled = true; }
+		api( 'connect/keys/' + encodeURIComponent( id ), { method: 'DELETE' } ).then( function ( res ) {
+			renderKeys( res.keys );
+		} ).catch( function ( err ) {
+			if ( btn ) { btn.disabled = false; }
+			window.alert( fmt( T.error, err.message ) );
 		} );
 	}
 
@@ -587,7 +692,7 @@
 	}
 
 	function matches( event ) {
-		if ( 'key' === method ) { return keyId ? event.credential === 'key:' + keyId : 0 === event.credential.indexOf( 'key:' ); }
+		if ( 'key' === method ) { var id = liveKeyId(); return id ? event.credential === 'key:' + id : 0 === event.credential.indexOf( 'key:' ); }
 		if ( 'oauth' === method ) { return 'oauth' === event.credential; }
 		return 'other' === event.credential;
 	}
@@ -639,37 +744,79 @@
 
 	// --- Connected apps ---
 
-	var lastKeys = [];
-
 	function renderKeys( keys ) {
 		lastKeys = keys || [];
+		syncShownKeys( lastKeys );
 		var box = el( 'smcp-cx-keys' );
 		keyNames = {};
-		if ( ! keys || ! keys.length ) {
-			box.innerHTML = '<p class="smcp-cx-muted">' + esc( T.noKeys ) + '</p>';
-			return;
+
+		// Keys by app, then browser sign-ins by app name.
+		var groups = [];
+		var byId = {};
+		function group( id, label, appId ) {
+			if ( ! byId[ id ] ) { byId[ id ] = { label: label, app: appId, rows: [] }; groups.push( byId[ id ] ); }
+			return byId[ id ];
 		}
-		var html = '<ul class="smcp-cx-keylist">';
-		keys.forEach( function ( k ) {
+		lastKeys.forEach( function ( k ) {
 			keyNames[ k.id ] = k.name;
 			var a = appById( k.app );
-			var used = k.last_used ? ( k.client ? fmt( T.lastUsedBy, ago( k.last_used ), k.client ) : fmt( T.lastUsed, ago( k.last_used ) ) ) : T.neverUsed;
-			html += '<li data-key="' + esc( k.id ) + '"><div class="smcp-cx-keyinfo"><strong class="smcp-cx-keyname">' + esc( k.name ) + '</strong>' + ( a && a.label !== k.name ? ' <span class="smcp-cx-muted">' + esc( a.label ) + '</span>' : '' ) +
-				'<span class="smcp-cx-keymeta">' + ( k.created ? esc( fmt( T.created, new Date( k.created * 1000 ).toLocaleDateString() ) ) + ' · ' : '' ) + esc( used ) + ( k.today ? ' · ' + esc( fmt( 1 === k.today ? T.requestToday : T.requestsToday, k.today ) ) : '' ) + '</span></div>' +
-				'<span class="smcp-cx-keyactions">' + ( 'earlier' !== k.id ? '<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-rename" data-id="' + esc( k.id ) + '">' + esc( T.rename ) + '</button> ' : '' ) +
-				'<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-remove" data-id="' + esc( k.id ) + '">' + esc( T.remove ) + '</button></span></li>';
+			group( a ? 'app:' + a.id : 'app:', a ? a.label : T.otherKeys, a ? a.id : '' ).rows.push( { type: 'key', item: k } );
 		} );
-		box.innerHTML = html + '</ul>';
+		lastOauth.forEach( function ( c ) {
+			var name = c.name || T.browserApp;
+			group( 'oauth:' + name, name, '' ).rows.push( { type: 'oauth', item: c } );
+		} );
+
+		var total = lastKeys.length + lastOauth.length;
+		var tab = el( 'smcp-cx-tab-apps' );
+		if ( tab ) { tab.textContent = total ? fmt( T.tabAppsCount, total ) : T.tabApps; }
+
+		if ( ! total ) {
+			box.innerHTML = '<div class="smcp-cx-empty"><p class="smcp-cx-muted">' + esc( T.noApps ) + '</p><button type="button" class="smcp-btn smcp-btn-primary smcp-cx-go-connect">' + esc( T.connectFirst ) + '</button></div>';
+			box.querySelector( '.smcp-cx-go-connect' ).addEventListener( 'click', function () { showTab( 'connect', true ); } );
+			return;
+		}
+
+		var html = '';
+		groups.forEach( function ( g ) {
+			html += '<section class="smcp-cx-appgroup"><div class="smcp-cx-appgroup-head"><h3>' + esc( g.label ) + '</h3><span class="smcp-total-connections">' + esc( fmt( 1 === g.rows.length ? T.oneConnection : T.connections, g.rows.length ) ) + '</span>' +
+				( g.app ? '<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-addmore" data-app="' + esc( g.app ) + '">' + esc( T.addAnother ) + '</button>' : '' ) + '</div><ul class="smcp-cx-keylist">';
+			g.rows.forEach( function ( r ) {
+				var k = r.item;
+				if ( 'key' === r.type ) {
+					html += '<li data-key="' + esc( k.id ) + '"><div class="smcp-cx-keyinfo"><strong class="smcp-cx-keyname">' + esc( k.name ) + '</strong> <span class="smcp-cx-kind">' + esc( T.kindKey ) + '</span>' +
+						'<span class="smcp-cx-keymeta">' + esc( keyMeta( k ) ) + '</span></div><span class="smcp-cx-keyactions">' +
+						( 'earlier' !== k.id ? '<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-rename" data-id="' + esc( k.id ) + '">' + esc( T.rename ) + '</button> ' : '' ) +
+						'<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-remove" data-id="' + esc( k.id ) + '">' + esc( T.remove ) + '</button></span></li>';
+				} else {
+					html += '<li><div class="smcp-cx-keyinfo"><strong class="smcp-cx-keyname">' + esc( k.user ? fmt( T.signedInAs, k.user ) : T.kindOauth ) + '</strong> <span class="smcp-cx-kind">' + esc( T.kindOauth ) + '</span>' +
+						'<span class="smcp-cx-keymeta">' + esc( fmt( T.renewed, ago( k.renewed ) ) ) + '</span></div><span class="smcp-cx-keyactions">' +
+						'<button type="button" class="smcp-btn smcp-btn-secondary smcp-cx-disconnect" data-id="' + esc( k.id ) + '">' + esc( T.disconnect ) + '</button></span></li>';
+				}
+			} );
+			html += '</ul></section>';
+		} );
+		box.innerHTML = html;
+
 		box.querySelectorAll( '.smcp-cx-rename' ).forEach( function ( b ) {
 			b.addEventListener( 'click', function () { startRename( b.closest( 'li' ), b.dataset.id ); } );
 		} );
 		box.querySelectorAll( '.smcp-cx-remove' ).forEach( function ( b ) {
+			b.addEventListener( 'click', function () { removeKey( b.dataset.id, b ); } );
+		} );
+		box.querySelectorAll( '.smcp-cx-disconnect' ).forEach( function ( b ) {
+			b.addEventListener( 'click', function () { removeOauth( b.dataset.id, b ); } );
+		} );
+		box.querySelectorAll( '.smcp-cx-addmore' ).forEach( function ( b ) {
 			b.addEventListener( 'click', function () {
-				if ( ! window.confirm( fmt( T.removeConfirm, keyNames[ b.dataset.id ] || '' ) ) ) { return; }
-				b.disabled = true;
-				api( 'connect/keys/' + encodeURIComponent( b.dataset.id ), { method: 'DELETE' } ).then( function ( res ) {
-					renderKeys( res.keys );
-				} ).catch( function () { b.disabled = false; } );
+				showTab( 'connect', true );
+				selectApp( b.dataset.app );
+				if ( 'key' !== method && app.modes.indexOf( 'key' ) !== -1 ) {
+					method = 'key';
+					renderMethod();
+					renderCredential();
+					renderGuide();
+				}
 			} );
 		} );
 	}
@@ -708,7 +855,7 @@
 	}
 
 	function loadKeys() {
-		api( 'connect/keys' ).then( function ( res ) { renderKeys( res.keys ); } ).catch( function () { /* keep the old list */ } );
+		api( 'connect/keys' ).then( function ( res ) { lastOauth = res.oauth || []; renderKeys( res.keys ); } ).catch( function () { /* keep the old list */ } );
 		api( 'connect/activity' ).then( function ( res ) {
 			var events = ( res.events || [] ).slice( 0, 8 );
 			if ( ! events.length ) {
@@ -749,12 +896,14 @@
 			body: {
 				mcp_enabled: el( 'smcp-connect-mcp-enabled' ).checked ? 1 : 0,
 				allow_external_mcp: el( 'smcp-connect-external' ).checked ? 1 : 0,
-				mcp_oauth_enabled: el( 'smcp-connect-oauth' ).checked ? 1 : 0
+				mcp_oauth_enabled: el( 'smcp-connect-oauth' ).checked ? 1 : 0,
+				mcp_oauth_shared_site: el( 'smcp-connect-oauth-shared' ).checked ? 1 : 0
 			}
 		} ).then( function () {
 			state.mcp_enabled = el( 'smcp-connect-mcp-enabled' ).checked ? 1 : 0;
 			state.allow_external = el( 'smcp-connect-external' ).checked ? 1 : 0;
 			state.oauth_enabled = el( 'smcp-connect-oauth' ).checked ? 1 : 0;
+			state.oauth_shared = el( 'smcp-connect-oauth-shared' ).checked ? 1 : 0;
 			renderPower();
 			status.textContent = T.saved;
 			window.setTimeout( function () { status.textContent = ''; }, 3000 );
@@ -766,7 +915,7 @@
 		} );
 	}
 
-	[ 'smcp-connect-mcp-enabled', 'smcp-connect-external', 'smcp-connect-oauth' ].forEach( function ( id ) {
+	[ 'smcp-connect-mcp-enabled', 'smcp-connect-external', 'smcp-connect-oauth', 'smcp-connect-oauth-shared' ].forEach( function ( id ) {
 		var box = el( id );
 		if ( box ) { box.addEventListener( 'change', saveAccess ); }
 	} );
@@ -811,6 +960,13 @@
 
 	loadChecks();
 	loadKeys();
+
+	// Keys may change in another tab or on another device.
+	document.addEventListener( 'visibilitychange', function () {
+		if ( 'visible' === document.visibilityState ) {
+			api( 'connect/keys' ).then( function ( res ) { lastOauth = res.oauth || []; renderKeys( res.keys ); } ).catch( function () { /* keep the old list */ } );
+		}
+	} );
 
 	// Searching for an AI provider (not an app) points to AI Providers.
 	var PROVIDERS = { gemini: [ 'Gemini', 'gemini' ], google: [ 'Gemini', 'gemini' ], openai: [ 'OpenAI', 'openai' ], gpt: [ 'OpenAI', 'openai' ], anthropic: [ 'Claude', 'anthropic' ], openrouter: [ 'OpenRouter', 'openrouter' ], deepseek: [ 'OpenRouter', 'openrouter' ] };
