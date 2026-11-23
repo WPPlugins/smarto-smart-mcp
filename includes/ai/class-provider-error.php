@@ -26,7 +26,7 @@ class Provider_Error {
 		$raw = $error->get_error_message();
 
 		if ( self::is_timeout( $raw ) ) {
-			return __( 'The AI service took too long to answer, so the request was stopped. This is a time limit on requests from your site, not a problem with your content. It usually happens with big jobs, like building a full page or editing many items in one go. Please try a smaller step. For long jobs, connect Claude, ChatGPT or another AI app on the Smart MCP > Connect page; those apps do not have this limit.', 'smarto-smart-mcp' );
+			return __( 'The AI service took too long to answer, so the request was stopped. This is a time limit on requests from your site, not a problem with your content. It usually happens with big jobs, like building a full page or editing many items in one go. Please try a smaller step. For long jobs, connect Claude, ChatGPT or another AI app on the Smart MCP > Connections page; those apps do not have this limit.', 'smarto-smart-mcp' );
 		}
 
 		return sprintf(

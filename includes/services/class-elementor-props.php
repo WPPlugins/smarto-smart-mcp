@@ -306,6 +306,68 @@ final class Elementor_Props {
 	}
 
 	/**
+	 * Check that the styles sent for an Elementor 4 element are stored.
+	 *
+	 * @param array<string, mixed> $sent   Styles as sent (plain or native).
+	 * @param array<string, mixed> $stored Styles read back from the page.
+	 * @param string               $label  Element label for messages.
+	 * @return string[] Problems.
+	 */
+	public static function check_styles( array $sent, array $stored, string $label ): array {
+		if ( ! self::available() || ! $sent ) {
+			return array();
+		}
+		$problems = array();
+
+		if ( self::is_native_styles( $sent ) ) {
+			foreach ( array_keys( $sent ) as $style_id ) {
+				if ( ! isset( $stored[ $style_id ] ) ) {
+					/* translators: 1: element label, 2: style id. */
+					$problems[] = sprintf( __( '%1$s.style %2$s: not stored.', 'smarto-smart-mcp' ), $label, $style_id );
+				}
+			}
+			return $problems;
+		}
+
+		$groups = array( 'desktop', 'widescreen', 'laptop', 'tablet_extra', 'tablet', 'mobile_extra', 'mobile', 'hover', 'focus', 'active' );
+		$by     = array_diff( array_keys( $sent ), $groups ) ? array( 'desktop' => $sent ) : $sent;
+		foreach ( $by as $group => $values ) {
+			if ( ! is_array( $values ) ) {
+				continue;
+			}
+			$state      = in_array( $group, array( 'hover', 'focus', 'active' ), true ) ? $group : null;
+			$breakpoint = null === $state ? $group : 'desktop';
+			$converted  = self::style_props( $values );
+			foreach ( $converted['errors'] as $prop => $message ) {
+				/* translators: 1: element label, 2: group, 3: property, 4: reason. */
+				$problems[] = sprintf( __( '%1$s.style %2$s %3$s: not stored (%4$s)', 'smarto-smart-mcp' ), $label, $group, $prop, $message );
+			}
+			foreach ( $converted['props'] as $prop => $typed ) {
+				if ( null === $typed ) {
+					continue;
+				}
+				$want  = wp_json_encode( self::to_plain( $typed ) );
+				$found = false;
+				foreach ( $stored as $style ) {
+					foreach ( (array) ( $style['variants'] ?? array() ) as $variant ) {
+						$meta = (array) ( $variant['meta'] ?? array() );
+						if ( ( $meta['breakpoint'] ?? 'desktop' ) === $breakpoint && ( $meta['state'] ?? null ) === $state
+							&& isset( $variant['props'][ $prop ] ) && wp_json_encode( self::to_plain( $variant['props'][ $prop ] ) ) === $want ) {
+							$found = true;
+							break 2;
+						}
+					}
+				}
+				if ( ! $found ) {
+					/* translators: 1: element label, 2: group, 3: property. */
+					$problems[] = sprintf( __( '%1$s.style %2$s %3$s: not stored as sent.', 'smarto-smart-mcp' ), $label, $group, $prop );
+				}
+			}
+		}
+		return $problems;
+	}
+
+	/**
 	 * Whether a styles map is already in Elementor's stored shape.
 	 *
 	 * @param array<string, mixed> $styles Styles.
@@ -605,7 +667,7 @@ final class Elementor_Props {
 		} elseif ( 'url' === $key ) {
 			$value = str_starts_with( (string) $value, '#' ) ? sanitize_text_field( (string) $value ) : esc_url_raw( (string) $value );
 		} elseif ( self::$content ) {
-			$value = wp_kses_post( (string) $value );
+			$value = \SmartMCP\Tools\Content_Access::clean_html( (string) $value );
 		} else {
 			$value = trim( (string) $value );
 			if ( ! self::is_safe_string( $value ) ) {
@@ -648,7 +710,7 @@ final class Elementor_Props {
 	private static function clean_typed( $typed ) {
 		if ( is_string( $typed ) ) {
 			if ( self::$content ) {
-				return wp_kses_post( $typed );
+				return \SmartMCP\Tools\Content_Access::clean_html( $typed );
 			}
 			return self::is_safe_string( $typed ) ? $typed : '';
 		}

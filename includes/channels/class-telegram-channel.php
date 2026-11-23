@@ -124,7 +124,7 @@ class Telegram_Channel extends Abstract_Channel {
 		}
 
 		$chat_id = (string) ( $message['chat']['id'] ?? '' );
-		$text    = sanitize_textarea_field( (string) $message['text'] );
+		$text    = \SmartMCP\Tools\Content_Access::clean_message( (string) $message['text'] );
 
 		// Only the linked chat may use the bot. Until one is linked, nobody can,
 		// and the chat that wrote is offered for linking on the Telegram Bot page.
@@ -143,7 +143,7 @@ class Telegram_Channel extends Abstract_Channel {
 			);
 			$this->send_message(
 				$chat_id,
-				esc_html__( 'This bot is not linked to your site yet. In WordPress, open Smart MCP > Telegram Bot and click "Link this chat". Then send your message again.', 'smarto-smart-mcp' )
+				esc_html__( 'This bot is not linked to your site yet. In WordPress, open Smart MCP > Settings > Telegram and click "Link this chat". Then send your message again.', 'smarto-smart-mcp' )
 			);
 			return array(
 				'ok'      => true,

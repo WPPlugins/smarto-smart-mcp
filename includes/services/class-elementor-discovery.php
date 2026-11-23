@@ -178,7 +178,7 @@ class Elementor_Discovery {
 			$controls = array();
 
 			if ( method_exists( $instance, 'get_controls' ) ) {
-				foreach ( $instance->get_controls() as $key => $control ) {
+				foreach ( self::all_controls( $instance ) as $key => $control ) {
 					$controls[ (string) $key ] = array(
 						'type'        => $control['type'] ?? '',
 						'label'       => $control['label'] ?? $key,
@@ -195,6 +195,57 @@ class Elementor_Discovery {
 		}
 
 		return $schema;
+	}
+
+	/**
+	 * A widget's controls including style controls. Outside the editor, REST and
+	 * admin (cron, WP-CLI, front end) Elementor keeps style controls apart and
+	 * only returns them while its own CSS builder asks for them, so ask the same way.
+	 *
+	 * @param object $instance Widget or element instance.
+	 * @return array<string, array<string, mixed>>
+	 */
+	private static function all_controls( object $instance ): array {
+		$performance = '\Elementor\Core\Frontend\Performance';
+		if ( ! class_exists( $performance ) || ! method_exists( $performance, 'set_use_style_controls' ) || $performance::is_use_style_controls() ) {
+			return (array) $instance->get_controls();
+		}
+		$performance::set_use_style_controls( true );
+		try {
+			return (array) $instance->get_controls();
+		} finally {
+			$performance::set_use_style_controls( false );
+		}
+	}
+
+	/**
+	 * Whether style controls can be read in this request.
+	 */
+	private static function can_read_style_controls(): bool {
+		$performance = '\Elementor\Core\Frontend\Performance';
+		return ! class_exists( $performance ) || ! $performance::should_optimize_controls() || method_exists( $performance, 'set_use_style_controls' );
+	}
+
+	/**
+	 * Setting names a widget or element type accepts, read from Elementor's
+	 * registry, so it covers Elementor Pro and add-on widgets too.
+	 *
+	 * @param string $type Widget type or elType.
+	 * @return array<string, true>|null Null when the type is not registered or has no controls.
+	 */
+	public static function setting_keys( string $type ): ?array {
+		static $cache = array();
+
+		// Older Elementor versions drop style controls outside the editor, REST and admin, with no way to read them.
+		if ( ! self::can_read_style_controls() ) {
+			return null;
+		}
+		if ( ! array_key_exists( $type, $cache ) ) {
+			$schema         = '' === $type ? null : self::widget_schema( $type );
+			$keys           = $schema ? array_keys( (array) ( $schema['props'] ?? $schema['controls'] ?? array() ) ) : array();
+			$cache[ $type ] = $keys ? array_fill_keys( $keys, true ) : null;
+		}
+		return $cache[ $type ];
 	}
 
 	/**

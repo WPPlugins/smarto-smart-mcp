@@ -218,6 +218,13 @@ class Elementor_Widget_Tool extends Abstract_Tool {
 			return $this->error( __( 'Elementor is not active on this site.', 'smarto-smart-mcp' ) );
 		}
 
+		if ( ! empty( $arguments['page_id'] ) ) {
+			$page = Content_Access::editable_post( (int) $arguments['page_id'], $user );
+			if ( is_string( $page ) ) {
+				return $this->error( $page );
+			}
+		}
+
 		$action = $arguments['action'] ?? '';
 
 		return match ( $action ) {
@@ -318,6 +325,7 @@ class Elementor_Widget_Tool extends Abstract_Tool {
 			'widget_type' => $widget_type,
 			'page_id'     => $page_id,
 			'is_pro'      => $is_pro,
+			'receipt'     => Elementor_Tree::receipt( $page_id, array( $widget['id'] => $widget['settings'] ), array(), array( $widget['id'] => array_intersect_key( $widget, array_flip( array( 'styles', 'interactions' ) ) ) ) ),
 		) );
 	}
 
@@ -374,6 +382,7 @@ class Elementor_Widget_Tool extends Abstract_Tool {
 			'updated'    => true,
 			'element_id' => $element_id,
 			'page_id'    => $page_id,
+			'receipt'    => Elementor_Tree::receipt( $page_id, array( $element_id => $settings ), $elements ),
 		) );
 	}
 
@@ -543,7 +552,7 @@ class Elementor_Widget_Tool extends Abstract_Tool {
 	private function add_text_widget( array $args ): array {
 		$text = isset( $args['text'] ) ? (string) $args['text'] : '';
 
-		$settings = array( 'editor' => wp_kses_post( $text ) );
+		$settings = array( 'editor' => Content_Access::clean_html( $text ) );
 		if ( isset( $args['color'] ) ) { $settings['text_color'] = $args['color']; }
 		if ( isset( $args['align'] ) ) { $settings['align'] = $args['align']; }
 
@@ -884,7 +893,7 @@ class Elementor_Widget_Tool extends Abstract_Tool {
 	 */
 	private function add_testimonial_widget( array $args ): array {
 		$settings = array(
-			'testimonial_content' => isset( $args['text'] ) ? wp_kses_post( (string) $args['text'] ) : '',
+			'testimonial_content' => isset( $args['text'] ) ? Content_Access::clean_html( (string) $args['text'] ) : '',
 			'testimonial_name'    => isset( $args['author_name'] ) ? sanitize_text_field( (string) $args['author_name'] ) : '',
 		);
 

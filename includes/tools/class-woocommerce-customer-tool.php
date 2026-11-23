@@ -309,19 +309,17 @@ class WooCommerce_Customer_Tool extends Abstract_Tool {
 	 * @param array        $address  Address data.
 	 */
 	private function set_address( \WC_Customer $customer, string $type, array $address ): void {
-		$setter = 'set_' . $type;
-		$customer->$setter( array(
-			'first_name' => isset( $address['first_name'] ) ? sanitize_text_field( (string) $address['first_name'] ) : '',
-			'last_name'  => isset( $address['last_name'] ) ? sanitize_text_field( (string) $address['last_name'] ) : '',
-			'company'    => isset( $address['company'] ) ? sanitize_text_field( (string) $address['company'] ) : '',
-			'address_1'  => isset( $address['address_1'] ) ? sanitize_text_field( (string) $address['address_1'] ) : '',
-			'address_2'  => isset( $address['address_2'] ) ? sanitize_text_field( (string) $address['address_2'] ) : '',
-			'city'       => isset( $address['city'] ) ? sanitize_text_field( (string) $address['city'] ) : '',
-			'state'      => isset( $address['state'] ) ? sanitize_text_field( (string) $address['state'] ) : '',
-			'postcode'   => isset( $address['postcode'] ) ? sanitize_text_field( (string) $address['postcode'] ) : '',
-			'country'    => isset( $address['country'] ) ? sanitize_text_field( (string) $address['country'] ) : '',
-			'email'      => isset( $address['email'] ) ? sanitize_email( (string) $address['email'] ) : '',
-			'phone'      => isset( $address['phone'] ) ? sanitize_text_field( (string) $address['phone'] ) : '',
-		) );
+		// Only the fields sent change; WooCommerce has one setter per address field.
+		$fields = array( 'first_name', 'last_name', 'company', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country', 'phone' );
+		if ( 'billing' === $type ) {
+			$fields[] = 'email';
+		}
+		foreach ( $fields as $field ) {
+			if ( ! isset( $address[ $field ] ) ) {
+				continue;
+			}
+			$value = 'email' === $field ? sanitize_email( (string) $address[ $field ] ) : sanitize_text_field( (string) $address[ $field ] );
+			$customer->{'set_' . $type . '_' . $field}( $value );
+		}
 	}
 }

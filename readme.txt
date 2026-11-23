@@ -4,7 +4,7 @@ Tags: ai, chat, mcp, assistant, claude
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -72,7 +72,7 @@ The free plugin is complete on its own. Smart MCP Pro is an optional add-on, sol
 
 1. Upload the `smarto-smart-mcp` folder to `/wp-content/plugins/`, or install through the WordPress plugins screen.
 2. Activate the plugin through the Plugins screen.
-3. Go to **Smart MCP → Getting Started** and add your AI provider API key.
+3. Go to **Smart MCP → Set up** and choose how you want to use it. For the Chat page, add your AI provider API key there.
 4. Click **Test connection**, then save.
 5. Open the **Smart MCP** chat and start asking.
 
@@ -89,13 +89,13 @@ Any client that supports the Model Context Protocol, for example Claude Desktop,
 
 = What can external MCP clients do? =
 
-External MCP clients are limited to content work: posts, pages, Elementor and block editor design, media, comments, taxonomies, store content and read-only site information. They cannot install, activate or update plugins and themes, manage users, change site settings or modify site code. External access is off by default and only works after you turn it on and generate a credential on the **Connect** page.
+External MCP clients are limited to content work: posts, pages, Elementor and block editor design, media, comments, taxonomies, store content and read-only site information. They cannot install, activate or update plugins and themes, manage users, change site settings or modify site code. External access is off by default and only works after you turn it on and generate a credential on the **Connections** page.
 
-By default, requests from an external client run as a non-administrative user who can edit posts (for example an Editor). You can choose that account, or create a dedicated Editor account, under **Smart MCP > Connect > Permissions**, in "What can AI apps do on this site?".
+By default, requests from an external client run as a non-administrative user who can edit posts (for example an Editor). You can choose that account, or create a dedicated Editor account, under **Smart MCP > Connections > Permissions**, in "What can AI apps do on this site?".
 
 = My site only has an administrator account. Can AI clients still edit pages? =
 
-Yes. On **Smart MCP > Connect**, tick the confirmation box under "Use my administrator account" and turn it on. AI clients then create and edit content under your name, but stay limited to the same content tools an Editor can use: plugins, themes, users, settings and site code remain out of reach. Every action is recorded in the Audit Log, and you can turn it off at any time.
+Yes. On **Smart MCP > Connections > Permissions**, tick the confirmation box under "Use my administrator account" and turn it on. AI clients then create and edit content under your name, but stay limited to the same content tools an Editor can use: plugins, themes, users, settings and site code remain out of reach. Every action is recorded in the Audit Log, and you can turn it off at any time.
 
 = Is this safe? =
 
@@ -142,7 +142,7 @@ When you ask the AI for an image without giving a URL, the image_search tool que
 
 = Test from the internet (wpsmarto.com) =
 
-Only when you click **Test from the internet** on the Connect page: your site sends its MCP server address (for example `https://example.com/wp-json/smart-mcp/v1/mcp`) to `wpsmarto.com/api/smart-mcp/reach-test`. Our server then sends that address the same requests an AI app sends, without any key, and returns who answered (your site, a security plugin, Cloudflare, your host's CDN or a firewall). Nothing else is sent and nothing is stored. See the [WP Smarto privacy policy](https://wpsmarto.com/privacy) and [terms](https://wpsmarto.com/terms).
+Only when you click **Test from the internet** on the Connections page: your site sends its MCP server address (for example `https://example.com/wp-json/smart-mcp/v1/mcp`) to `wpsmarto.com/api/smart-mcp/reach-test`. Our server then sends that address the same requests an AI app sends, without any key, and returns who answered (your site, a security plugin, Cloudflare, your host's CDN or a firewall). Nothing else is sent and nothing is stored. See the [WP Smarto privacy policy](https://wpsmarto.com/privacy) and [terms](https://wpsmarto.com/terms).
 
 = Pixabay image search (optional) =
 
@@ -157,7 +157,7 @@ When you connect an external MCP client (Claude Desktop, Claude Code, Cursor, et
 == Screenshots ==
 
 1. Chat page: ask in plain language and the AI writes, edits and publishes content on your site. Conversations are saved, can be renamed and are listed on the left.
-2. Connect page: turn on the MCP server, external access and OAuth, and create an API key for AI clients.
+2. Connections page: turn on the MCP server, external access and OAuth, and create an API key for AI clients.
 3. What can AI apps do on this site: choose a separate Editor account, or let AI clients work as your administrator account, limited to content.
 4. Connected Apps list: setup steps for Claude, ChatGPT, Cursor, VS Code and other apps, with OAuth or an API key.
 5. OAuth approval: see which app is asking, which account it will work as and what approving allows, then approve or deny.

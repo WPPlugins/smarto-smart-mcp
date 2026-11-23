@@ -14,6 +14,7 @@ use SmartMCP\Mcp\Mcp_Rate_Limit;
 use SmartMCP\Mcp\Mcp_Server;
 use SmartMCP\Mcp\Mcp_Tool_Sync;
 use SmartMCP\OAuth\OAuth_Metadata;
+use SmartMCP\Permissions\Connection_Access;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
@@ -101,7 +102,7 @@ class Rest_Mcp_Controller extends Rest_Base {
 		$auth = new Mcp_Auth();
 
 		if ( ! $auth->is_enabled() || false === $auth->authenticate() ) {
-			Mcp_Rate_Limit::record_failure();
+			self::record_sign_in_failure();
 			return $this->unauthorized( $auth );
 		}
 
@@ -161,6 +162,47 @@ class Rest_Mcp_Controller extends Rest_Base {
 	 * @return WP_REST_Response
 	 */
 	public function handle( WP_REST_Request $request ): WP_REST_Response {
+		// Anything that site code prints while the request runs (a PHP notice, a warning, a stray echo)
+		// would land in front of the JSON and break the app's parser. Hold it back and report it instead.
+		$level = ob_get_level();
+		ob_start();
+		try {
+			$response = $this->dispatch( $request );
+		} finally {
+			$stray = '';
+			while ( ob_get_level() > $level ) {
+				$stray = (string) ob_get_clean() . $stray;
+			}
+		}
+
+		return self::with_stray_output( $response, $stray );
+	}
+
+	/**
+	 * Add output that was held back during the request to the result, as a short plain-text note.
+	 * It goes under `_meta` of the result, which MCP clients allow, so a strict client still accepts the reply.
+	 *
+	 * @param WP_REST_Response $response Response.
+	 * @param string           $stray    Output held back.
+	 */
+	private static function with_stray_output( WP_REST_Response $response, string $stray ): WP_REST_Response {
+		$note = trim( (string) preg_replace( '/\s+/', ' ', wp_strip_all_tags( $stray ) ) );
+		$data = $response->get_data();
+		if ( '' === $note || ! is_array( $data ) || ! isset( $data['result'] ) || ! is_array( $data['result'] ) ) {
+			return $response;
+		}
+		$data['result']['_meta']['smartmcp_stray_output'] = mb_substr( $note, 0, 500 );
+		$response->set_data( $data );
+		return $response;
+	}
+
+	/**
+	 * Handle one MCP request.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch( WP_REST_Request $request ): WP_REST_Response {
 		$blocked = $this->rate_limited();
 		if ( $blocked ) {
 			return $blocked;
@@ -169,9 +211,12 @@ class Rest_Mcp_Controller extends Rest_Base {
 		$auth = new Mcp_Auth();
 
 		if ( ! $auth->is_enabled() || false === $auth->authenticate() ) {
-			Mcp_Rate_Limit::record_failure();
+			self::record_sign_in_failure();
 			return $this->unauthorized( $auth );
 		}
+
+		// Per-connection access narrows the tools this request may see and use.
+		Connection_Access::set_current( $auth->connection() );
 
 		if ( $auth->is_external() && Mcp_Rate_Limit::over_credential_limit( $auth->credential() ) ) {
 			return $this->too_many( 60 );
@@ -284,7 +329,11 @@ class Rest_Mcp_Controller extends Rest_Base {
 			return wp_get_current_user();
 		}
 
-		$user_id = Mcp_Auth::external_actor_user_id( $auth->authenticated_user_id() );
+		// An API key may work as a chosen account; see Mcp_Auth::key_actor_user_id().
+		$connection = $auth->connection();
+		$user_id    = 0 === strpos( $connection, 'key:' )
+			? Mcp_Auth::key_actor_user_id( substr( $connection, 4 ) )
+			: Mcp_Auth::external_actor_user_id( $auth->authenticated_user_id() );
 
 		if ( $user_id > 0 ) {
 			$user = get_user_by( 'ID', $user_id );
@@ -297,9 +346,34 @@ class Rest_Mcp_Controller extends Rest_Base {
 	}
 
 	/**
-	 * A 429 when this client IP failed to sign in too often, or null.
+	 * Count a failed sign-in toward the IP limit. A real key that an
+	 * administrator paused or that expired is not counted: the app retrying
+	 * it must not block the IP for every other key.
+	 */
+	private static function record_sign_in_failure(): void {
+		if ( in_array( Mcp_Keys::last_refusal(), array( 'paused', 'expired' ), true ) ) {
+			return;
+		}
+		Mcp_Rate_Limit::record_failure();
+	}
+
+	/**
+	 * A 403 when the client address is not on the allowlist, a 429 when this
+	 * client IP failed to sign in too often, or null.
 	 */
 	private function rate_limited(): ?WP_REST_Response {
+		if ( ! Mcp_Rate_Limit::ip_allowed() ) {
+			return new WP_REST_Response(
+				array(
+					'jsonrpc' => '2.0',
+					'error'   => array(
+						'code'    => -32000,
+						'message' => __( 'This site only accepts AI app requests from approved addresses. An administrator can change this under Smart MCP > Settings > General.', 'smarto-smart-mcp' ),
+					),
+				),
+				403
+			);
+		}
 		$wait = Mcp_Rate_Limit::blocked_for();
 		return $wait > 0 ? $this->too_many( $wait ) : null;
 	}
@@ -372,18 +446,25 @@ class Rest_Mcp_Controller extends Rest_Base {
 	private function unauthorized_hint( Mcp_Auth $auth ): string {
 		$settings = \SmartMCP\Settings\Settings::get_instance();
 		if ( ! $auth->is_enabled() ) {
-			return __( 'The MCP server is off. Turn it on in Smart MCP > Connect.', 'smarto-smart-mcp' );
+			return __( 'The MCP server is off. Turn it on in Smart MCP > Connections.', 'smarto-smart-mcp' );
+		}
+		$refusal = Mcp_Keys::last_refusal();
+		if ( 'paused' === $refusal ) {
+			return __( 'This key is paused. An administrator can resume it on Smart MCP > Connections.', 'smarto-smart-mcp' );
+		}
+		if ( 'expired' === $refusal ) {
+			return __( 'This key has expired. Create a new key on Smart MCP > Connections.', 'smarto-smart-mcp' );
 		}
 		$bearer = 0 === strpos( Mcp_Auth::authorization_header(), 'Bearer ' );
 		if ( 1 !== (int) $settings->get( 'allow_external_mcp', 0 ) && ! ( new OAuth_Metadata() )->is_enabled() ) {
-			return __( 'Access for AI apps is off. Turn it on in Smart MCP > Connect.', 'smarto-smart-mcp' );
+			return __( 'Access for AI apps is off. Turn it on in Smart MCP > Connections.', 'smarto-smart-mcp' );
 		}
 		if ( ! ( new OAuth_Metadata() )->is_enabled() ) {
 			return $bearer
-				? __( 'The API key is not valid. Create a new key in Smart MCP > Connect. Browser sign-in is off.', 'smarto-smart-mcp' )
-				: __( 'Browser sign-in is off. Turn it on in Smart MCP > Connect, or use an API key.', 'smarto-smart-mcp' );
+				? __( 'The API key is not valid. Create a new key in Smart MCP > Connections. Browser sign-in is off.', 'smarto-smart-mcp' )
+				: __( 'Browser sign-in is off. Turn it on in Smart MCP > Connections, or use an API key.', 'smarto-smart-mcp' );
 		}
-		return $bearer ? __( 'The key or sign-in is not valid or has expired. Sign in again, or create a new key in Smart MCP > Connect.', 'smarto-smart-mcp' ) : __( 'Sign in or use an API key.', 'smarto-smart-mcp' );
+		return $bearer ? __( 'The key or sign-in is not valid or has expired. Sign in again, or create a new key in Smart MCP > Connections.', 'smarto-smart-mcp' ) : __( 'Sign in or use an API key.', 'smarto-smart-mcp' );
 	}
 
 	/**

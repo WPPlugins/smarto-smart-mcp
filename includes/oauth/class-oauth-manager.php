@@ -41,14 +41,38 @@ class OAuth_Manager {
 	private const ACCESS_TTL = HOUR_IN_SECONDS;
 
 	/**
-	 * Refresh token TTL (seconds).
+	 * Seconds an access token lasts: the saved setting, or one hour.
 	 */
-	private const REFRESH_TTL = 30 * DAY_IN_SECONDS;
+	public static function access_ttl(): int {
+		$ttl = (int) Settings::get_instance()->get( 'oauth_access_ttl', self::ACCESS_TTL );
+		return max( 300, min( 86400, $ttl ) );
+	}
+
+	/**
+	 * Seconds a sign-in stays valid without use. 0 means no limit, which is how
+	 * sign-ins always worked until an administrator sets one.
+	 */
+	public static function refresh_ttl(): int {
+		$ttl = (int) Settings::get_instance()->get( 'oauth_refresh_ttl', 0 );
+		return $ttl <= 0 ? 0 : max( DAY_IN_SECONDS, min( 365 * DAY_IN_SECONDS, $ttl ) );
+	}
+
+	/**
+	 * Whether apps may register themselves. On unless turned off.
+	 */
+	public static function dcr_enabled(): bool {
+		return 0 !== (int) Settings::get_instance()->get( 'oauth_dcr_enabled', 1 );
+	}
 
 	/**
 	 * Option with the app name per OAuth client id, for the Connect page.
 	 */
 	private const CLIENTS_OPTION = 'smartmcp_oauth_clients';
+
+	/**
+	 * Client ids this site issued through self-registration (id => time).
+	 */
+	private const REGISTERED_OPTION = 'smartmcp_oauth_registered';
 
 	/**
 	 * OAuth tokens table name (with prefix).
@@ -126,6 +150,62 @@ class OAuth_Manager {
 	}
 
 	/**
+	 * Whether a client id has the allowed form (same pattern as the consent
+	 * page). Generated ids (smartmcp_ or smartmcp_dcr_ plus letters and
+	 * digits) always match; the form never contains ':'.
+	 *
+	 * @param string $client_id Client id.
+	 */
+	public static function valid_client_id( string $client_id ): bool {
+		return 1 === preg_match( '/^[A-Za-z0-9_\-\.]{1,100}$/', $client_id );
+	}
+
+	/**
+	 * Remember a client id issued by self-registration. Keeps the newest 500.
+	 *
+	 * @param string $client_id Client id.
+	 */
+	public static function remember_registered( string $client_id ): void {
+		$ids = get_option( self::REGISTERED_OPTION, array() );
+		$ids = is_array( $ids ) ? $ids : array();
+		unset( $ids[ $client_id ] );
+		$ids[ $client_id ] = time();
+		update_option( self::REGISTERED_OPTION, array_slice( $ids, -500, null, true ), false );
+	}
+
+	/**
+	 * Whether an app may ask for approval with this client id. With
+	 * self-registration on, any well-formed id works as before. With it off,
+	 * only ids this site knows: the fixed client, ids it issued, and apps
+	 * that signed in before.
+	 *
+	 * @param string $client_id Client id.
+	 */
+	public function client_allowed( string $client_id ): bool {
+		if ( ! self::valid_client_id( $client_id ) ) {
+			return false;
+		}
+		if ( self::dcr_enabled() ) {
+			return true;
+		}
+		$fixed = (string) Settings::get_instance()->get( 'mcp_oauth_client_id', '' );
+		if ( '' !== $fixed && hash_equals( $fixed, $client_id ) ) {
+			return true;
+		}
+		$issued = get_option( self::REGISTERED_OPTION, array() );
+		if ( is_array( $issued ) && isset( $issued[ $client_id ] ) ) {
+			return true;
+		}
+		$seen = get_option( self::CLIENTS_OPTION, array() );
+		if ( is_array( $seen ) && isset( $seen[ $client_id ] ) ) {
+			return true;
+		}
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		return (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT 1 FROM %i WHERE client_id = %s LIMIT 1', $this->table, $client_id ) );
+	}
+
+	/**
 	 * Issue an authorization code for a user + client, storing the PKCE
 	 * challenge in a transient.
 	 *
@@ -133,9 +213,14 @@ class OAuth_Manager {
 	 * @param string $client_id      Client id.
 	 * @param string $code_challenge PKCE S256 challenge.
 	 * @param string $redirect_uri   Allowed redirect URI.
-	 * @return string The one-time code.
+	 * @return string The one-time code, or '' when the client id is not valid.
 	 */
 	public function issue_code( int $user_id, string $client_id, string $code_challenge, string $redirect_uri, string $scope = '' ): string {
+		if ( ! $this->client_allowed( $client_id ) ) {
+			self::debug_log( 'SmartMCP OAuth: Invalid or unknown client_id at authorization' );
+			return '';
+		}
+
 		$code = wp_generate_password( 48, false, false );
 
 		$this->remember_client( $client_id, $redirect_uri );
@@ -177,8 +262,8 @@ class OAuth_Manager {
 		// Single-use.
 		delete_transient( $key );
 
-		if ( '' === $client_id ) {
-			self::debug_log( 'SmartMCP OAuth: Missing client_id in token exchange' );
+		if ( '' === $client_id || ! self::valid_client_id( $client_id ) || ! hash_equals( (string) ( $stored['client_id'] ?? '' ), $client_id ) ) {
+			self::debug_log( 'SmartMCP OAuth: Missing or mismatched client_id in token exchange' );
 			return new WP_Error( 'smartmcp_oauth_client_mismatch', __( 'Client id does not match the authorization code.', 'smarto-smart-mcp' ) );
 		}
 
@@ -204,7 +289,12 @@ class OAuth_Manager {
 
 		$scope = $stored['scope'] ?? '';
 
-		return $this->issue_tokens( (int) $stored['user_id'], $client_id, $scope );
+		$tokens = $this->issue_tokens( (int) $stored['user_id'], $client_id, $scope );
+		if ( ! is_wp_error( $tokens ) ) {
+			\SmartMCP\Admin\Dashboard_Data::flush();
+		}
+
+		return $tokens;
 	}
 
 	/**
@@ -229,7 +319,7 @@ class OAuth_Manager {
 				'refresh_token_hash' => hash( 'sha256', $refresh ),
 				'refresh_token_enc'  => Api_Key_Manager::get_instance()->encrypt( $refresh ),
 				'scope'              => $scope,
-				'expires_at'         => gmdate( 'Y-m-d H:i:s', $now + self::ACCESS_TTL ),
+				'expires_at'         => gmdate( 'Y-m-d H:i:s', $now + self::access_ttl() ),
 				'created_at'         => gmdate( 'Y-m-d H:i:s', $now ),
 			)
 		);
@@ -242,7 +332,7 @@ class OAuth_Manager {
 		return array(
 			'access_token'  => $access,
 			'token_type'    => 'Bearer',
-			'expires_in'    => self::ACCESS_TTL,
+			'expires_in'    => self::access_ttl(),
 			'refresh_token' => $refresh,
 			'scope'         => $scope,
 		);
@@ -273,6 +363,15 @@ class OAuth_Manager {
 			return new WP_Error( 'smartmcp_oauth_client_mismatch', __( 'Client id does not match.', 'smarto-smart-mcp' ) );
 		}
 
+		// Sign-ins used to stay valid until revoked. The limit (0 = none) applies only once an
+		// administrator sets a lifetime, so existing connections keep working.
+		$limit = self::refresh_ttl();
+		if ( $limit > 0 && ! empty( $row->created_at ) && strtotime( (string) $row->created_at . ' UTC' ) + $limit < time() ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->delete( $this->table, array( 'id' => (int) $row->id ), array( '%d' ) );
+			return new WP_Error( 'smartmcp_oauth_invalid_refresh', __( 'Invalid refresh token.', 'smarto-smart-mcp' ) );
+		}
+
 		// Revoke the old pair, issue a new one.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
 		$wpdb->delete( $this->table, array( 'id' => (int) $row->id ), array( '%d' ) );
@@ -287,6 +386,19 @@ class OAuth_Manager {
 	 * @return int User id, or 0 when invalid/expired.
 	 */
 	public function validate_access_token( string $access_token ): int {
+		$row = $this->access_token_row( $access_token );
+
+		return $row ? (int) $row->user_id : 0;
+	}
+
+	/**
+	 * The token row of a valid access token, or null when the token is
+	 * unknown or expired. Same lookup and expiry rule as validate_access_token().
+	 *
+	 * @param string $access_token Access token.
+	 * @return object|null Token row (client_id, user_id and the other columns), or null.
+	 */
+	public function access_token_row( string $access_token ): ?object {
 		global $wpdb;
 
 		$hash = hash( 'sha256', $access_token );
@@ -296,15 +408,15 @@ class OAuth_Manager {
 			$wpdb->prepare( 'SELECT * FROM %i WHERE access_token_hash = %s', $this->table, $hash )
 		);
 
-		if ( ! $row ) {
-			return 0;
+		if ( ! is_object( $row ) ) {
+			return null;
 		}
 
 		if ( ! empty( $row->expires_at ) && strtotime( (string) $row->expires_at ) < time() ) {
-			return 0;
+			return null;
 		}
 
-		return (int) $row->user_id;
+		return $row;
 	}
 
 	/**
@@ -333,6 +445,27 @@ class OAuth_Manager {
 	}
 
 	/**
+	 * Drop the access choice of an app and user once their last token row is
+	 * gone (used when an administrator disconnects a sign-in). The id is the
+	 * full 'oauth:<client_id>:<user_id>', never a prefix.
+	 *
+	 * @param string $client_id Client id.
+	 * @param int    $user_id   User id.
+	 * @return bool Whether the access record was removed.
+	 */
+	private function forget_access_if_last( string $client_id, int $user_id ): bool {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$left = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM %i WHERE client_id = %s AND user_id = %d', $this->table, $client_id, $user_id ) );
+		if ( $left > 0 ) {
+			return false;
+		}
+		\SmartMCP\Permissions\Connection_Access::remove( 'oauth:' . $client_id . ':' . $user_id );
+		return true;
+	}
+
+	/**
 	 * Remember which app a client id belongs to, so the Connect page can name
 	 * the connection. Keeps the newest 100.
 	 *
@@ -353,44 +486,78 @@ class OAuth_Manager {
 	}
 
 	/**
-	 * Browser sign-in connections, newest first. Each token row is one
-	 * connection: a refresh replaces the row.
+	 * Browser sign-in connections, newest first. An app can hold several token
+	 * rows for the same account (it signed in again); they show as one
+	 * connection with the newest row's id and date, and `ids` lists them all.
+	 * Sign-ins past the "ends after this long without use" limit are left out.
 	 *
 	 * @return array<int, array<string, mixed>>
 	 */
 	public function connections(): array {
 		global $wpdb;
 
+		$limit  = self::refresh_ttl();
+		$cutoff = $limit > 0 ? gmdate( 'Y-m-d H:i:s', time() - $limit ) : '1970-01-01 00:00:00';
+
+		// One row per app and account: the newest token row and every row id.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT id, client_id, user_id, created_at FROM %i ORDER BY id DESC LIMIT 200', $this->table ) );
+		$rows    = $wpdb->get_results( $wpdb->prepare( 'SELECT MAX(id) AS newest, client_id, user_id, MAX(created_at) AS created_at, GROUP_CONCAT(id ORDER BY id DESC) AS ids FROM %i WHERE created_at >= %s GROUP BY client_id, user_id ORDER BY newest DESC LIMIT 200', $this->table, $cutoff ) );
 		$clients = get_option( self::CLIENTS_OPTION, array() );
 		$clients = is_array( $clients ) ? $clients : array();
 		$out     = array();
 
 		foreach ( (array) $rows as $row ) {
-			$user  = get_userdata( (int) $row->user_id );
-			$out[] = array(
-				'id'      => (int) $row->id,
-				'name'    => (string) ( $clients[ $row->client_id ] ?? '' ),
-				'user'    => $user ? (string) $user->display_name : '',
-				'renewed' => (int) strtotime( (string) $row->created_at . ' UTC' ),
+			$connection         = 'oauth:' . $row->client_id . ':' . (int) $row->user_id;
+			$user               = get_userdata( (int) $row->user_id );
+			$out[ $connection ] = array(
+				'id'         => (int) $row->newest,
+				'ids'        => array_map( 'intval', explode( ',', (string) $row->ids ) ),
+				'name'       => (string) ( $clients[ $row->client_id ] ?? '' ),
+				'user'       => $user ? (string) $user->display_name : '',
+				'renewed'    => (int) strtotime( (string) $row->created_at . ' UTC' ),
+				'client_id'  => (string) $row->client_id,
+				'user_id'    => (int) $row->user_id,
+				'connection' => $connection,
 			);
 		}
 
-		return $out;
+		return array_values( $out );
 	}
 
 	/**
-	 * Disconnect one browser sign-in connection. The app has to sign in again.
+	 * Disconnect one browser sign-in connection: every token row of that app
+	 * and account. The app has to sign in again.
 	 *
-	 * @param int $id Token row id.
+	 * @param int $id Id of any token row of the connection.
 	 * @return bool Whether a connection was removed.
 	 */
 	public function revoke_connection( int $id ): bool {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		return (bool) $wpdb->delete( $this->table, array( 'id' => $id ), array( '%d' ) );
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT client_id, user_id FROM %i WHERE id = %d', $this->table, $id ) );
+
+		if ( ! is_object( $row ) ) {
+			return false;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$deleted = (bool) $wpdb->delete(
+			$this->table,
+			array(
+				'client_id' => (string) $row->client_id,
+				'user_id'   => (int) $row->user_id,
+			),
+			array( '%s', '%d' )
+		);
+
+		// The access choice belongs to the app and user; drop it once their last sign-in is gone.
+		if ( $deleted ) {
+			$this->forget_access_if_last( (string) $row->client_id, (int) $row->user_id );
+		}
+
+		\SmartMCP\Admin\Dashboard_Data::flush();
+		return $deleted;
 	}
 
 	/**

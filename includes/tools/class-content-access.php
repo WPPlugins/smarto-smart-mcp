@@ -22,6 +22,13 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class Content_Access {
 
 	/**
+	 * Tag names clean_html() removed in this request.
+	 *
+	 * @var string[]
+	 */
+	private static array $removed = array();
+
+	/**
 	 * Load a post the user may edit.
 	 *
 	 * The tool-level capability is only a first gate; this checks the
@@ -99,7 +106,108 @@ final class Content_Access {
 	 * @param string $html HTML.
 	 */
 	public static function clean_html( string $html ): string {
-		return wp_kses_post( $html );
+		$custom = false !== strpos( $html, '-' ) ? self::custom_elements( $html ) : array();
+		$allow  = static fn( $tags, $context ) => 'post' === $context && is_array( $tags ) ? array_merge( $tags, $custom ) : $tags;
+		if ( $custom ) {
+			add_filter( 'wp_kses_allowed_html', $allow, 10, 2 );
+		}
+		try {
+			$clean = wp_kses_post( $html );
+		} finally {
+			remove_filter( 'wp_kses_allowed_html', $allow, 10 );
+		}
+
+		if ( false !== strpos( $html, '<' ) ) {
+			$tags          = static function ( string $text ): array {
+				preg_match_all( '/<([a-zA-Z][a-zA-Z0-9-]*)/', $text, $m );
+				return array_unique( array_map( 'strtolower', $m[1] ) );
+			};
+			self::$removed = array_values( array_unique( array_merge( self::$removed, array_diff( $tags( $html ), $tags( $clean ) ) ) ) );
+		}
+		return $clean;
+	}
+
+	/**
+	 * HTML tag names clean_html() removed since the last call, then cleared.
+	 *
+	 * @return string[]
+	 */
+	public static function take_removed(): array {
+		$removed       = self::$removed;
+		self::$removed = array();
+		return $removed;
+	}
+
+	/**
+	 * A chat message as the user typed it, pasted HTML and embed codes included.
+	 * It only goes to the AI, whose writes are filtered by clean_html(), and the
+	 * chat shows it escaped. Invalid UTF-8 and control characters are removed.
+	 *
+	 * @param string $text Message.
+	 */
+	public static function clean_message( string $text ): string {
+		$text = wp_check_invalid_utf8( $text, true );
+		return trim( (string) preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $text ) );
+	}
+
+	/**
+	 * Remember custom elements that were removed, newest 20, so the Settings
+	 * page can list them.
+	 *
+	 * @param string[] $tags Removed tag names.
+	 */
+	public static function remember_removed( array $tags ): void {
+		$custom = array_filter( $tags, static fn( $tag ) => false !== strpos( (string) $tag, '-' ) );
+		if ( ! $custom ) {
+			return;
+		}
+		$list = get_option( 'smartmcp_removed_custom_elements', array() );
+		$list = is_array( $list ) ? $list : array();
+		foreach ( $custom as $tag ) {
+			$list[ $tag ] = array(
+				'times' => (int) ( $list[ $tag ]['times'] ?? 0 ) + 1,
+				'last'  => time(),
+			);
+		}
+		uasort( $list, static fn( $a, $b ) => (int) $b['last'] <=> (int) $a['last'] );
+		update_option( 'smartmcp_removed_custom_elements', array_slice( $list, 0, 20, true ), false );
+	}
+
+	/**
+	 * Custom elements (web components such as <my-widget>) the site allows,
+	 * with the attributes this HTML gives them. Event handler attributes are
+	 * never allowed, and link attributes still get WordPress's protocol check.
+	 *
+	 * @param string $html HTML.
+	 * @return array<string, array<string, bool>>
+	 */
+	private static function custom_elements( string $html ): array {
+		/**
+		 * Custom element names (they always contain a hyphen) that AI tools may
+		 * write in post content. Empty by default.
+		 *
+		 * @param string[] $names Element names.
+		 */
+		$names = (array) apply_filters( 'smartmcp_allowed_custom_elements', array() );
+		$out   = array();
+		foreach ( $names as $name ) {
+			$name = strtolower( trim( (string) $name ) );
+			if ( ! preg_match( '/^[a-z][a-z0-9._]*-[a-z0-9._-]*$/', $name ) || ! preg_match_all( '/<' . preg_quote( $name, '/' ) . '(?=[\s>\/])([^>]*)>/i', $html, $tags ) ) {
+				continue;
+			}
+			$attrs = array();
+			foreach ( $tags[1] as $attr_text ) {
+				preg_match_all( '/([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*(?==|\s|\/|$)/', $attr_text, $found );
+				foreach ( $found[1] as $attr ) {
+					$attr = strtolower( $attr );
+					if ( ! str_starts_with( $attr, 'on' ) ) {
+						$attrs[ $attr ] = true;
+					}
+				}
+			}
+			$out[ $name ] = $attrs;
+		}
+		return $out;
 	}
 
 	/**

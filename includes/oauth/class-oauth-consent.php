@@ -7,6 +7,8 @@
 
 namespace SmartMCP\OAuth;
 
+use SmartMCP\Permissions\Connection_Access;
+
 /**
  * Renders the consent page shown during the OAuth authorization-code flow.
  * The admin approves/denies granting a remote client access to the site's
@@ -90,7 +92,7 @@ class OAuth_Consent {
 		}
 		$rows .= $this->row( __( 'Client ID', 'smarto-smart-mcp' ), '<span class="smcp-chip">' . esc_html( $client_id ) . '</span>' );
 
-		$no_actor = $actor ? '' : '<div class="smcp-alert">' . esc_html__( 'No WordPress account is set up for AI clients yet, so tools will be refused after you approve. Choose one on Smart MCP > Connect > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' ) . '</div>';
+		$no_actor = $actor ? '' : '<div class="smcp-alert">' . esc_html__( 'No WordPress account is set up for AI clients yet, so tools will be refused after you approve. Choose one on Smart MCP > Connections > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' ) . '</div>';
 
 		$check = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 		$lock  = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
@@ -98,7 +100,7 @@ class OAuth_Consent {
 		$allows = '<ul class="smcp-allows">'
 			. '<li>' . $check . esc_html__( 'Use this site\'s MCP tools within that account\'s permissions.', 'smarto-smart-mcp' ) . '</li>'
 			. '<li>' . $check . esc_html__( 'Every action is recorded in the Audit Log.', 'smarto-smart-mcp' ) . '</li>'
-			. '<li>' . $check . esc_html__( 'You can turn off external access at any time on Smart MCP > Connect.', 'smarto-smart-mcp' ) . '</li>'
+			. '<li>' . $check . esc_html__( 'You can turn off external access at any time on Smart MCP > Connections.', 'smarto-smart-mcp' ) . '</li>'
 			. '</ul>';
 
 		if ( '' !== $client ) {
@@ -138,17 +140,107 @@ class OAuth_Consent {
 		<dl class="smcp-details">' . $rows . '</dl>
 		<div class="smcp-section-label">' . esc_html__( 'Approving lets it', 'smarto-smart-mcp' ) . '</div>
 		' . $allows . '
-		<form method="post" action="' . esc_url( $approve_url ) . '" class="smcp-actions">
+		<form method="post" action="' . esc_url( $approve_url ) . '" class="smcp-form">
 			' . $hidden . '
+			' . $this->access_fieldset( $client_id, (int) $admin->ID ) . '
 			' . wp_nonce_field( 'smartmcp_oauth_consent', '_wpnonce', true, false ) . '
+			<div class="smcp-actions">
 			<button type="submit" class="smcp-approve">' . esc_html__( 'Approve', 'smarto-smart-mcp' ) . '</button>
 			<button type="submit" name="deny" value="1" class="smcp-deny">' . esc_html__( 'Deny', 'smarto-smart-mcp' ) . '</button>
+			</div>
 		</form>
 	</div>
 	<p class="smcp-foot">' . $lock . esc_html( sprintf( /* translators: %s: site name. */ __( 'Secured by Smart MCP on %s', 'smarto-smart-mcp' ), $site ) ) . '</p>
 </main>
+' . $this->access_script() . '
 </body>
 </html>';
+	}
+
+	/**
+	 * Save the access chosen on the approval screen for this app and account.
+	 * Call only after the nonce and the client id were checked. Full access
+	 * stores nothing, so the default applies.
+	 *
+	 * @param string $client_id OAuth client id.
+	 * @param int    $user_id   Approving account.
+	 */
+	public static function save_posted_access( string $client_id, int $user_id ): void {
+		$level = isset( $_POST['smartmcp_access'] ) ? sanitize_key( wp_unslash( $_POST['smartmcp_access'] ) ) : 'full'; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		if ( ! in_array( $level, Connection_Access::LEVELS, true ) ) {
+			$level = 'full';
+		}
+
+		// Only the custom level keeps areas, and only areas that exist.
+		$areas = array();
+		if ( 'custom' === $level && isset( $_POST['smartmcp_areas'] ) && is_array( $_POST['smartmcp_areas'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			$known = array_column( Connection_Access::area_list(), null, 'key' );
+			foreach ( wp_unslash( $_POST['smartmcp_areas'] ) as $key => $flags ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+				$key = sanitize_key( (string) $key );
+				if ( isset( $known[ $key ] ) && is_array( $flags ) ) {
+					$areas[ $key ] = $flags;
+				}
+			}
+		}
+
+		Connection_Access::set( 'oauth:' . $client_id . ':' . $user_id, $level, $areas );
+	}
+
+	/**
+	 * Access choice block: levels, then the area grid for Custom.
+	 */
+	private function access_fieldset( string $client_id, int $user_id ): string {
+		$saved   = Connection_Access::get( 'oauth:' . $client_id . ':' . $user_id );
+		$exists  = 'full' !== $saved['level'] || ! empty( $saved['areas'] );
+		$current = $exists ? $saved['level'] : 'full';
+
+		$levels = array(
+			'full'   => array( Connection_Access::label( 'full' ), __( 'Every tool that account is allowed to use.', 'smarto-smart-mcp' ) ),
+			'read'   => array( Connection_Access::label( 'read' ), __( 'Look at things only. Nothing can be changed.', 'smarto-smart-mcp' ) ),
+			'editor' => array( Connection_Access::label( 'editor' ), __( 'Only what a WordPress Editor can do.', 'smarto-smart-mcp' ) ),
+			'custom' => array( Connection_Access::label( 'custom' ), __( 'Choose what it can read and change, area by area.', 'smarto-smart-mcp' ) ),
+		);
+
+		$out = '<fieldset class="smcp-access"><legend class="smcp-section-label">' . esc_html__( 'Access for this app', 'smarto-smart-mcp' ) . '</legend>';
+		if ( $exists ) {
+			$out .= '<p class="smcp-access-note smcp-access-existing">' . esc_html__( 'This app already has access on this site. Approving keeps the choice below.', 'smarto-smart-mcp' ) . '</p>';
+		}
+		foreach ( $levels as $value => $text ) {
+			$out .= '<label class="smcp-level"><input type="radio" name="smartmcp_access" value="' . esc_attr( $value ) . '"' . checked( $current, $value, false ) . '>'
+				. '<span class="smcp-level-text"><strong>' . esc_html( $text[0] ) . '</strong><span class="smcp-muted">' . esc_html( $text[1] ) . '</span></span></label>';
+		}
+
+		$out .= '<div class="smcp-areas" id="smcp-areas"><div class="smcp-areas-bar"><span class="smcp-areas-title">' . esc_html__( 'Areas', 'smarto-smart-mcp' ) . '</span>'
+			. '<span class="smcp-areas-tools"><button type="button" class="smcp-link-btn" data-smcp-all="1">' . esc_html__( 'Select all', 'smarto-smart-mcp' ) . '</button>'
+			. '<button type="button" class="smcp-link-btn" data-smcp-all="0">' . esc_html__( 'Clear', 'smarto-smart-mcp' ) . '</button></span></div>'
+			. '<div class="smcp-area smcp-area-head" aria-hidden="true"><span>' . esc_html__( 'Area', 'smarto-smart-mcp' ) . '</span><span>' . esc_html__( 'Read', 'smarto-smart-mcp' ) . '</span><span>' . esc_html__( 'Write', 'smarto-smart-mcp' ) . '</span></div>';
+		foreach ( Connection_Access::area_list() as $area ) {
+			$key   = (string) $area['key'];
+			$label = (string) $area['label'];
+			$flags = 'custom' === $current && isset( $saved['areas'][ $key ] ) ? $saved['areas'][ $key ] : array();
+			$out  .= '<div class="smcp-area"><span class="smcp-area-name">' . esc_html( $label ) . '</span>'
+				. '<label class="smcp-check"><input type="checkbox" name="smartmcp_areas[' . esc_attr( $key ) . '][read]" value="1"' . checked( ! empty( $flags['read'] ), true, false ) . '><span class="smcp-sr">' . esc_html( sprintf( /* translators: %s: area name. */ __( 'Read %s', 'smarto-smart-mcp' ), $label ) ) . '</span></label>'
+				. '<label class="smcp-check"><input type="checkbox" name="smartmcp_areas[' . esc_attr( $key ) . '][write]" value="1"' . checked( ! empty( $flags['write'] ), true, false ) . '><span class="smcp-sr">' . esc_html( sprintf( /* translators: %s: area name. */ __( 'Write %s', 'smarto-smart-mcp' ), $label ) ) . '</span></label></div>';
+		}
+		$out .= '<p class="smcp-areas-hint" id="smcp-areas-hint" role="status" hidden>' . esc_html__( 'With nothing ticked, this app can use no tools.', 'smarto-smart-mcp' ) . '</p></div>'
+			. '<p class="smcp-access-note">' . esc_html__( 'You can change this any time on Smart MCP > Connections.', 'smarto-smart-mcp' ) . '</p></fieldset>';
+
+		return $out;
+	}
+
+	/**
+	 * Small script: reveal the grid only for Custom and run Select all and Clear.
+	 * Without JS the grid stays visible and the buttons stay hidden.
+	 */
+	private function access_script(): string {
+		$js = "(function(){var d=document;d.documentElement.classList.add('smcp-js');"
+			. "var f=d.querySelector('.smcp-access');if(!f){return;}"
+			. "var g=d.getElementById('smcp-areas');"
+			. "function sync(){var r=f.querySelector('input[name=smartmcp_access]:checked');var c=!!r&&r.value==='custom';g.hidden=!c;var h=d.getElementById('smcp-areas-hint');if(h){h.hidden=!(c&&!g.querySelector('input[type=checkbox]:checked'));}}"
+			. "f.addEventListener('change',sync);sync();"
+			. "f.querySelectorAll('[data-smcp-all]').forEach(function(b){b.addEventListener('click',function(){var on=b.getAttribute('data-smcp-all')==='1';g.querySelectorAll('input[type=checkbox]').forEach(function(c){c.checked=on;});sync();});});"
+			. '})();';
+		return wp_get_inline_script_tag( $js );
 	}
 
 	/**

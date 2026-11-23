@@ -113,6 +113,10 @@ class Taxonomy_Manage_Tool extends Abstract_Tool {
 					return $this->error( __( 'Provide a term name.', 'smarto-smart-mcp' ) );
 				}
 
+				if ( $parent > 0 ) {
+					$args['parent'] = $parent;
+				}
+
 				$result = wp_insert_term( $name, $taxonomy, $args );
 				break;
 

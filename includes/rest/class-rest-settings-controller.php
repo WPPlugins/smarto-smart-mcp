@@ -7,6 +7,7 @@
 
 namespace SmartMCP\Rest;
 
+use SmartMCP\Admin\Setup_State;
 use SmartMCP\Ai\Provider_Factory;
 use SmartMCP\Mcp\Mcp_Auth;
 use SmartMCP\OAuth\OAuth_Manager;
@@ -82,6 +83,22 @@ class Rest_Settings_Controller extends Rest_Base {
 				'permission_callback' => array( $this, 'permission_callback' ),
 			)
 		);
+		$this->register_route(
+			'/setup/first-call',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'first_call' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
+		$this->register_route(
+			'/setup/dismiss-first-call',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'dismiss_first_call' ),
+				'permission_callback' => array( $this, 'permission_callback' ),
+			)
+		);
 	}
 
 	/**
@@ -108,13 +125,48 @@ class Rest_Settings_Controller extends Rest_Base {
 	}
 
 	/**
-	 * POST /settings/complete-onboarding — mark setup as complete.
+	 * POST /settings/complete-onboarding — mark setup as complete, or as left
+	 * for later when the body has skipped = true.
 	 *
 	 * @param WP_REST_Request $request Request object.
 	 * @return WP_REST_Response
 	 */
 	public function complete_onboarding( WP_REST_Request $request ): WP_REST_Response {
-		update_option( 'smartmcp_onboarding_completed', 1, false );
+		$body = $this->json_body( $request );
+		if ( ! empty( $body['skipped'] ) ) {
+			Setup_State::mark_skipped();
+		} else {
+			Setup_State::mark_done();
+		}
+
+		return new WP_REST_Response( array( 'success' => true ), 200 );
+	}
+
+	/**
+	 * GET /setup/first-call — whether an AI app used a key or signed in after
+	 * the given time (default: now). Read only.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function first_call( WP_REST_Request $request ): WP_REST_Response {
+		$since = absint( $request->get_param( 'since' ) );
+
+		return new WP_REST_Response( Setup_State::first_call( $since > 0 ? $since : time() ), 200 );
+	}
+
+	/**
+	 * POST /setup/dismiss-first-call — hide a Dashboard first-call card.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return WP_REST_Response
+	 */
+	public function dismiss_first_call( WP_REST_Request $request ): WP_REST_Response {
+		$body = $this->json_body( $request );
+		$id   = isset( $body['id'] ) ? sanitize_text_field( (string) $body['id'] ) : '';
+		if ( '' !== $id ) {
+			Setup_State::dismiss_first_call( $id );
+		}
 
 		return new WP_REST_Response( array( 'success' => true ), 200 );
 	}
@@ -222,6 +274,19 @@ class Rest_Settings_Controller extends Rest_Base {
 			$problem = $this->pixabay_key_problem( sanitize_text_field( (string) $body['api_keys']['pixabay'] ) );
 			if ( '' !== $problem ) {
 				return new WP_REST_Response( array( 'message' => $problem ), 400 );
+			}
+		}
+
+		if ( isset( $body['mcp_ip_allowlist'] ) && is_string( $body['mcp_ip_allowlist'] ) ) {
+			$invalid = \SmartMCP\Mcp\Mcp_Rate_Limit::parse_allowlist( $body['mcp_ip_allowlist'] )['invalid'];
+			if ( $invalid ) {
+				return new WP_REST_Response(
+					array(
+						/* translators: %s: the entries that are not addresses. */
+						'message' => sprintf( __( 'These are not IP addresses or ranges: %s', 'smarto-smart-mcp' ), implode( ', ', array_slice( $invalid, 0, 5 ) ) ),
+					),
+					400
+				);
 			}
 		}
 
@@ -362,7 +427,7 @@ class Rest_Settings_Controller extends Rest_Base {
 			return new WP_REST_Response(
 				array(
 					'success' => false,
-					'message' => __( 'Could not reach the provider. Check the API key.', 'smarto-smart-mcp' ),
+					'message' => method_exists( $provider, 'last_error' ) && '' !== $provider->last_error() ? $provider->last_error() : __( 'Could not reach the provider. Check the API key.', 'smarto-smart-mcp' ),
 					'models'  => array(),
 				),
 				200

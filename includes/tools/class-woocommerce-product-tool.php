@@ -502,18 +502,31 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 		}
 
 		$added = $this->add_variations( $product_id, $args );
-		if ( is_string( $added ) ) {
-			return $this->error( $added );
-		}
-
 		$saved = wc_get_product( $product_id );
 
-		return $this->success( array(
-			'product'            => WooCommerce_Helper::format_product( $saved ),
-			'created'            => true,
-			'variations_created' => $added,
-			'edit_url'           => get_edit_post_link( $product_id, 'raw' ),
-		) );
+		return $this->success( $this->with_variation_result( array(
+			'product'  => WooCommerce_Helper::format_product( $saved ),
+			'created'  => true,
+			'edit_url' => get_edit_post_link( $product_id, 'raw' ),
+		), $added ) );
+	}
+
+	/**
+	 * Add the variation outcome. The product is already saved when a variation
+	 * fails, so that is a partial result, not an error the AI might retry.
+	 *
+	 * @param array<string, mixed> $result Result so far.
+	 * @param int|string           $added  Number created, or an error message.
+	 * @return array<string, mixed>
+	 */
+	private function with_variation_result( array $result, $added ): array {
+		if ( ! is_string( $added ) ) {
+			$result['variations_created'] = $added;
+			return $result;
+		}
+		$result['partial_failure'] = $added;
+		$result['partial_note']    = __( 'The product was saved, but not all variations were created. Tell the user what failed. Do not create or save the product again; add the missing variations with create_variation.', 'smarto-smart-mcp' );
+		return $result;
 	}
 
 	/**
@@ -535,6 +548,8 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			return $this->error( __( 'Product not found.', 'smarto-smart-mcp' ) );
 		}
 
+		$before = WooCommerce_Helper::format_product( $product );
+
 		if ( isset( $args['name'] ) ) {
 			$product->set_name( sanitize_text_field( (string) $args['name'] ) );
 		}
@@ -550,17 +565,17 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 		$product->save();
 
 		$added = $this->add_variations( $id, $args );
-		if ( is_string( $added ) ) {
-			return $this->error( $added );
-		}
-
 		$saved = wc_get_product( $id );
+		if ( ! $saved ) {
+			return $this->error( __( 'The product could not be read back after saving.', 'smarto-smart-mcp' ) );
+		}
+		$after = WooCommerce_Helper::format_product( $saved );
 
-		return $this->success( array(
-			'product'            => WooCommerce_Helper::format_product( $saved ),
-			'updated'            => true,
-			'variations_created' => $added,
-		) );
+		return $this->success( $this->with_variation_result( array(
+			'product' => $after,
+			'updated' => true,
+			'receipt' => WooCommerce_Helper::receipt( $before, $after, array_diff_key( $args, array_flip( array( 'action', 'id' ) ) ) ),
+		), $added ) );
 	}
 
 	/**
@@ -583,7 +598,9 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 		}
 
 		$force = ! empty( $args['force'] );
-		$product->delete( $force );
+		if ( ! $product->delete( $force ) ) {
+			return $this->error( __( 'WooCommerce did not delete the product. It was not changed.', 'smarto-smart-mcp' ) );
+		}
 
 		return $this->success( array(
 			'deleted'  => true,
@@ -696,6 +713,8 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			return $this->error( __( 'Variation not found.', 'smarto-smart-mcp' ) );
 		}
 
+		$before = $this->format_variation( $variation );
+
 		if ( isset( $args['attributes'] ) && is_array( $args['attributes'] ) ) {
 			$parent = wc_get_product( $variation->get_parent_id() );
 			$variation->set_attributes( $this->normalize_variation_attributes( $args['attributes'], $parent ? $parent : $variation ) );
@@ -709,9 +728,16 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 		$variation->save();
 		\WC_Product_Variable::sync( $variation->get_parent_id() );
 
+		$saved = wc_get_product( $variation_id );
+		if ( ! $saved ) {
+			return $this->error( __( 'The variation could not be read back after saving.', 'smarto-smart-mcp' ) );
+		}
+		$after = $this->format_variation( $saved );
+
 		return $this->success( array(
-			'variation' => $this->format_variation( wc_get_product( $variation_id ) ),
+			'variation' => $after,
 			'updated'   => true,
+			'receipt'   => WooCommerce_Helper::receipt( $before, $after, array_diff_key( $args, array_flip( array( 'action', 'variation_id' ) ) ) ),
 		) );
 	}
 
@@ -730,7 +756,9 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 		}
 
 		$parent_id = $variation->get_parent_id();
-		$variation->delete( true );
+		if ( ! $variation->delete( true ) ) {
+			return $this->error( __( 'WooCommerce did not delete the variation. It was not changed.', 'smarto-smart-mcp' ) );
+		}
 		\WC_Product_Variable::sync( $parent_id );
 
 		return $this->success( array(
@@ -756,7 +784,7 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 				}
 			}
 			if ( isset( $args['description'] ) ) {
-				$product->set_description( wp_kses_post( (string) $args['description'] ) );
+				$product->set_description( Content_Access::clean_html( (string) $args['description'] ) );
 			}
 			if ( isset( $args['sku'] ) ) {
 				$product->set_sku( sanitize_text_field( (string) $args['sku'] ) );
@@ -838,7 +866,7 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 			$this->skip( $args, array( 'enabled' ) );
 
 			if ( isset( $args['short_description'] ) ) {
-				$product->set_short_description( wp_kses_post( (string) $args['short_description'] ) );
+				$product->set_short_description( Content_Access::clean_html( (string) $args['short_description'] ) );
 			}
 			foreach ( array( 'categories' => 'product_cat', 'tags' => 'product_tag' ) as $field => $taxonomy ) {
 				if ( isset( $args[ $field ] ) && is_array( $args[ $field ] ) ) {
@@ -868,7 +896,7 @@ class WooCommerce_Product_Tool extends Abstract_Tool {
 				$product->set_menu_order( (int) $args['menu_order'] );
 			}
 			if ( isset( $args['purchase_note'] ) ) {
-				$product->set_purchase_note( wp_kses_post( (string) $args['purchase_note'] ) );
+				$product->set_purchase_note( Content_Access::clean_html( (string) $args['purchase_note'] ) );
 			}
 			foreach ( array( 'upsell_ids', 'cross_sell_ids' ) as $field ) {
 				if ( isset( $args[ $field ] ) && is_array( $args[ $field ] ) ) {

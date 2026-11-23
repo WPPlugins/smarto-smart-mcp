@@ -45,6 +45,38 @@ final class Elementor_Sanitizer {
 	private static bool $paused = false;
 
 	/**
+	 * HTML and code widgets already saved on the page being written: id => hash.
+	 *
+	 * @var array<string, string>
+	 */
+	private static array $kept = array();
+
+	/**
+	 * Ids of those widgets that are still unchanged in the data being filtered.
+	 *
+	 * @var array<string, true>
+	 */
+	private static array $unchanged = array();
+
+	/**
+	 * Run a write that may carry HTML or code widgets the page already had. Those
+	 * stay when unchanged; anything else is removed as before.
+	 *
+	 * @param array<string, string> $kept     Saved widgets: id => hash.
+	 * @param callable              $callback Callback.
+	 * @return mixed
+	 */
+	public static function keeping( array $kept, callable $callback ) {
+		$was        = self::$kept;
+		self::$kept = $kept;
+		try {
+			return $callback();
+		} finally {
+			self::$kept = $was;
+		}
+	}
+
+	/**
 	 * Run a copy or restore of existing content without filtering it.
 	 *
 	 * @param callable $callback Callback.
@@ -123,7 +155,7 @@ final class Elementor_Sanitizer {
 			return $value;
 		}
 		if ( is_array( $value ) ) {
-			return self::elements( Elementor_Props::prepare_tree( $value ) );
+			return self::clean_tree( $value );
 		}
 		if ( ! is_string( $value ) || '' === $value ) {
 			return $value;
@@ -132,7 +164,22 @@ final class Elementor_Sanitizer {
 		if ( ! is_array( $decoded ) ) {
 			return $value;
 		}
-		return (string) wp_json_encode( self::elements( Elementor_Props::prepare_tree( $decoded ) ) );
+		return (string) wp_json_encode( self::clean_tree( $decoded ) );
+	}
+
+	/**
+	 * Sanitize a decoded tree, leaving the page's own unchanged HTML widgets in place.
+	 *
+	 * @param array<int|string, mixed> $tree Element tree.
+	 * @return array<int, mixed>
+	 */
+	private static function clean_tree( array $tree ): array {
+		self::$unchanged = $tree && self::$kept ? Elementor_Data::unchanged_blocked( $tree, self::$kept ) : array();
+		try {
+			return self::elements( Elementor_Props::prepare_tree( $tree ) );
+		} finally {
+			self::$unchanged = array();
+		}
 	}
 
 	/**
@@ -161,6 +208,10 @@ final class Elementor_Sanitizer {
 				continue;
 			}
 			if ( isset( $element['widgetType'] ) && self::is_blocked_widget( (string) $element['widgetType'] ) ) {
+				// Already on the page and unchanged: not written by the AI, so it stays.
+				if ( isset( $element['id'] ) && is_string( $element['id'] ) && isset( self::$unchanged[ $element['id'] ] ) ) {
+					$clean[] = $element;
+				}
 				continue;
 			}
 			if ( isset( $element['settings'] ) && is_array( $element['settings'] ) ) {
@@ -219,7 +270,7 @@ final class Elementor_Sanitizer {
 					// Drops javascript: and other unsafe protocols, keeps query strings intact.
 					$settings[ $key ] = '' === $value ? '' : esc_url_raw( $value );
 				} elseif ( false !== strpos( $value, '<' ) ) {
-					$settings[ $key ] = wp_kses_post( $value );
+					$settings[ $key ] = \SmartMCP\Tools\Content_Access::clean_html( $value );
 				}
 			}
 		}

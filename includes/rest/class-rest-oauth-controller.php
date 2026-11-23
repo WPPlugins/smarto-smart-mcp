@@ -148,11 +148,12 @@ class Rest_OAuth_Controller extends Rest_Base {
 		$redirect_uri = isset( $_POST['redirect_uri'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_uri'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$scope        = isset( $_POST['scope'] ) ? sanitize_text_field( wp_unslash( $_POST['scope'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
-		if ( '' === $client_id ) {
-			return new WP_REST_Response( array( 'error' => 'Missing client_id.' ), 400 );
+		if ( '' === $client_id || ! \SmartMCP\OAuth\OAuth_Manager::valid_client_id( $client_id ) ) {
+			return new WP_REST_Response( array( 'error' => 'Missing or invalid client_id.' ), 400 );
 		}
 
 		$user = wp_get_current_user();
+		\SmartMCP\OAuth\OAuth_Consent::save_posted_access( $client_id, (int) $user->ID );
 		$code = $this->manager->issue_code( (int) $user->ID, $client_id, $this->pkce_challenge(), $redirect_uri, $scope );
 
 		$redirect = add_query_arg(
@@ -270,6 +271,17 @@ class Rest_OAuth_Controller extends Rest_Base {
 				return new WP_REST_Response( array( 'error' => 'OAuth is disabled.' ), 404 );
 			}
 
+			// An administrator turned off self-registration. Approved connections, refresh and the fixed client are not affected.
+			if ( ! $this->manager->dcr_enabled() ) {
+				return new WP_REST_Response(
+					array(
+						'error'             => 'registration_not_supported',
+						'error_description' => __( 'This site does not allow apps to register themselves.', 'smarto-smart-mcp' ),
+					),
+					403
+				);
+			}
+
 			$body = $request->get_json_params();
 
 			// Fallback: read the raw request body when get_json_params() fails
@@ -284,6 +296,7 @@ class Rest_OAuth_Controller extends Rest_Base {
 			}
 
 			$client_id     = 'smartmcp_dcr_' . wp_generate_password( 20, false, false );
+			\SmartMCP\OAuth\OAuth_Manager::remember_registered( $client_id );
 
 			// Redirect URIs the client declares. If none, default to Claude's.
 			$redirect_uris = isset( $body['redirect_uris'] ) && is_array( $body['redirect_uris'] ) ? array_map( 'sanitize_text_field', $body['redirect_uris'] ) : array( 'https://claude.ai/api/mcp/auth_callback' );

@@ -1,0 +1,354 @@
+/* Smart MCP shared brand tokens and components. Used by the Dashboard and the Tools page. */
+
+.smcp-app {
+	--smcp-primary: #4f46e5;
+	--smcp-primary-hover: #4338ca;
+	--smcp-primary-soft: #6366f1;
+	--smcp-primary-light: #eef2ff;
+	--smcp-primary-border: #c7d2fe;
+	--smcp-navy: #0f172a;
+	--smcp-navy-2: #1e1b4b;
+	--smcp-success: #10b981;
+	--smcp-success-ink: #047857;
+	--smcp-success-light: #ecfdf5;
+	--smcp-warning: #f59e0b;
+	--smcp-warning-ink: #b45309;
+	--smcp-warning-light: #fffbeb;
+	--smcp-error: #dc2626;
+	--smcp-error-ink: #b91c1c;
+	--smcp-error-light: #fef2f2;
+	--smcp-bg-card: #ffffff;
+	--smcp-text-main: #0f172a;
+	--smcp-text-2: #334155;
+	--smcp-text-muted: #64748b;
+	--smcp-border: #e2e8f0;
+	--smcp-border-hover: #cbd5e1;
+	--smcp-radius-sm: 8px;
+	--smcp-radius-md: 12px;
+	--smcp-radius-lg: 16px;
+	--smcp-shadow-sm: 0 1px 2px rgba( 15, 23, 42, 0.05 );
+	--smcp-shadow-md: 0 8px 24px -8px rgba( 15, 23, 42, 0.12 );
+	--smcp-glow: 0 10px 28px -10px rgba( 79, 70, 229, 0.35 );
+
+	color: var( --smcp-text-main );
+	font-size: 14px;
+}
+
+.smcp-app *,
+.smcp-app *::before,
+.smcp-app *::after {
+	box-sizing: border-box;
+}
+
+.smcp-app h2,
+.smcp-app h3,
+.smcp-app p {
+	margin: 0;
+	color: inherit;
+}
+
+/* Shared pieces */
+
+.smcp-dash-card {
+	position: relative;
+	padding: 22px;
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	box-shadow: var( --smcp-shadow-sm );
+}
+
+.smcp-dash-card h2 {
+	font-size: 16px;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.smcp-dash-card-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 14px;
+}
+
+.smcp-dash-card-head > div {
+	flex: 1;
+	min-width: 180px;
+}
+
+.smcp-dash-muted {
+	display: block;
+	margin-top: 2px;
+	color: var( --smcp-text-muted );
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.smcp-dash-msg {
+	display: block;
+	min-height: 18px;
+	margin-top: 4px;
+	font-size: 12px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-app .dashicons {
+	width: auto;
+	height: auto;
+	font-size: 18px;
+	line-height: 1;
+}
+
+.smcp-dash-tile.dashicons {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	width: 42px;
+	height: 42px;
+	border-radius: var( --smcp-radius-md );
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+	font-size: 20px;
+}
+
+.smcp-dash-tile.is-sm {
+	width: 32px;
+	height: 32px;
+	border-radius: var( --smcp-radius-sm );
+	font-size: 16px;
+}
+
+.smcp-dash-tile.is-soft {
+	background: #f1f5f9;
+	color: var( --smcp-text-2 );
+}
+
+.smcp-dash-tile.is-warn {
+	background: var( --smcp-warning-light );
+	color: var( --smcp-warning-ink );
+}
+
+.smcp-dash-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var( --smcp-primary );
+	font-size: 13px;
+	font-weight: 600;
+	text-decoration: none;
+	white-space: nowrap;
+}
+
+.smcp-dash-link .dashicons {
+	font-size: 16px;
+	transition: transform 0.15s ease;
+}
+
+a.smcp-dash-link:hover,
+a.smcp-dash-link:focus {
+	color: var( --smcp-primary-hover );
+}
+
+a.smcp-dash-link:hover .dashicons,
+.smcp-dash-action:hover .smcp-dash-link .dashicons {
+	transform: translateX( 3px );
+}
+
+.smcp-dash-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 10px;
+	border-radius: 999px;
+	background: #f1f5f9;
+	color: var( --smcp-text-2 );
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.smcp-dash-badge::before {
+	content: "";
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: currentColor;
+}
+
+.smcp-dash-badge.is-ok {
+	background: var( --smcp-success-light );
+	color: var( --smcp-success-ink );
+}
+
+.smcp-dash-badge.is-warn {
+	background: var( --smcp-warning-light );
+	color: var( --smcp-warning-ink );
+}
+
+.smcp-dash-badge.is-fail {
+	background: var( --smcp-error-light );
+	color: var( --smcp-error-ink );
+}
+
+.smcp-dash-badge.is-loading::before {
+	animation: smcp-dash-blink 1s ease-in-out infinite;
+}
+
+/* Buttons */
+
+.smcp-dash-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 40px;
+	padding: 0 18px;
+	border: 1px solid transparent;
+	border-radius: 10px;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 1;
+	text-decoration: none;
+	white-space: nowrap;
+	cursor: pointer;
+	transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.smcp-dash-btn.is-sm {
+	min-height: 34px;
+	padding: 0 12px;
+	font-size: 13px;
+}
+
+.smcp-dash-btn.is-primary {
+	background: linear-gradient( 135deg, var( --smcp-primary-soft ), var( --smcp-primary ) );
+	color: #fff;
+	box-shadow: 0 4px 12px rgba( 79, 70, 229, 0.25 );
+}
+
+.smcp-dash-btn.is-primary:hover,
+.smcp-dash-btn.is-primary:focus {
+	color: #fff;
+	transform: translateY( -1px );
+	box-shadow: 0 6px 16px rgba( 79, 70, 229, 0.32 );
+}
+
+.smcp-dash-btn.is-ghost {
+	background: #fff;
+	border-color: var( --smcp-border );
+	color: var( --smcp-text-2 );
+}
+
+.smcp-dash-btn.is-ghost:hover,
+.smcp-dash-btn.is-ghost:focus {
+	border-color: var( --smcp-primary-border );
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+}
+
+.smcp-dash-btn.is-light {
+	background: #fff;
+	color: var( --smcp-navy );
+}
+
+.smcp-dash-btn.is-light:hover,
+.smcp-dash-btn.is-light:focus {
+	color: var( --smcp-primary );
+	transform: translateY( -1px );
+}
+
+.smcp-dash-btn:disabled {
+	opacity: 0.6;
+	cursor: default;
+	transform: none;
+}
+
+.smcp-dash-btn:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+/* Switch */
+
+.smcp-dash-switch {
+	position: relative;
+	display: inline-block;
+	flex: none;
+	width: 52px;
+	height: 30px;
+	cursor: pointer;
+}
+
+.smcp-dash-switch input {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	margin: 0;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.smcp-dash-switch-track {
+	position: absolute;
+	inset: 0;
+	border-radius: 999px;
+	background: var( --smcp-border-hover );
+	transition: background-color 0.2s ease;
+}
+
+.smcp-dash-switch-track::before {
+	content: "";
+	position: absolute;
+	top: 4px;
+	left: 4px;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 2px 6px rgba( 0, 0, 0, 0.25 );
+	transition: transform 0.2s ease;
+}
+
+.smcp-dash-switch input:checked + .smcp-dash-switch-track {
+	background: var( --smcp-success );
+}
+
+.smcp-dash-switch input:checked + .smcp-dash-switch-track::before {
+	transform: translateX( 22px );
+}
+
+.smcp-dash-switch input:focus-visible + .smcp-dash-switch-track {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 3px;
+}
+
+.smcp-dash-switch input:disabled + .smcp-dash-switch-track {
+	opacity: 0.6;
+}
+
+/* Motion */
+
+@keyframes smcp-dash-pulse {
+	0% { box-shadow: 0 0 0 0 rgba( 16, 185, 129, 0.5 ); }
+	70% { box-shadow: 0 0 0 8px rgba( 16, 185, 129, 0 ); }
+	100% { box-shadow: 0 0 0 0 rgba( 16, 185, 129, 0 ); }
+}
+
+@keyframes smcp-dash-blink {
+	50% { opacity: 0.3; }
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	.smcp-app *,
+	.smcp-app *::before {
+		animation: none !important;
+		transition: none !important;
+	}
+}
+
+
+/* Keep the WordPress footer after the content. Its default fixed spot can land mid-page while a list is still loading. */
+body:has( .smcp-app ) #wpfooter {
+	position: static;
+}

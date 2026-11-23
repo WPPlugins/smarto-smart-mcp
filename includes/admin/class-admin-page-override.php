@@ -112,8 +112,8 @@ class Admin_Page_Override {
 		}
 
 		add_menu_page(
-			__( 'Connect AI Clients', 'smarto-smart-mcp' ),
-			__( 'Connect', 'smarto-smart-mcp' ),
+			__( 'Connections', 'smarto-smart-mcp' ),
+			__( 'Connections', 'smarto-smart-mcp' ),
 			'manage_options',
 			$target['slug'],
 			array( new Connect_Page(), 'render_page' ),

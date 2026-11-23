@@ -10,6 +10,11 @@ namespace SmartMCP\Rest;
 use SmartMCP\Mcp\Mcp_Activity;
 use SmartMCP\Mcp\Mcp_Auth;
 use SmartMCP\Mcp\Mcp_Keys;
+use SmartMCP\OAuth\OAuth_Manager;
+use SmartMCP\Permissions\Connection_Access;
+use SmartMCP\Permissions\Tool_Policy;
+use SmartMCP\Tools\Tool_Interface;
+use SmartMCP\Tools\Tool_Registry;
 use SmartMCP\Settings\Settings;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -82,9 +87,40 @@ class Rest_Connect_Controller extends Rest_Base {
 				),
 				array(
 					'methods'             => 'PATCH',
-					'callback'            => array( $this, 'rename_key' ),
+					'callback'            => array( $this, 'update_key' ),
 					'permission_callback' => $admin,
 				),
+			)
+		);
+		$this->register_route(
+			'/connect/access',
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => array( $this, 'get_access' ),
+					'permission_callback' => $admin,
+				),
+				array(
+					'methods'             => WP_REST_Server::CREATABLE,
+					'callback'            => array( $this, 'save_access' ),
+					'permission_callback' => $admin,
+				),
+			)
+		);
+		$this->register_route(
+			'/connect/access/areas',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( $this, 'access_areas' ),
+				'permission_callback' => $admin,
+			)
+		);
+		$this->register_route(
+			'/connect/oauth-settings',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'callback'            => array( $this, 'save_oauth_settings' ),
+				'permission_callback' => $admin,
 			)
 		);
 		$this->register_route(
@@ -205,6 +241,20 @@ class Rest_Connect_Controller extends Rest_Base {
 				: __( 'Choose what AI apps can do and the account they work as, in the Permissions tab.', 'smarto-smart-mcp' ),
 			'fix'    => $actor > 0 ? '' : 'actor',
 		);
+
+		$fatals = \SmartMCP\Services\Fatal_Log::recent();
+		if ( $fatals ) {
+			$checks[] = array(
+				'id'     => 'fatals',
+				'label'  => __( 'PHP fatal errors', 'smarto-smart-mcp' ),
+				'status' => 'warn',
+				'text'   => sprintf(
+					/* translators: %s: plugin or theme, file, line and time of the latest fatal error. */
+					__( 'A page stopped with a PHP fatal error in the last 24 hours: %s. Ask the AI to check Site Health for the full list.', 'smarto-smart-mcp' ),
+					\SmartMCP\Services\Fatal_Log::describe( $fatals[0] )
+				),
+			);
+		}
 
 		return new WP_REST_Response(
 			array(
@@ -391,10 +441,166 @@ class Rest_Connect_Controller extends Rest_Base {
 	public function keys(): WP_REST_Response {
 		return new WP_REST_Response(
 			array(
-				'keys'  => Mcp_Keys::all(),
-				'oauth' => ( new \SmartMCP\OAuth\OAuth_Manager() )->connections(),
+				'keys'           => $this->keys_list(),
+				'oauth'          => $this->oauth_list( new OAuth_Manager() ),
+				'users'          => $this->works_as_users(),
+				'default'        => $this->default_user(),
+				'oauth_settings' => $this->oauth_settings(),
 			)
 		);
+	}
+
+	/**
+	 * Keys with the account each works as and its access.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function keys_list(): array {
+		$out = array();
+		foreach ( Mcp_Keys::all() as $key ) {
+			$user_id = (int) ( $key['user'] ?? 0 );
+			$user    = $user_id > 0 ? get_userdata( $user_id ) : false;
+			$out[]   = $key + array(
+				'user_name' => $user ? (string) $user->display_name : '',
+				'access'    => $this->access_of( 'key:' . $key['id'] ),
+			);
+		}
+		return $out;
+	}
+
+	/**
+	 * Browser sign-in connections with their access. The connection id is built
+	 * from the stored token row, never from request input.
+	 *
+	 * @param OAuth_Manager $manager Manager.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function oauth_list( OAuth_Manager $manager ): array {
+		$out = array();
+		foreach ( $manager->connections() as $row ) {
+			$out[] = $row + array( 'access' => $this->access_of( (string) $row['connection'] ) );
+		}
+		return $out;
+	}
+
+	/**
+	 * Saved access of a connection with its label.
+	 *
+	 * @param string $connection Connection id.
+	 * @return array{connection: string, level: string, label: string, areas: array<string, array{read: bool, write: bool}>}
+	 */
+	private function access_of( string $connection ): array {
+		$access = Connection_Access::get( $connection );
+		return array(
+			'connection' => $connection,
+			'level'      => $access['level'],
+			'label'      => Connection_Access::label( $access['level'] ),
+			'areas'      => $access['areas'],
+		);
+	}
+
+	/**
+	 * Accounts a key can work as, for the select. The administrator who turned on
+	 * "act as my account" is included, because a key may use that account too.
+	 *
+	 * @return array<int, array{id: int, name: string, role: string}>
+	 */
+	private function works_as_users(): array {
+		$users = array();
+		foreach ( Mcp_Auth::eligible_users() as $user ) {
+			$users[] = array(
+				'id'   => (int) $user['id'],
+				'name' => (string) $user['name'],
+				'role' => (string) $user['roles'],
+			);
+		}
+
+		$admin_id = Mcp_Auth::admin_actor_id();
+		if ( $admin_id > 0 && ! in_array( $admin_id, array_column( $users, 'id' ), true ) ) {
+			$admin = get_userdata( $admin_id );
+			if ( $admin ) {
+				$users[] = array(
+					'id'   => $admin_id,
+					'name' => (string) $admin->display_name,
+					'role' => $this->role_label( (array) $admin->roles ),
+				);
+			}
+		}
+
+		return $users;
+	}
+
+	/**
+	 * Translated role names, comma separated.
+	 *
+	 * @param array<int, string> $roles Role slugs.
+	 */
+	private function role_label( array $roles ): string {
+		$names = wp_roles()->get_names();
+		$out   = array();
+		foreach ( $roles as $role ) {
+			$out[] = isset( $names[ $role ] ) ? translate_user_role( $names[ $role ] ) : (string) $role;
+		}
+		return implode( ', ', $out );
+	}
+
+	/**
+	 * The site's AI account, used by keys with no chosen account (user 0).
+	 *
+	 * @return array{id: int, name: string, role: string, label: string}
+	 */
+	private function default_user(): array {
+		$user_id = Mcp_Auth::external_actor_user_id( 0 );
+		$user    = $user_id > 0 ? get_userdata( $user_id ) : false;
+		return array(
+			'id'    => 0,
+			'name'  => $user ? (string) $user->display_name : '',
+			'role'  => $user ? $this->role_label( (array) $user->roles ) : '',
+			'label' => __( 'The site AI account', 'smarto-smart-mcp' ),
+		);
+	}
+
+	/**
+	 * Browser sign-in settings with their limits.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function oauth_settings(): array {
+		return array(
+			'access_ttl'  => OAuth_Manager::access_ttl(),
+			'refresh_ttl' => OAuth_Manager::refresh_ttl(),
+			'dcr_enabled' => OAuth_Manager::dcr_enabled(),
+			'limits'      => array(
+				'access_ttl'  => array( 300, 86400 ),
+				'refresh_ttl' => array( 86400, 31536000 ),
+			),
+		);
+	}
+
+	/**
+	 * Save the browser sign-in settings.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function save_oauth_settings( WP_REST_Request $request ): WP_REST_Response {
+		$body  = $this->json_body( $request );
+		$input = array();
+		foreach ( array( 'access_ttl', 'refresh_ttl' ) as $field ) {
+			if ( ! array_key_exists( $field, $body ) ) {
+				continue;
+			}
+			if ( ! is_numeric( $body[ $field ] ) ) {
+				return new WP_REST_Response( array( 'message' => __( 'Enter a number of seconds.', 'smarto-smart-mcp' ) ), 400 );
+			}
+			$input[ 'oauth_' . $field ] = (int) $body[ $field ];
+		}
+		if ( array_key_exists( 'dcr_enabled', $body ) ) {
+			$input['oauth_dcr_enabled'] = filter_var( $body['dcr_enabled'], FILTER_VALIDATE_BOOLEAN ) ? 1 : 0;
+		}
+
+		Settings::get_instance()->update_from_array( $input );
+
+		return new WP_REST_Response( array( 'oauth_settings' => $this->oauth_settings() ) );
 	}
 
 	/**
@@ -409,7 +615,7 @@ class Rest_Connect_Controller extends Rest_Base {
 			return new WP_REST_Response( array( 'message' => __( 'Connection not found.', 'smarto-smart-mcp' ) ), 404 );
 		}
 
-		return new WP_REST_Response( array( 'oauth' => $manager->connections() ) );
+		return new WP_REST_Response( array( 'oauth' => $this->oauth_list( $manager ) ) );
 	}
 
 	/**
@@ -436,7 +642,7 @@ class Rest_Connect_Controller extends Rest_Base {
 			array(
 				'id'      => $created['id'],
 				'key'     => $created['plain'],
-				'keys'    => Mcp_Keys::all(),
+				'keys'    => $this->keys_list(),
 				'enabled' => $enabled,
 			)
 		);
@@ -452,24 +658,190 @@ class Rest_Connect_Controller extends Rest_Base {
 			return new WP_REST_Response( array( 'message' => __( 'Key not found.', 'smarto-smart-mcp' ) ), 404 );
 		}
 
-		return new WP_REST_Response( array( 'keys' => Mcp_Keys::all() ) );
+		return new WP_REST_Response( array( 'keys' => $this->keys_list() ) );
 	}
 
 	/**
-	 * Rename a connected app's key.
+	 * Change a key: name, expiry, pause and the account it works as. Any
+	 * subset of the fields; all are checked first and saved together.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 */
-	public function rename_key( WP_REST_Request $request ): WP_REST_Response {
+	public function update_key( WP_REST_Request $request ): WP_REST_Response {
+		$id   = (string) $request['id'];
 		$body = $this->json_body( $request );
-		$name = isset( $body['name'] ) ? (string) $body['name'] : '';
-		if ( '' === trim( $name ) ) {
-			return new WP_REST_Response( array( 'message' => __( 'Enter a name.', 'smarto-smart-mcp' ) ), 400 );
+
+		$exists = false;
+		foreach ( Mcp_Keys::all() as $key ) {
+			if ( $key['id'] === $id ) {
+				$exists = true;
+				break;
+			}
 		}
-		if ( ! Mcp_Keys::rename( (string) $request['id'], $name ) ) {
-			return new WP_REST_Response( array( 'message' => __( 'This key cannot be renamed.', 'smarto-smart-mcp' ) ), 404 );
+		if ( ! $exists ) {
+			return new WP_REST_Response( array( 'message' => __( 'Key not found.', 'smarto-smart-mcp' ) ), 404 );
 		}
-		return new WP_REST_Response( array( 'keys' => Mcp_Keys::all() ) );
+
+		$fields = array();
+
+		if ( array_key_exists( 'name', $body ) ) {
+			$name = is_scalar( $body['name'] ) ? substr( trim( sanitize_text_field( (string) $body['name'] ) ), 0, 80 ) : '';
+			if ( '' === $name ) {
+				return new WP_REST_Response( array( 'message' => __( 'Enter a name.', 'smarto-smart-mcp' ) ), 400 );
+			}
+			$fields['name'] = $name;
+		}
+
+		if ( array_key_exists( 'expires', $body ) ) {
+			$expires = $this->expiry_from_input( $body['expires'], $body['date'] ?? '' );
+			if ( null === $expires ) {
+				return new WP_REST_Response( array( 'message' => __( 'Choose an expiry: never, 7, 30, 60 or 90 days, or a future date.', 'smarto-smart-mcp' ) ), 400 );
+			}
+			$fields['expires'] = $expires;
+		}
+
+		if ( array_key_exists( 'paused', $body ) ) {
+			$paused = filter_var( $body['paused'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE );
+			if ( null === $paused ) {
+				return new WP_REST_Response( array( 'message' => __( 'Paused must be true or false.', 'smarto-smart-mcp' ) ), 400 );
+			}
+			$fields['paused'] = $paused;
+		}
+
+		if ( array_key_exists( 'user', $body ) ) {
+			$user = is_numeric( $body['user'] ) ? (int) $body['user'] : -1;
+			if ( $user < 0 || ( $user > 0 && ! Mcp_Auth::key_user_usable( $user ) ) ) {
+				return new WP_REST_Response( array( 'message' => __( 'Choose one of the listed accounts.', 'smarto-smart-mcp' ) ), 400 );
+			}
+			$fields['user'] = $user;
+		}
+
+		if ( ! $fields || ! Mcp_Keys::update( $id, $fields ) ) {
+			return new WP_REST_Response( array( 'message' => __( 'This key cannot be changed that way.', 'smarto-smart-mcp' ) ), 400 );
+		}
+
+		return new WP_REST_Response( array( 'keys' => $this->keys_list() ) );
+	}
+
+	/**
+	 * Expiry time for the choice made on the page.
+	 *
+	 * @param mixed $choice 'never', 7, 30, 60 or 90 (days), or 'custom'.
+	 * @param mixed $date   Y-m-d, for 'custom'.
+	 * @return int|null Unix time (0 = never), or null when the choice is not valid.
+	 */
+	private function expiry_from_input( mixed $choice, mixed $date ): ?int {
+		if ( ! is_scalar( $choice ) ) {
+			return null;
+		}
+		$choice = sanitize_key( (string) $choice );
+
+		if ( 'never' === $choice ) {
+			return 0;
+		}
+		if ( in_array( $choice, array( '7', '30', '60', '90' ), true ) ) {
+			return time() + (int) $choice * DAY_IN_SECONDS;
+		}
+		if ( 'custom' !== $choice || ! is_string( $date ) ) {
+			return null;
+		}
+
+		$date = sanitize_text_field( $date );
+		$when = \DateTimeImmutable::createFromFormat( '!Y-m-d', $date, wp_timezone() );
+		$err  = \DateTimeImmutable::getLastErrors();
+		if ( ! $when || ( is_array( $err ) && ( $err['warning_count'] || $err['error_count'] ) ) ) {
+			return null;
+		}
+
+		// The key works through the chosen day.
+		$end = $when->setTime( 23, 59, 59 )->getTimestamp();
+		return $end > time() ? $end : null;
+	}
+
+	/**
+	 * Whether a connection id belongs to an existing key or browser sign-in.
+	 * The id is matched against the stored ones, never parsed from input.
+	 *
+	 * @param string $connection Connection id.
+	 */
+	private function connection_exists( string $connection ): bool {
+		foreach ( Mcp_Keys::all() as $key ) {
+			if ( 'key:' . $key['id'] === $connection ) {
+				return true;
+			}
+		}
+		foreach ( ( new OAuth_Manager() )->connections() as $row ) {
+			if ( (string) $row['connection'] === $connection ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Access of one connection.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function get_access( WP_REST_Request $request ): WP_REST_Response {
+		$connection = sanitize_text_field( (string) $request->get_param( 'connection' ) );
+		if ( ! $this->connection_exists( $connection ) ) {
+			return new WP_REST_Response( array( 'message' => __( 'Connection not found.', 'smarto-smart-mcp' ) ), 404 );
+		}
+		return new WP_REST_Response( $this->access_of( $connection ) );
+	}
+
+	/**
+	 * Save the access of one connection.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 */
+	public function save_access( WP_REST_Request $request ): WP_REST_Response {
+		$body       = $this->json_body( $request );
+		$connection = isset( $body['connection'] ) && is_scalar( $body['connection'] ) ? sanitize_text_field( (string) $body['connection'] ) : '';
+		$level      = isset( $body['level'] ) && is_scalar( $body['level'] ) ? sanitize_key( (string) $body['level'] ) : '';
+
+		if ( ! $this->connection_exists( $connection ) ) {
+			return new WP_REST_Response( array( 'message' => __( 'Connection not found.', 'smarto-smart-mcp' ) ), 404 );
+		}
+		if ( ! in_array( $level, Connection_Access::LEVELS, true ) ) {
+			return new WP_REST_Response( array( 'message' => __( 'Choose an access level.', 'smarto-smart-mcp' ) ), 400 );
+		}
+
+		// Only the custom level keeps areas, and only areas that exist.
+		$areas = array();
+		if ( 'custom' === $level && isset( $body['areas'] ) && is_array( $body['areas'] ) ) {
+			$known = array_column( $this->area_list(), null, 'key' );
+			foreach ( $body['areas'] as $key => $flags ) {
+				$key = sanitize_key( (string) $key );
+				if ( isset( $known[ $key ] ) && is_array( $flags ) ) {
+					$areas[ $key ] = $flags;
+				}
+			}
+		}
+
+		if ( ! Connection_Access::set( $connection, $level, $areas ) ) {
+			return new WP_REST_Response( array( 'message' => __( 'The access could not be saved.', 'smarto-smart-mcp' ) ), 400 );
+		}
+
+		return new WP_REST_Response( $this->access_of( $connection ) );
+	}
+
+	/**
+	 * The areas a custom access can switch, with how many tools only read and
+	 * how many can change things.
+	 *
+	 * @return array<int, array{key: string, label: string, read: int, write: int}>
+	 */
+	private function area_list(): array {
+		return Connection_Access::area_list();
+	}
+
+	/**
+	 * Area list for the access dialog.
+	 */
+	public function access_areas(): WP_REST_Response {
+		return new WP_REST_Response( array( 'areas' => $this->area_list() ) );
 	}
 
 	/**

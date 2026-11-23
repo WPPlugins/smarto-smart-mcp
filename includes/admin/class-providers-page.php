@@ -180,7 +180,7 @@ class Providers_Page {
 		echo '<div class="smcp-pv-main">';
 		echo '<div class="smcp-pv-top"><h1>' . esc_html__( 'AI for the Chat page and Telegram', 'smarto-smart-mcp' ) . '</h1>';
 		echo '<p>' . esc_html__( 'Pick a provider and a model. You can still switch models for a single conversation on the Chat page.', 'smarto-smart-mcp' ) . '</p>';
-		echo '<p class="smcp-pv-scope">' . esc_html__( 'AI apps you connect on the Connect page, such as Claude or ChatGPT, use their own AI, not this one.', 'smarto-smart-mcp' ) . '</p></div>';
+		echo '<p class="smcp-pv-scope">' . esc_html__( 'AI apps you connect on the Connections page, such as Claude or ChatGPT, use their own AI, not this one.', 'smarto-smart-mcp' ) . '</p></div>';
 
 		// ---------- Active AI.
 		echo '<section class="smcp-pv-section smcp-prov-active">';
@@ -257,7 +257,7 @@ class Providers_Page {
 				echo '<div class="smcp-field">';
 				echo '<label for="smcp-base-url-' . esc_attr( $id ) . '">' . esc_html__( 'Base URL', 'smarto-smart-mcp' ) . '</label>';
 				echo '<input type="url" id="smcp-base-url-' . esc_attr( $id ) . '" class="smcp-prov-input smcp-prov-base-url" data-provider="' . esc_attr( $id ) . '" value="' . esc_attr( $state[ $id ]['base_url'] ) . '" placeholder="https://example.com/v1">';
-				echo '<p class="description">' . esc_html__( 'The address of an OpenAI-compatible API, usually ending in /v1.', 'smarto-smart-mcp' ) . '</p>';
+				echo '<p class="description">' . esc_html__( 'The address of an OpenAI-compatible API, usually ending in /v1. Your website\'s server calls it, so it must work from the internet. For a model on your own computer (LM Studio, Ollama), use a tunnel such as Cloudflare Tunnel or ngrok and enter its https address here; localhost and home network addresses will not work.', 'smarto-smart-mcp' ) . '</p>';
 				echo '</div>';
 			}
 

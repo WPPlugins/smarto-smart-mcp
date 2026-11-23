@@ -51,6 +51,15 @@ class Mcp_Auth {
 	private string $credential = '';
 
 	/**
+	 * Which connection the request belongs to, for per-connection access:
+	 * "key:<id>", "oauth:<client_id>:<user_id>" or "" (same-site, extension
+	 * credential or none).
+	 *
+	 * @var string
+	 */
+	private string $connection = '';
+
+	/**
 	 * The Authorization header. Some hosts (Apache with CGI or FastCGI) move
 	 * it to REDIRECT_HTTP_AUTHORIZATION or only expose it via getallheaders().
 	 */
@@ -82,6 +91,7 @@ class Mcp_Auth {
 	public function authenticate(): int|false {
 		$this->external   = false;
 		$this->credential = '';
+		$this->connection = '';
 
 		// Same-site admin via REST nonce.
 		if ( wp_validate_auth_cookie( '', 'logged_in' ) || is_user_logged_in() ) {
@@ -102,6 +112,7 @@ class Mcp_Auth {
 				if ( '' !== $key_id ) {
 					$this->external              = true;
 					$this->credential            = 'key:' . $key_id;
+					$this->connection            = 'key:' . $key_id;
 					$this->authenticated_user_id = 0;
 
 					return 0;
@@ -131,10 +142,12 @@ class Mcp_Auth {
 		if ( $this->oauth_enabled() && 0 === strpos( $authorization, 'Bearer ' ) ) {
 			$token = trim( substr( $authorization, 7 ) );
 
-			$user_id = ( new OAuth_Manager() )->validate_access_token( $token );
+			$row     = ( new OAuth_Manager() )->access_token_row( $token );
+			$user_id = $row ? (int) $row->user_id : 0;
 			if ( $user_id > 0 ) {
 				$this->external              = true;
 				$this->credential            = 'oauth';
+				$this->connection            = 'oauth:' . (string) $row->client_id . ':' . $user_id;
 				$this->authenticated_user_id = $user_id;
 
 				return $user_id;
@@ -166,6 +179,47 @@ class Mcp_Auth {
 	 */
 	public function credential(): string {
 		return $this->credential;
+	}
+
+	/**
+	 * Which connection the request belongs to, for per-connection access
+	 * ("key:<id>", "oauth:<client_id>:<user_id>" or "").
+	 */
+	public function connection(): string {
+		return $this->connection;
+	}
+
+	/**
+	 * Whether an account may be chosen for an API key to work as: a
+	 * non-administrative user who can edit posts (the same test
+	 * eligible_users() applies to each user), or the administrator who turned
+	 * on "act as my account" on the Connect page (admin_actor_id()).
+	 *
+	 * @param int $user_id User id.
+	 */
+	public static function key_user_usable( int $user_id ): bool {
+		return $user_id > 0 && ( self::is_non_admin_editor( $user_id ) || self::admin_actor_id() === $user_id );
+	}
+
+	/**
+	 * The user an API key request acts as.
+	 *
+	 * A key without a chosen account acts as the site's AI account, exactly as
+	 * before. A key with a chosen account acts as that account while
+	 * key_user_usable() allows it. When the chosen account is deleted or no
+	 * longer allowed, this returns 0 (no user, so capabilities block every
+	 * tool): it never falls back to the site's AI account. The result for a
+	 * usable account still goes through external_actor_user_id() and its filter.
+	 *
+	 * @param string $key_id Key id.
+	 * @return int User id, or 0 when no suitable actor exists.
+	 */
+	public static function key_actor_user_id( string $key_id ): int {
+		$chosen = '' !== $key_id ? Mcp_Keys::user_of( $key_id ) : 0;
+		if ( $chosen <= 0 ) {
+			return self::external_actor_user_id( 0 );
+		}
+		return self::key_user_usable( $chosen ) ? self::external_actor_user_id( $chosen ) : 0;
 	}
 
 	/**

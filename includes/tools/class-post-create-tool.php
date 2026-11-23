@@ -140,7 +140,7 @@ class Post_Create_Tool extends Abstract_Tool {
 
 		$post_data = array(
 			'post_title'   => sanitize_text_field( (string) ( $arguments['title'] ?? '' ) ),
-			'post_content' => \SmartMCP\Services\Link_Policy::clean( wp_kses_post( (string) ( $arguments['content'] ?? '' ) ), $post_type ),
+			'post_content' => \SmartMCP\Services\Link_Policy::clean( Content_Access::clean_html( (string) ( $arguments['content'] ?? '' ) ), $post_type ),
 			'post_type'    => $post_type,
 			'post_status'  => 'draft',
 			'post_author'  => $user->ID,

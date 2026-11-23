@@ -234,7 +234,7 @@
 					oninput: function () { autosize(); }
 				} ),
 				el( 'div', { class: 'smcp-chat-composer-actions' }, [
-					model ? el( 'a', { class: 'smcp-chat-model', href: providersUrl, title: 'Change the model on the AI Providers page' }, model ) : el( 'span' ),
+					model ? el( 'a', { class: 'smcp-chat-model', href: providersUrl, title: 'Change the model in Settings > AI providers' }, model ) : el( 'span' ),
 					sendBtn = el( 'button', {
 						class: 'smcp-chat-send',
 						type: 'button',
@@ -967,7 +967,7 @@
 				] ),
 				body,
 				el( 'div', { class: 'smcp-check-test' }, [ testBtn, testStatus ] ),
-				el( 'p', { class: 'smcp-check-foot' }, 'Your host can change most of these in its control panel. For very long jobs, Claude, ChatGPT and other AI apps connected on Smart MCP > Connect do not depend on these limits.' )
+				el( 'p', { class: 'smcp-check-foot' }, 'Your host can change most of these in its control panel. For very long jobs, Claude, ChatGPT and other AI apps connected on Smart MCP > Connections do not depend on these limits.' )
 			] )
 		] );
 		overlay.addEventListener( 'click', function ( e ) {

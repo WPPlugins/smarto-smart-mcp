@@ -102,8 +102,11 @@ final class Core {
 		// Deactivation. (Activation is registered in the main plugin file.)
 		register_deactivation_hook( SMART_MCP_PLUGIN_FILE, array( $this, 'deactivate' ) );
 
+		self::maybe_migrate_telegram_policy();
+
 		// Schedule cleanup of old conversations (every 24 hours).
 		add_action( 'smartmcp_cleanup_old_conversations', array( $this, 'cleanup_old_conversations' ) );
+		add_action( 'smartmcp_cleanup_old_conversations', array( $this, 'prune_audit_log' ) );
 		if ( ! wp_next_scheduled( 'smartmcp_cleanup_old_conversations' ) ) {
 			wp_schedule_event( time(), 'daily', 'smartmcp_cleanup_old_conversations' );
 		}
@@ -137,8 +140,17 @@ final class Core {
 		Services\Elementor_Sanitizer::register();
 		// Restore points so every AI change can be undone per conversation.
 		Services\Change_Tracker::register();
+		Services\Draft_Mode::register();
 		// Repairs Elementor page settings that older versions saved as JSON text.
 		Services\Elementor_Page_Settings::register();
+		// Running tools cannot change the Tools page choices.
+		Permissions\Tool_Policy::register();
+
+		// Remembers the last PHP fatals and the plugin or theme that caused them.
+		Services\Fatal_Log::register();
+
+		// Site Health test and its REST route; runs on REST requests too.
+		Admin\Site_Health::register();
 
 		// Admin UI.
 		if ( is_admin() ) {
@@ -155,7 +167,7 @@ final class Core {
 			// smartmcp_override_admin_page filter). Disabled by default.
 			( new Admin\Admin_Page_Override() )->register_hooks();
 
-			// Conflict detector removed — the heuristic scan was unreliable
+			// Conflict detector removed: the heuristic scan was unreliable
 			// (false positives from scanning its own source files) and the
 			// notice was confusing. The auth-shim handles the interception
 			// pattern at priority 25, which is sufficient.
@@ -166,12 +178,51 @@ final class Core {
 	}
 
 	/**
+	 * One-time: Telegram's "Same as Settings" used to work as Standard. Bots
+	 * already set up keep that behavior, now saved as an explicit Standard.
+	 */
+	private static function maybe_migrate_telegram_policy(): void {
+		$flag = 'smartmcp_migrated_telegram_policy';
+		if ( false !== get_option( $flag, false ) || ! class_exists( Settings\Settings::class ) ) {
+			return;
+		}
+
+		$settings = Settings\Settings::get_instance();
+		$raw      = get_option( 'smartmcp_settings', array() );
+		if ( is_array( $raw )
+			&& '' === (string) $settings->get( 'telegram_permission_policy', '' )
+			&& '' !== (string) $settings->get( 'telegram_bot_token', '' )
+			&& 'standard' !== (string) $settings->get( 'permission_policy', 'standard' )
+		) {
+			// Only this key changes; the rest of the saved option stays exactly as stored.
+			$raw['telegram_permission_policy'] = 'standard';
+			update_option( 'smartmcp_settings', $raw );
+			if ( class_exists( Admin\Dashboard_Data::class ) ) {
+				Admin\Dashboard_Data::flush();
+			}
+		}
+
+		add_option( $flag, 1, '', true );
+	}
+
+	/**
 	 * Plugin deactivation: clean up scheduled events.
 	 */
 	public function deactivate(): void {
 		$timestamp = wp_next_scheduled( 'smartmcp_cleanup_old_conversations' );
 		if ( $timestamp ) {
 			wp_unschedule_event( $timestamp, 'smartmcp_cleanup_old_conversations' );
+		}
+	}
+
+	/**
+	 * Remove audit log entries older than the retention an administrator chose.
+	 * Keeping everything is the default.
+	 */
+	public function prune_audit_log(): void {
+		$days = (int) Settings\Settings::get_instance()->get( 'audit_retention_days', 0 );
+		if ( $days > 0 ) {
+			( new Audit\Audit_Logger() )->prune( $days );
 		}
 	}
 
@@ -438,7 +489,7 @@ final class Core {
 			// Agent context & uploads.
 			new Agent_Context_Tool(),
 			new Upload_Link_Tool(),
-			// WooCommerce (detected at runtime — safe to register always).
+			// WooCommerce (detected at runtime, safe to register always).
 			new WooCommerce_Product_Tool(),
 			new WooCommerce_Order_Tool(),
 			new WooCommerce_Customer_Tool(),
@@ -500,6 +551,7 @@ final class Core {
 			Rest\Rest_Upload_Controller::class,
 			Rest\Rest_Host_Check_Controller::class,
 			Rest\Rest_Connect_Controller::class,
+			Rest\Rest_Tools_Controller::class,
 		);
 
 		foreach ( $controllers as $controller_class ) {

@@ -105,6 +105,25 @@ class Audit_Logger {
 	}
 
 	/**
+	 * Tool calls and failed tool calls between two local times. Pending approvals are not counted.
+	 *
+	 * @param string $from Start, site local time (Y-m-d H:i:s).
+	 * @param string $to   End, site local time.
+	 * @return array{calls: int, failures: int}
+	 */
+	public function window_stats( string $from, string $to ): array {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table; cached by the caller.
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT COUNT(*) AS calls, SUM( status <> 'success' ) AS failures FROM %i WHERE tool IS NOT NULL AND tool <> '' AND status <> 'pending' AND created_at >= %s AND created_at < %s", $this->table, $from, $to ) );
+
+		return array(
+			'calls'    => (int) ( $row->calls ?? 0 ),
+			'failures' => (int) ( $row->failures ?? 0 ),
+		);
+	}
+
+	/**
 	 * Delete every entry. Used by the explicit "Clear log" action only.
 	 *
 	 * @return int Number of deleted entries.
@@ -155,6 +174,32 @@ class Audit_Logger {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table with no WordPress API.
 		return (int) $wpdb->query( $wpdb->prepare( 'DELETE FROM %i WHERE created_at >= %s', $this->table, $since ) );
+	}
+
+	/**
+	 * Delete entries older than a number of days (site time), in batches so a
+	 * large log does not hold the database. Waiting approvals are kept.
+	 *
+	 * @param int $days Days to keep.
+	 * @return int Number of deleted entries.
+	 */
+	public function prune( int $days ): int {
+		global $wpdb;
+
+		if ( $days <= 0 ) {
+			return 0;
+		}
+		$before  = gmdate( 'Y-m-d H:i:s', (int) current_time( 'timestamp' ) - $days * DAY_IN_SECONDS ); // phpcs:ignore WordPress.DateTime.CurrentTimeTimestamp.Requested -- created_at is stored in site time.
+		$deleted = 0;
+		for ( $i = 0; $i < 20; $i++ ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom plugin table with no WordPress API.
+			$rows     = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE created_at < %s AND status <> 'pending' LIMIT 2000", $this->table, $before ) );
+			$deleted += $rows;
+			if ( $rows < 2000 ) {
+				break;
+			}
+		}
+		return $deleted;
 	}
 
 	/**

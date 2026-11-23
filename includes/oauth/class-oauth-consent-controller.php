@@ -82,6 +82,11 @@ class OAuth_Consent_Controller {
 			wp_die( esc_html__( 'Missing or invalid client_id.', 'smarto-smart-mcp' ), 400 );
 		}
 
+		// Self-registration is off: only apps this site knows can ask for approval.
+		if ( ! ( new OAuth_Manager() )->client_allowed( $client_id ) ) {
+			wp_die( esc_html__( 'This app is not registered on this site, and the site does not let apps register themselves. An administrator can turn that on under Smart MCP > Connections > More settings.', 'smarto-smart-mcp' ), 403 );
+		}
+
 		$code_challenge = isset( $_GET['code_challenge'] ) ? sanitize_text_field( wp_unslash( $_GET['code_challenge'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$redirect_uri   = isset( $_GET['redirect_uri'] ) ? esc_url_raw( wp_unslash( $_GET['redirect_uri'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$state          = isset( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -116,11 +121,12 @@ class OAuth_Consent_Controller {
 			$this->safe_external_redirect( ( new Rest_OAuth_Controller() )->redirect_with_error_public( $state, 'access_denied', $redirect_uri ) );
 		}
 
-		if ( '' === $client_id ) {
-			wp_die( esc_html__( 'Missing client_id.', 'smarto-smart-mcp' ), 400 );
+		if ( '' === $client_id || ! OAuth_Manager::valid_client_id( $client_id ) ) {
+			wp_die( esc_html__( 'Missing or invalid client_id.', 'smarto-smart-mcp' ), 400 );
 		}
 
 		$user = wp_get_current_user();
+		OAuth_Consent::save_posted_access( $client_id, (int) $user->ID );
 		$code = $manager->issue_code( (int) $user->ID, $client_id, $challenge, $redirect_uri, $scope );
 
 		$redirect = add_query_arg(

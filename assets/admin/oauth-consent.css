@@ -246,6 +246,163 @@ body.smcp-consent {
 	color: #047857;
 }
 
+/* Access for this app */
+.smcp-access {
+	display: grid;
+	gap: 8px;
+	margin: 22px 0 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+
+.smcp-access .smcp-section-label {
+	padding: 0;
+	margin-bottom: 2px;
+}
+
+.smcp-level {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #fff;
+	cursor: pointer;
+	transition: var( --smcp-transition );
+}
+
+.smcp-level:hover {
+	border-color: var( --smcp-border-hover );
+}
+
+.smcp-level:has( input:checked ) {
+	border-color: var( --smcp-primary );
+	background: var( --smcp-primary-light );
+}
+
+.smcp-level:has( input:focus-visible ) {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-level input,
+.smcp-check input {
+	accent-color: var( --smcp-primary );
+	margin: 3px 0 0;
+}
+
+.smcp-level-text {
+	display: grid;
+	gap: 2px;
+	font-size: 14px;
+}
+
+.smcp-level-text .smcp-muted {
+	font-size: 13px;
+}
+
+.smcp-areas {
+	border: 1px solid var( --smcp-primary-border );
+	border-radius: var( --smcp-radius-md );
+	background: #fff;
+	padding: 10px 12px;
+}
+
+.smcp-areas[hidden] {
+	display: none;
+}
+
+.smcp-areas-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 6px;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.smcp-areas-tools {
+	display: none;
+	gap: 12px;
+}
+
+.smcp-js .smcp-areas-tools {
+	display: flex;
+}
+
+.smcp-link-btn {
+	padding: 0;
+	border: 0;
+	background: none;
+	font: inherit;
+	font-weight: 600;
+	color: var( --smcp-primary );
+	cursor: pointer;
+}
+
+.smcp-link-btn:hover {
+	color: var( --smcp-primary-hover );
+	text-decoration: underline;
+}
+
+.smcp-link-btn:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+.smcp-area {
+	display: grid;
+	grid-template-columns: 1fr 56px 56px;
+	align-items: center;
+	padding: 6px 0;
+	border-top: 1px solid var( --smcp-border );
+	font-size: 14px;
+}
+
+.smcp-area-head {
+	border-top: 0;
+	font-size: 12px;
+	font-weight: 700;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-area-head span:not( :first-child ),
+.smcp-check {
+	text-align: center;
+}
+
+.smcp-check {
+	display: block;
+	cursor: pointer;
+}
+
+.smcp-check input {
+	margin: 0;
+}
+
+.smcp-sr {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset( 50% );
+	white-space: nowrap;
+}
+
+.smcp-access-note {
+	margin: 4px 0 0;
+	font-size: 13px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-form .smcp-actions {
+	margin-top: 22px;
+}
+
 /* Actions */
 .smcp-actions {
 	display: flex;
@@ -327,4 +484,17 @@ body.smcp-consent {
 	.smcp-deny {
 		transition: none;
 	}
+}
+
+.smcp-areas-hint {
+	margin: 8px 0 0;
+	padding: 8px 10px;
+	border-radius: 6px;
+	background: var( --smcp-primary-light );
+	font-size: 13px;
+	color: var( --smcp-text-main );
+}
+
+.smcp-areas-hint[hidden] {
+	display: none;
 }

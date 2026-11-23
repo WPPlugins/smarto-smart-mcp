@@ -1,6 +1,6 @@
 <?php
 /**
- * Getting Started wizard.
+ * Set up wizard.
  *
  * @package SmartMCP
  */
@@ -15,8 +15,9 @@ use SmartMCP\Settings\Api_Key_Manager;
 use SmartMCP\Settings\Settings;
 
 /**
- * A short wizard: what Smart MCP does, the AI for the Chat page, the
- * permission policy, and where else to use it. Every step saves as you go.
+ * A short first-run wizard: how you will use Smart MCP, adding the site to
+ * an AI app, and a live check that the app made its first call. Permissions
+ * are not part of it; they live on the Tools page.
  */
 class Onboarding_Page {
 
@@ -31,15 +32,17 @@ class Onboarding_Page {
 	);
 
 	/**
-	 * Apps shown on the Apps step, with how each connects.
+	 * Apps shown first on the app step, with how each connects.
 	 */
-	private const APPS = array(
-		'claude-desktop' => 'prompt',
-		'chatgpt'        => 'oauth',
+	private const POPULAR_APPS = array(
 		'claude-ai'      => 'oauth',
-		'codex'          => 'prompt',
+		'chatgpt'        => 'oauth',
+		'claude-desktop' => 'prompt',
 		'claude-code'    => 'prompt',
 		'cursor'         => 'prompt',
+		'vscode'         => 'prompt',
+		'codex'          => 'prompt',
+		'github-copilot' => 'prompt',
 	);
 
 	/**
@@ -63,46 +66,49 @@ class Onboarding_Page {
 			$models[ $id ]   = Model_Cache::cached_ids( $id );
 		}
 
+		$apps = $this->apps();
+
 		$state = array(
-			'provider'          => $provider,
-			'model'             => '' !== $model ? $model : (string) $settings['default_model'],
-			'custom_base_url'   => (string) $settings['custom_base_url'],
-			'permission_policy' => (string) $settings['permission_policy'],
-			'allow_critical'    => (int) $settings['allow_critical'],
-			'apps_connected'    => count( Mcp_Keys::all() ),
-			'has_critical'      => self::has_critical_tools(),
-			'has_keys'          => $has_keys,
-			'models'            => $models,
-			'names'             => $providers,
-			'key_urls'          => self::KEY_URLS,
-			'i18n'              => array(
-				'continue'    => __( 'Continue', 'smarto-smart-mcp' ),
-				'finish'      => __( 'Finish setup', 'smarto-smart-mcp' ),
-				'saving'      => __( 'Saving…', 'smarto-smart-mcp' ),
-				'saveFailed'  => __( 'Could not save. Check your connection and try again.', 'smarto-smart-mcp' ),
-				'testing'     => __( 'Testing…', 'smarto-smart-mcp' ),
+			'provider'        => $provider,
+			'model'           => '' !== $model ? $model : (string) $settings['default_model'],
+			'custom_base_url' => (string) $settings['custom_base_url'],
+			'apps_connected'  => count( Mcp_Keys::all() ),
+			'has_keys'        => $has_keys,
+			'models'          => $models,
+			'names'           => $providers,
+			'key_urls'        => self::KEY_URLS,
+			'started'         => time(),
+			'urls'            => array(
+				'dashboard' => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_DASHBOARD ),
+				'chat'      => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CHAT ),
+			),
+			'i18n'            => array(
+				'continue'      => __( 'Continue', 'smarto-smart-mcp' ),
+				'saving'        => __( 'Saving…', 'smarto-smart-mcp' ),
+				'saveFailed'    => __( 'Could not save. Check your connection and try again.', 'smarto-smart-mcp' ),
+				'testing'       => __( 'Testing…', 'smarto-smart-mcp' ),
 				/* translators: %d: number of models. */
-				'connected'   => __( 'Connected. %d models available.', 'smarto-smart-mcp' ),
-				'needKey'     => __( 'Paste an API key first.', 'smarto-smart-mcp' ),
-				'needKeyOrSkip' => __( 'Paste an API key for this provider, or choose "Skip this step".', 'smarto-smart-mcp' ),
-				'change'      => __( 'Change', 'smarto-smart-mcp' ),
-				'keySaved'    => __( 'A key is already saved for this provider. Paste a new one only to replace it.', 'smarto-smart-mcp' ),
+				'connected'     => __( 'Connected. %d models available.', 'smarto-smart-mcp' ),
+				'needKey'       => __( 'Paste an API key first.', 'smarto-smart-mcp' ),
+				'needKeyOrApp'  => __( 'Paste an API key for this provider, or choose "Connect an AI app" only.', 'smarto-smart-mcp' ),
+				'keySaved'      => __( 'A key is already saved for this provider. Paste a new one only to replace it.', 'smarto-smart-mcp' ),
 				/* translators: %s: provider name. */
-				'getKey'      => __( 'Get a key from %s', 'smarto-smart-mcp' ),
-				'hasKey'      => __( 'Key saved', 'smarto-smart-mcp' ),
-				'yes'         => __( 'On', 'smarto-smart-mcp' ),
-				'no'          => __( 'Off', 'smarto-smart-mcp' ),
-				'aiChat'      => __( 'AI for Chat and Telegram', 'smarto-smart-mcp' ),
-				'policy'      => __( 'Permission policy', 'smarto-smart-mcp' ),
-				'critical'    => __( 'Critical tools', 'smarto-smart-mcp' ),
-				'clients'     => __( 'Connected AI apps', 'smarto-smart-mcp' ),
-				'noneYet'     => __( 'None yet', 'smarto-smart-mcp' ),
-				'notSet'      => __( 'Not set up', 'smarto-smart-mcp' ),
-				'policyNames' => array(
-					'full_control' => __( 'Full control', 'smarto-smart-mcp' ),
-					'standard'     => __( 'Standard', 'smarto-smart-mcp' ),
-					'strict'       => __( 'Strict', 'smarto-smart-mcp' ),
-				),
+				'getKey'        => __( 'Get a key from %s', 'smarto-smart-mcp' ),
+				'hasKey'        => __( 'Key saved', 'smarto-smart-mcp' ),
+				'waiting'       => __( 'Waiting for your AI app to say hello…', 'smarto-smart-mcp' ),
+				'waitingHint'   => __( 'Open your AI app and ask it something about your site, like "What is on my site?".', 'smarto-smart-mcp' ),
+				/* translators: %s: app name. */
+				'appConnected'  => __( '%s is connected', 'smarto-smart-mcp' ),
+				'anApp'         => __( 'Your AI app', 'smarto-smart-mcp' ),
+				'connectedNote' => __( 'It reached your site. Everything is ready.', 'smarto-smart-mcp' ),
+				'timedOut'      => __( 'Nothing yet. Make sure you finished adding the site in your app, then check again.', 'smarto-smart-mcp' ),
+				'toDashboard'   => __( 'Go to the Dashboard', 'smarto-smart-mcp' ),
+				'finishLater'   => __( 'Finish later', 'smarto-smart-mcp' ),
+				'toChat'        => __( 'Open the Chat page', 'smarto-smart-mcp' ),
+				'copy'          => __( 'Copy', 'smarto-smart-mcp' ),
+				'copied'        => __( 'Copied', 'smarto-smart-mcp' ),
+				'showAll'       => __( 'Show all apps', 'smarto-smart-mcp' ),
+				'showFewer'     => __( 'Show fewer apps', 'smarto-smart-mcp' ),
 			),
 		);
 
@@ -114,14 +120,64 @@ class Onboarding_Page {
 		$this->render_progress();
 
 		echo '<div class="smcp-onboarding-body">';
-		$this->render_step_welcome();
-		$this->render_step_ai( $providers );
-		$this->render_step_permissions();
-		$this->render_step_more();
-		$this->render_step_done();
+		$this->render_step_choose( $providers );
+		$this->render_step_apps( $apps );
+		$this->render_step_check();
 		$this->render_nav();
 		echo '</div>';
 		echo '</div>';
+	}
+
+	/**
+	 * Every client for the app step: the popular ones first, then the rest.
+	 *
+	 * @return array<int, array{id: string, label: string, hint: string, url: string, popular: bool}>
+	 */
+	private function apps(): array {
+		$labels = array();
+		$oauth  = array();
+		foreach ( ( new Client_Registry() )->all() as $id => $client ) {
+			$labels[ $id ] = (string) $client->get_label();
+			$oauth[ $id ]  = $client->supports( 'oauth' );
+		}
+
+		$hints = array(
+			'prompt' => __( 'Paste one message into the app', 'smarto-smart-mcp' ),
+			'oauth'  => __( 'Sign in through the browser', 'smarto-smart-mcp' ),
+			'config' => __( 'Add a short setup to the app', 'smarto-smart-mcp' ),
+		);
+
+		$out = array();
+		foreach ( self::POPULAR_APPS as $id => $how ) {
+			if ( isset( $labels[ $id ] ) ) {
+				$out[] = $this->app_row( $id, $labels[ $id ], $hints[ $how ], true );
+			}
+		}
+		foreach ( $labels as $id => $label ) {
+			if ( ! isset( self::POPULAR_APPS[ $id ] ) ) {
+				$out[] = $this->app_row( $id, $label, $oauth[ $id ] ? $hints['oauth'] : $hints['config'], false );
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * One app card: opens that app's guide on the Connections page.
+	 *
+	 * @param string $id      Client id.
+	 * @param string $label   App name.
+	 * @param string $hint    One line on how it connects.
+	 * @param bool   $popular Shown without "Show all".
+	 * @return array{id: string, label: string, hint: string, url: string, popular: bool}
+	 */
+	private function app_row( string $id, string $label, string $hint, bool $popular ): array {
+		return array(
+			'id'      => $id,
+			'label'   => $label,
+			'hint'    => $hint,
+			'url'     => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT . '&client=' . rawurlencode( $id ) ),
+			'popular' => $popular,
+		);
 	}
 
 	/**
@@ -129,11 +185,9 @@ class Onboarding_Page {
 	 */
 	private function render_progress(): void {
 		$steps = array(
-			__( 'Welcome', 'smarto-smart-mcp' ),
-			__( 'AI', 'smarto-smart-mcp' ),
-			__( 'Permissions', 'smarto-smart-mcp' ),
-			__( 'Apps', 'smarto-smart-mcp' ),
-			__( 'Done', 'smarto-smart-mcp' ),
+			__( 'Choose', 'smarto-smart-mcp' ),
+			__( 'Add to your app', 'smarto-smart-mcp' ),
+			__( 'Check', 'smarto-smart-mcp' ),
 		);
 
 		echo '<nav class="smcp-onboarding-progress" aria-label="' . esc_attr__( 'Setup progress', 'smarto-smart-mcp' ) . '">';
@@ -163,36 +217,33 @@ class Onboarding_Page {
 	}
 
 	/**
-	 * Step 1: what Smart MCP does and where it works.
-	 */
-	private function render_step_welcome(): void {
-		echo '<section class="smcp-onboarding-step is-active" data-step="1" role="tabpanel">';
-		echo '<div class="smcp-onboarding-hero">';
-		echo '<h2>' . esc_html__( 'Let AI work on your site, safely', 'smarto-smart-mcp' ) . '</h2>';
-		echo '<p>' . esc_html__( 'Ask in plain language to write posts, edit pages, design with Elementor, Divi or the block editor, manage media, comments and store content, and change the settings of your other plugins. You decide what runs without asking, and every action is recorded in the Audit Log.', 'smarto-smart-mcp' ) . '</p>';
-		echo '</div>';
-
-		$places = array(
-			array( __( 'Chat page', 'smarto-smart-mcp' ), __( 'Chat with your site right here in WordPress, using your own AI provider key.', 'smarto-smart-mcp' ) ),
-			array( __( 'Claude, ChatGPT and other apps', 'smarto-smart-mcp' ), __( 'Connect the AI apps you already use. They bring their own AI.', 'smarto-smart-mcp' ) ),
-			array( __( 'Telegram', 'smarto-smart-mcp' ), __( 'Talk to your site from your phone through your own private bot.', 'smarto-smart-mcp' ) ),
-		);
-		echo '<ul class="smcp-ob-places">';
-		foreach ( $places as $place ) {
-			echo '<li><strong>' . esc_html( $place[0] ) . '</strong><span>' . esc_html( $place[1] ) . '</span></li>';
-		}
-		echo '</ul>';
-		echo '</section>';
-	}
-
-	/**
-	 * Step 2: AI provider, key and model for the Chat page and Telegram.
+	 * Step 1: how you will use Smart MCP, and the AI for Chat when needed.
 	 *
 	 * @param array<string, string> $providers Provider id => label.
 	 */
-	private function render_step_ai( array $providers ): void {
-		echo '<section class="smcp-onboarding-step" data-step="2" role="tabpanel" hidden>';
-		$this->heading( __( 'Choose the AI for the Chat page', 'smarto-smart-mcp' ), __( 'The Chat page and your Telegram bot use this AI. Only connecting Claude or ChatGPT? You can skip this step, they bring their own AI.', 'smarto-smart-mcp' ) );
+	private function render_step_choose( array $providers ): void {
+		echo '<section class="smcp-onboarding-step is-active" data-step="1" role="tabpanel">';
+		$this->heading( __( 'How do you want to use Smart MCP?', 'smarto-smart-mcp' ), __( 'You can change this any time. Pick what you want to start with.', 'smarto-smart-mcp' ) );
+
+		$modes = array(
+			'app'  => array( __( 'Connect an AI app', 'smarto-smart-mcp' ), __( 'Use Claude, ChatGPT, Cursor and other apps you already have. They bring their own AI.', 'smarto-smart-mcp' ) ),
+			'chat' => array( __( 'Chat inside WordPress', 'smarto-smart-mcp' ), __( 'Talk to your site on the Chat page. Needs an API key from an AI provider.', 'smarto-smart-mcp' ) ),
+			'both' => array( __( 'Both', 'smarto-smart-mcp' ), __( 'Connect an app and use the Chat page.', 'smarto-smart-mcp' ) ),
+		);
+
+		echo '<div class="smcp-choice-grid" role="radiogroup" aria-label="' . esc_attr__( 'How you will use Smart MCP', 'smarto-smart-mcp' ) . '">';
+		foreach ( $modes as $value => $mode ) {
+			echo '<button type="button" class="smcp-choice-card" data-mode="' . esc_attr( $value ) . '" role="radio" aria-checked="false">';
+			echo '<span class="smcp-choice-title">' . esc_html( $mode[0] ) . '</span>';
+			echo '<span class="smcp-choice-desc">' . esc_html( $mode[1] ) . '</span>';
+			echo '<span class="smcp-choice-check" aria-hidden="true"></span>';
+			echo '</button>';
+		}
+		echo '</div>';
+
+		echo '<div class="smcp-ob-chatpanel" id="smcp-setup-chat-panel" hidden>';
+		echo '<h3>' . esc_html__( 'Choose the AI for the Chat page', 'smarto-smart-mcp' ) . '</h3>';
+		echo '<p class="description">' . esc_html__( 'The Chat page and your Telegram bot use this AI.', 'smarto-smart-mcp' ) . '</p>';
 
 		echo '<div class="smcp-choice-grid" role="radiogroup" aria-label="' . esc_attr__( 'AI provider', 'smarto-smart-mcp' ) . '">';
 		foreach ( $providers as $id => $label ) {
@@ -227,129 +278,71 @@ class Onboarding_Page {
 		echo '</div>';
 
 		echo '<p class="smcp-status" id="smcp-onboarding-provider-status" role="status" aria-live="polite"></p>';
-		echo '</section>';
-	}
-
-	/**
-	 * Step 3: permission policy and critical tools.
-	 */
-	private function render_step_permissions(): void {
-		$policies = array(
-			'full_control' => array( __( 'Full control', 'smarto-smart-mcp' ), __( 'Everything runs without asking. Best for personal sites.', 'smarto-smart-mcp' ), 'run', 'run' ),
-			'standard'     => array( __( 'Standard', 'smarto-smart-mcp' ), __( 'Everyday changes run; risky actions ask you first.', 'smarto-smart-mcp' ), 'run', 'ask' ),
-			'strict'       => array( __( 'Strict', 'smarto-smart-mcp' ), __( 'Every change asks you first; risky actions are blocked.', 'smarto-smart-mcp' ), 'ask', 'block' ),
-		);
-		$verbs    = array(
-			'run'   => __( 'runs', 'smarto-smart-mcp' ),
-			'ask'   => __( 'asks you', 'smarto-smart-mcp' ),
-			'block' => __( 'blocked', 'smarto-smart-mcp' ),
-		);
-
-		echo '<section class="smcp-onboarding-step" data-step="3" role="tabpanel" hidden>';
-		$this->heading( __( 'How much should the AI ask first?', 'smarto-smart-mcp' ), __( 'Reading is always allowed. When an action needs your OK, you get Approve and Deny buttons right in the Chat page or in Telegram.', 'smarto-smart-mcp' ) );
-
-		echo '<div class="smcp-choice-grid" role="radiogroup" aria-label="' . esc_attr__( 'Permission policy', 'smarto-smart-mcp' ) . '">';
-		foreach ( $policies as $value => $p ) {
-			echo '<button type="button" class="smcp-choice-card smcp-policy-card" data-policy="' . esc_attr( $value ) . '" role="radio" aria-checked="false">';
-			echo '<span class="smcp-choice-title">' . esc_html( $p[0] ) . '</span>';
-			echo '<span class="smcp-choice-desc">' . esc_html( $p[1] ) . '</span>';
-			echo '<span class="smcp-ob-rules">';
-			echo '<span class="smcp-ob-rule is-' . esc_attr( $p[2] ) . '">' . esc_html__( 'Changes:', 'smarto-smart-mcp' ) . ' ' . esc_html( $verbs[ $p[2] ] ) . '</span>';
-			echo '<span class="smcp-ob-rule is-' . esc_attr( $p[3] ) . '">' . esc_html__( 'Risky:', 'smarto-smart-mcp' ) . ' ' . esc_html( $verbs[ $p[3] ] ) . '</span>';
-			echo '</span>';
-			echo '<span class="smcp-choice-check" aria-hidden="true"></span>';
-			echo '</button>';
-		}
-		echo '</div>';
-
-		echo '<div class="smcp-toggle-group">';
-		$this->render_toggle( 'smcp-onboarding-allow-critical', __( 'Critical tools', 'smarto-smart-mcp' ), __( 'The most powerful tools, added by extensions such as Smart MCP Pro. Leave off unless you need them.', 'smarto-smart-mcp' ) );
 		echo '</div>';
 		echo '</section>';
 	}
 
 	/**
-	 * Step 4: other places to use Smart MCP.
+	 * Step 2: pick the app; its guide opens on the Connections page in a new tab.
+	 *
+	 * @param array<int, array{id: string, label: string, hint: string, url: string, popular: bool}> $apps Apps.
 	 */
-	private function render_step_more(): void {
-		echo '<section class="smcp-onboarding-step" data-step="4" role="tabpanel" hidden>';
-		$this->heading( __( 'Use it from your AI apps (optional)', 'smarto-smart-mcp' ), __( 'Only for apps that bring their own AI, like Claude Desktop or ChatGPT. The AI you chose in step 2 already works on the Chat page and needs nothing here. Pick an app and the Connect page opens with it ready.', 'smarto-smart-mcp' ) );
+	private function render_step_apps( array $apps ): void {
+		echo '<section class="smcp-onboarding-step" data-step="2" role="tabpanel" hidden>';
+		$this->heading( __( 'Add this site to your app', 'smarto-smart-mcp' ), __( 'Pick your app. Its steps open in a new tab, with a link or a message ready to copy. Come back here when you are done.', 'smarto-smart-mcp' ) );
 
-		$hints  = array(
-			'prompt' => __( 'Paste one message into the app', 'smarto-smart-mcp' ),
-			'oauth'  => __( 'Sign in through the browser', 'smarto-smart-mcp' ),
-		);
-		$labels = array();
-		foreach ( ( new Client_Registry() )->all() as $id => $client ) {
-			$labels[ $id ] = (string) $client->get_label();
-		}
-
-		echo '<div class="smcp-ob-appgrid">';
-		foreach ( self::APPS as $id => $how ) {
-			if ( ! isset( $labels[ $id ] ) ) {
-				continue;
-			}
-			$initial = strtoupper( substr( (string) preg_replace( '/[^a-z]/i', '', $labels[ $id ] ), 0, 1 ) );
-			echo '<a class="smcp-ob-appcard" href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT . '&client=' . $id ) ) . '">';
+		echo '<div class="smcp-ob-appgrid" id="smcp-setup-apps">';
+		foreach ( $apps as $app ) {
+			$initial = strtoupper( substr( (string) preg_replace( '/[^a-z]/i', '', $app['label'] ), 0, 1 ) );
+			echo '<a class="smcp-ob-appcard' . ( $app['popular'] ? '' : ' is-extra' ) . '" href="' . esc_url( $app['url'] ) . '" target="_blank" rel="noopener"' . ( $app['popular'] ? '' : ' hidden' ) . '>';
 			echo '<span class="smcp-ob-appcard-icon" aria-hidden="true">' . esc_html( $initial ) . '</span>';
-			echo '<span class="smcp-ob-appcard-text"><strong>' . esc_html( $labels[ $id ] ) . '</strong><span>' . esc_html( $hints[ $how ] ) . '</span></span>';
+			echo '<span class="smcp-ob-appcard-text"><strong>' . esc_html( $app['label'] ) . '</strong><span>' . esc_html( $app['hint'] ) . '</span></span>';
 			echo '</a>';
 		}
 		echo '</div>';
-		echo '<p class="smcp-ob-more-apps"><a href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT ) ) . '">' . esc_html__( 'Other apps: VS Code, GitHub Copilot, Antigravity, Windsurf and more', 'smarto-smart-mcp' ) . '</a></p>';
-
-		echo '<div class="smcp-ob-apps">';
-
-		echo '<div class="smcp-ob-app">';
-		echo '<div class="smcp-ob-app-text"><strong>' . esc_html__( 'Telegram bot', 'smarto-smart-mcp' ) . '</strong>';
-		echo '<span>' . esc_html__( 'Create a bot, paste its token and link your chat. Only your chat can use it.', 'smarto-smart-mcp' ) . '</span></div>';
-		echo '<a class="button" href="' . esc_url( admin_url( 'admin.php?page=smart-mcp-telegram' ) ) . '">' . esc_html__( 'Set up Telegram', 'smarto-smart-mcp' ) . '</a>';
-		echo '</div>';
-
-		echo '</div>';
+		echo '<p class="smcp-ob-more-apps"><button type="button" class="button-link" id="smcp-setup-toggle-apps" aria-expanded="false">' . esc_html__( 'Show all apps', 'smarto-smart-mcp' ) . '</button></p>';
+		echo '<p class="description">' . esc_html__( 'Opened your app\'s steps and added the site? Choose Continue and we will wait for its first message.', 'smarto-smart-mcp' ) . '</p>';
 		echo '</section>';
 	}
 
 	/**
-	 * Step 5: summary and next steps.
+	 * Step 3: wait for the first call, then show prompts to try.
 	 */
-	private function render_step_done(): void {
-		echo '<section class="smcp-onboarding-step" data-step="5" role="tabpanel" hidden>';
-		$this->heading( __( 'You are all set', 'smarto-smart-mcp' ), __( 'Here is how Smart MCP is set up. Change anything later under AI Providers, Settings, Connect and Telegram Bot.', 'smarto-smart-mcp' ) );
-		echo '<ul class="smcp-onboarding-summary" id="smcp-onboarding-summary"></ul>';
-		echo '<div class="smcp-onboarding-success hidden" id="smcp-onboarding-success">';
-		echo '<span class="smcp-onboarding-check" aria-hidden="true"></span>';
-		echo '<h3>' . esc_html__( 'Setup complete', 'smarto-smart-mcp' ) . '</h3>';
-		echo '<p>' . esc_html__( 'Try one of these. It opens the Chat page with the request typed in, ready to send.', 'smarto-smart-mcp' ) . '</p>';
+	private function render_step_check(): void {
+		echo '<section class="smcp-onboarding-step" data-step="3" role="tabpanel" hidden>';
+		$this->heading( __( 'Check that it works', 'smarto-smart-mcp' ), __( 'Smart MCP is ready. Here is a quick check, and a few things to try.', 'smarto-smart-mcp' ) );
+
+		echo '<div class="smcp-ob-wait" id="smcp-setup-wait" hidden>';
+		echo '<div class="smcp-ob-wait-status" role="status" aria-live="polite">';
+		echo '<span class="smcp-ob-pulse" id="smcp-setup-pulse" aria-hidden="true"></span>';
+		echo '<div><strong id="smcp-setup-wait-title"></strong><span id="smcp-setup-wait-note"></span></div>';
+		echo '</div>';
+		echo '<button type="button" class="button" id="smcp-setup-recheck" hidden>' . esc_html__( 'Check again', 'smarto-smart-mcp' ) . '</button>';
+		echo '</div>';
+
+		echo '<div class="smcp-ob-try" id="smcp-setup-try" hidden>';
+		echo '<h3>' . esc_html__( 'Try these first', 'smarto-smart-mcp' ) . '</h3>';
 		$asks = array(
 			__( 'Give me a quick overview of my site: pages, posts, plugins and anything that needs attention.', 'smarto-smart-mcp' ),
 			__( 'Draft a short blog post about our opening hours and save it as a draft.', 'smarto-smart-mcp' ),
 			__( 'Which plugins and themes have updates waiting?', 'smarto-smart-mcp' ),
 			__( 'Check my latest posts for missing featured images and alt text.', 'smarto-smart-mcp' ),
 		);
-		echo '<ul class="smcp-ob-asks">';
+		echo '<ul class="smcp-ob-prompts">';
 		foreach ( $asks as $ask ) {
-			echo '<li><a href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CHAT . '&ask=' . rawurlencode( $ask ) ) ) . '">' . esc_html( $ask ) . '</a></li>';
+			echo '<li><span>' . esc_html( $ask ) . '</span>';
+			echo '<button type="button" class="button smcp-ob-copy" data-copy="' . esc_attr( $ask ) . '">' . esc_html__( 'Copy', 'smarto-smart-mcp' ) . '</button>';
+			echo '<a class="smcp-ob-chat-link" hidden href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CHAT . '&ask=' . rawurlencode( $ask ) ) ) . '">' . esc_html__( 'Ask in Chat', 'smarto-smart-mcp' ) . '</a></li>';
 		}
 		echo '</ul>';
-		echo '<div class="smcp-ob-next">';
-		echo '<a class="button button-primary button-hero" href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CHAT ) ) . '">' . esc_html__( 'Open the Chat page', 'smarto-smart-mcp' ) . '</a>';
-		echo '<a class="button button-hero" href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT ) ) . '">' . esc_html__( 'Connect an AI app', 'smarto-smart-mcp' ) . '</a>';
 		echo '</div>';
-		echo '</div>';
-		echo '</section>';
-	}
 
-	/**
-	 * Whether any registered tool is critical, so the toggle means something.
-	 */
-	private static function has_critical_tools(): bool {
-		foreach ( \SmartMCP\Tools\Tool_Registry::get_instance()->all() as $tool ) {
-			if ( \SmartMCP\Tools\Tool_Interface::RISK_CRITICAL === $tool->get_risk_level() ) {
-				return true;
-			}
-		}
-		return false;
+		echo '<p class="smcp-ob-more">';
+		echo esc_html__( 'Also:', 'smarto-smart-mcp' ) . ' ';
+		echo '<a href="' . esc_url( admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_TOOLS ) ) . '">' . esc_html__( 'Choose what the AI may do', 'smarto-smart-mcp' ) . '</a>';
+		echo ' &middot; <a href="' . esc_url( Settings_Page::tab_url( 'telegram' ) ) . '">' . esc_html__( 'Set up Telegram', 'smarto-smart-mcp' ) . '</a>';
+		echo '</p>';
+		echo '</section>';
 	}
 
 	/**
@@ -365,35 +358,13 @@ class Onboarding_Page {
 	}
 
 	/**
-	 * Switch-style toggle row.
-	 *
-	 * @param string $id    Checkbox id.
-	 * @param string $label Toggle label.
-	 * @param string $sub   Optional sub-label.
-	 */
-	private function render_toggle( string $id, string $label, string $sub = '' ): void {
-		echo '<div class="smcp-toggle-row">';
-		echo '<div class="smcp-toggle-info">';
-		echo '<label class="smcp-toggle-label" for="' . esc_attr( $id ) . '">' . esc_html( $label ) . '</label>';
-		if ( '' !== $sub ) {
-			echo '<span class="smcp-toggle-sub">' . esc_html( $sub ) . '</span>';
-		}
-		echo '</div>';
-		echo '<label class="smcp-switch">';
-		echo '<input type="checkbox" id="' . esc_attr( $id ) . '" value="1">';
-		echo '<span class="smcp-slider"></span>';
-		echo '</label>';
-		echo '</div>';
-	}
-
-	/**
 	 * Navigation footer.
 	 */
 	private function render_nav(): void {
 		echo '<footer class="smcp-onboarding-nav">';
 		echo '<div>';
 		echo '<button type="button" class="button" id="smcp-onboarding-back" hidden>' . esc_html__( 'Back', 'smarto-smart-mcp' ) . '</button>';
-		echo '<button type="button" class="button-link" id="smcp-onboarding-skip" hidden>' . esc_html__( 'Skip this step', 'smarto-smart-mcp' ) . '</button>';
+		echo '<button type="button" class="button-link" id="smcp-onboarding-skip">' . esc_html__( 'Skip for now', 'smarto-smart-mcp' ) . '</button>';
 		echo '</div>';
 		echo '<span class="smcp-save-status" id="smcp-onboarding-save-status" role="status" aria-live="polite"></span>';
 		echo '<button type="button" class="button button-primary button-hero" id="smcp-onboarding-continue">' . esc_html__( 'Continue', 'smarto-smart-mcp' ) . '</button>';

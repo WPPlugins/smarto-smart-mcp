@@ -424,7 +424,12 @@ class Elementor_Query_Tool extends Abstract_Tool {
 			$json = Elementor_Data::encode( $sanitized );
 
 			if ( ! is_wp_error( $json ) ) {
-				update_post_meta( $page_id, '_elementor_data', wp_slash( $json ) );
+				// Existing content repaired in place, not written by the AI: keep it as it is.
+				\SmartMCP\Services\Elementor_Sanitizer::without(
+					static function () use ( $page_id, $json ): void {
+						update_post_meta( $page_id, '_elementor_data', wp_slash( $json ) );
+					}
+				);
 
 				try {
 					\Elementor\Plugin::$instance->files_manager->clear_cache();

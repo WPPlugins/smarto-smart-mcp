@@ -44,6 +44,13 @@ class Permission_Checker {
 	public const BLOCK = 'block';
 
 	/**
+	 * Message for a tool the connection serving the request may not use.
+	 */
+	public static function connection_blocked_message(): string {
+		return __( 'This connection is not allowed to use this tool. An administrator can change it on Smart MCP > Connections.', 'smarto-smart-mcp' );
+	}
+
+	/**
  * Evaluate whether a tool call may proceed.
  *
  * @param Tool_Interface       $tool         Tool being called.
@@ -54,9 +61,11 @@ class Permission_Checker {
  *                                              null = use global setting.
  * @param bool|null            $critical_override Optional allow_critical override.
  *                                                null = use global setting.
+ * @param bool                 $approved     True when a person already approved this exact call;
+ *                                           the Tools page off and ask choices are skipped.
  * @return array<string, mixed> { status, reason }.
  */
-public function check( Tool_Interface $tool, array $args, WP_User $user, ?string $policy_override = null, ?bool $critical_override = null ): array {
+public function check( Tool_Interface $tool, array $args, WP_User $user, ?string $policy_override = null, ?bool $critical_override = null, bool $approved = false ): array {
 	// Capability gate — never bypassable.
 	if ( ! user_can( $user, $tool->get_required_permission() ) ) {
 		return array(
@@ -80,8 +89,37 @@ public function check( Tool_Interface $tool, array $args, WP_User $user, ?string
 		);
 	}
 
+		// Switched off on the Tools page for this channel.
+		$channel = \SmartMCP\Tools\Tool_Registry::get_instance()->get_channel();
+		$choices = ! $approved && ! $tool->is_internal();
+		if ( $choices && Tool_Policy::is_off( $channel, $tool->get_name() ) ) {
+			return array(
+				'status' => self::BLOCK,
+				'reason' => __( 'This tool is switched off for this channel on Smart MCP > Tools.', 'smarto-smart-mcp' ),
+			);
+		}
+
+		// Not allowed for the connection (API key or browser sign-in) serving this MCP request.
+		$connection = Connection_Access::current();
+		if ( ! $approved && 'external' === $channel && '' !== $connection && ! Connection_Access::allows( $connection, $tool ) ) {
+			return array(
+				'status' => self::BLOCK,
+				'reason' => self::connection_blocked_message(),
+			);
+		}
+
 		// Low risk is always allowed.
 		if ( Tool_Interface::RISK_LOW === $risk ) {
+			return array( 'status' => self::ALLOW );
+		}
+
+		// An Ask first choice from the Tools page wins over the policy for this tool.
+		$ask = $choices ? Tool_Policy::ask( $channel, $tool->get_name() ) : null;
+		if ( true === $ask ) {
+			return array( 'status' => self::REQUIRES_APPROVAL );
+		}
+		// Allow never lifts the Strict block on high-risk tools.
+		if ( false === $ask && ! ( 'strict' === $policy && Tool_Interface::RISK_MEDIUM !== $risk ) ) {
 			return array( 'status' => self::ALLOW );
 		}
 

@@ -1,6 +1,6 @@
 <?php
 /**
- * Abstract channel — shared AI dispatch, permission, and audit pipeline.
+ * Abstract channel: shared AI dispatch, permission, and audit pipeline.
  *
  * Every channel implementation extends this to reuse the full tool-calling
  * loop, permission checking, approval handling, and audit logging.
@@ -145,7 +145,7 @@ abstract class Abstract_Channel implements Channel_Interface {
 			}
 		}
 		if ( 0 === $conversation_id ) {
-			$conversation_id = (int) $repo->create_conversation( (int) $wp_user->ID, mb_substr( $text, 0, 60 ) );
+			$conversation_id = (int) $repo->create_conversation( (int) $wp_user->ID, sanitize_text_field( mb_substr( $text, 0, 60 ) ) );
 		}
 		$repo->add_message( $conversation_id, 'user', $text );
 
@@ -360,11 +360,12 @@ abstract class Abstract_Channel implements Channel_Interface {
 				continue;
 			}
 
-			$decision = $checker->check(
+			$policy_override = $this->get_permission_policy_override();
+			$decision        = $checker->check(
 				$tool,
 				$args,
 				$wp_user,
-				$this->get_permission_policy_override(),
+				'' === $policy_override ? null : $policy_override,
 				$this->get_allow_critical_override()
 			);
 
@@ -567,6 +568,7 @@ abstract class Abstract_Channel implements Channel_Interface {
 				'- After completing an action, confirm what you did in 1-2 sentences.',
 				'- If a tool was blocked or needs approval, say so briefly.',
 				'- Do not run redundant checks or repeat the same tool call.',
+				'- Before you act, check the "When to ask first" cases below; if one applies, ask and change nothing in that reply.',
 			)
 		) . "\n\n" . \SmartMCP\Rest\Rest_Chat_Controller::style_rules();
 

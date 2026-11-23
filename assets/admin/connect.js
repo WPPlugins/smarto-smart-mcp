@@ -224,41 +224,54 @@
 
 	// --- Tabs ---
 
-	var TAB_KEY = 'smartmcp:connect:tab';
-
+	// Sections are real links (?view=). Every section is already on the page, so
+	// switching is instant; the address follows so Back and bookmarks work.
 	function showTab( id, remember ) {
 		var tab = el( 'smcp-cx-tab-' + id );
 		if ( ! tab ) { return; }
-		document.querySelectorAll( '.smcp-cx-tab' ).forEach( function ( t ) {
+		if ( tab.classList.contains( 'is-active' ) ) { remember = false; }
+		document.querySelectorAll( '.smcp-cx-navlink' ).forEach( function ( t ) {
 			var on = t === tab;
-			t.setAttribute( 'aria-selected', on ? 'true' : 'false' );
-			t.tabIndex = on ? 0 : -1;
+			t.classList.toggle( 'is-active', on );
+			if ( on ) {
+				t.setAttribute( 'aria-current', 'page' );
+			} else {
+				t.removeAttribute( 'aria-current' );
+			}
 			el( t.getAttribute( 'aria-controls' ) ).hidden = ! on;
 		} );
 		if ( remember ) {
-			try { window.localStorage.setItem( TAB_KEY, id ); } catch ( e ) { /* storage may be blocked */ }
+			var params = new URLSearchParams( window.location.search );
+			params.set( 'view', id );
+			try { window.history.pushState( { view: id }, '', window.location.pathname + '?' + params.toString() ); } catch ( e ) { /* ignore */ }
 		}
 	}
 
-	// Open the tab that holds an element (links, redirects after saving).
+	// Open the section that holds an element (links, redirects after saving).
 	function showTabFor( target ) {
 		var panel = target && target.closest ? target.closest( '.smcp-cx-panel' ) : null;
 		if ( panel ) { showTab( panel.id.replace( 'smcp-cx-panel-', '' ), false ); }
 	}
 
 	document.addEventListener( 'click', function ( e ) {
-		var tab = e.target.closest( '.smcp-cx-tab' );
-		if ( tab ) { showTab( tab.id.replace( 'smcp-cx-tab-', '' ), true ); }
+		var link = e.target.closest( '.smcp-cx-navlink, .smcp-cx-go-view' );
+		// Let Ctrl/Cmd/middle click open the section in a new tab.
+		if ( ! link || e.defaultPrevented || 0 !== e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey ) { return; }
+		e.preventDefault();
+		showTab( link.getAttribute( 'data-view' ), true );
+		if ( link.classList.contains( 'smcp-cx-go-view' ) ) {
+			el( 'smcp-cx-tab-' + link.getAttribute( 'data-view' ) ).focus();
+		}
 	} );
 
-	document.addEventListener( 'keydown', function ( e ) {
-		var tab = e.target.closest ? e.target.closest( '.smcp-cx-tab' ) : null;
-		if ( ! tab || ( 'ArrowRight' !== e.key && 'ArrowLeft' !== e.key ) ) { return; }
-		var tabs = Array.prototype.slice.call( document.querySelectorAll( '.smcp-cx-tab' ) );
-		var next = tabs[ ( tabs.indexOf( tab ) + ( 'ArrowRight' === e.key ? 1 : tabs.length - 1 ) ) % tabs.length ];
-		showTab( next.id.replace( 'smcp-cx-tab-', '' ), true );
-		next.focus();
-		e.preventDefault();
+	// Remember the section the page opened on, so Back can return to it.
+	var firstTab = document.querySelector( '.smcp-cx-navlink.is-active' );
+	var firstView = firstTab ? firstTab.getAttribute( 'data-view' ) : '';
+	try { window.history.replaceState( { view: firstView }, '' ); } catch ( e ) { /* ignore */ }
+
+	window.addEventListener( 'popstate', function ( e ) {
+		var view = ( e.state && e.state.view ) || new URLSearchParams( window.location.search ).get( 'view' ) || firstView;
+		if ( view ) { showTab( view, false ); }
 	} );
 
 	( function initTabs() {
@@ -266,11 +279,7 @@
 		if ( hashTarget && hashTarget.closest( '.smcp-cx-panel' ) ) {
 			showTabFor( hashTarget );
 			hashTarget.scrollIntoView();
-			return;
 		}
-		var saved = '';
-		try { saved = window.localStorage.getItem( TAB_KEY ) || ''; } catch ( e ) { saved = ''; }
-		if ( saved ) { showTab( saved, false ); }
 	}() );
 
 	window.smartMcpShowTab = showTab;
@@ -352,7 +361,7 @@
 		renderSetup();
 		renderCheckIdle();
 		if ( ! quiet ) {
-			showTab( 'connect', false );
+			showTab( 'connect', true );
 			el( 'smcp-cx-step-setup' ).scrollIntoView( { behavior: 'smooth', block: 'start' } );
 		}
 	}
@@ -744,11 +753,13 @@
 
 	// --- Connected apps ---
 
-	function renderKeys( keys ) {
+	// res: the full response, when there is one. connections.js draws the lists when it is loaded.
+	function renderKeys( keys, res ) {
 		lastKeys = keys || [];
 		syncShownKeys( lastKeys );
 		var box = el( 'smcp-cx-keys' );
 		keyNames = {};
+		var handOver = window.smcpConnections && 'function' === typeof window.smcpConnections.render;
 
 		// Keys by app, then browser sign-ins by app name.
 		var groups = [];
@@ -770,6 +781,12 @@
 		var total = lastKeys.length + lastOauth.length;
 		var tab = el( 'smcp-cx-tab-apps' );
 		if ( tab ) { tab.textContent = total ? fmt( T.tabAppsCount, total ) : T.tabApps; }
+
+		if ( handOver ) {
+			window.smcpConnections.render( res || { keys: lastKeys, oauth: lastOauth } );
+			return;
+		}
+		if ( ! box ) { return; }
 
 		if ( ! total ) {
 			box.innerHTML = '<div class="smcp-cx-empty"><p class="smcp-cx-muted">' + esc( T.noApps ) + '</p><button type="button" class="smcp-btn smcp-btn-primary smcp-cx-go-connect">' + esc( T.connectFirst ) + '</button></div>';
@@ -855,7 +872,9 @@
 	}
 
 	function loadKeys() {
-		api( 'connect/keys' ).then( function ( res ) { lastOauth = res.oauth || []; renderKeys( res.keys ); } ).catch( function () { /* keep the old list */ } );
+		api( 'connect/keys' ).then( function ( res ) { lastOauth = res.oauth || []; renderKeys( res.keys, res ); } ).catch( function ( err ) {
+			if ( window.smcpConnections && window.smcpConnections.fail ) { window.smcpConnections.fail( err ); }
+		} );
 		api( 'connect/activity' ).then( function ( res ) {
 			var events = ( res.events || [] ).slice( 0, 8 );
 			if ( ! events.length ) {
@@ -947,6 +966,12 @@
 			refresh();
 		},
 		refresh: refresh,
+		// connections.js reports list changes here, so the wizard keeps the same keys.
+		lists: function ( res ) {
+			res = res || {};
+			if ( Array.isArray( res.oauth ) ) { lastOauth = res.oauth; }
+			renderKeys( Array.isArray( res.keys ) ? res.keys : lastKeys, res );
+		},
 		state: function () { return state; },
 		api: api,
 		fillValue: fillValue,
@@ -964,7 +989,7 @@
 	// Keys may change in another tab or on another device.
 	document.addEventListener( 'visibilitychange', function () {
 		if ( 'visible' === document.visibilityState ) {
-			api( 'connect/keys' ).then( function ( res ) { lastOauth = res.oauth || []; renderKeys( res.keys ); } ).catch( function () { /* keep the old list */ } );
+			api( 'connect/keys' ).then( function ( res ) { lastOauth = res.oauth || []; renderKeys( res.keys, res ); } ).catch( function () { /* keep the old list */ } );
 		}
 	} );
 
@@ -988,7 +1013,7 @@
 		} );
 	}
 
-	// ?client= (from Getting Started) picks the app; otherwise the last one used.
+	// ?client= (from Set up) picks the app; otherwise the last one used.
 	var params = new URLSearchParams( window.location.search );
 	var asked = params.get( 'client' );
 	if ( asked && appById( asked ) ) {

@@ -117,7 +117,7 @@ class Telegram_Settings {
 		echo '<hr class="wp-header-end">';
 		// Extensions that run long jobs in the background report it here.
 		if ( ! apply_filters( 'smartmcp_telegram_runs_in_background', false ) ) {
-			echo '<p class="description">' . esc_html__( 'Best for everyday tasks, one thing at a time. Very large jobs can hit the time limit for requests from your site. For long jobs, connect Claude, ChatGPT or another AI app on the Smart MCP > Connect page.', 'smarto-smart-mcp' ) . '</p>';
+			echo '<p class="description">' . esc_html__( 'Best for everyday tasks, one thing at a time. Very large jobs can hit the time limit for requests from your site. For long jobs, connect Claude, ChatGPT or another AI app on the Smart MCP > Connections page.', 'smarto-smart-mcp' ) . '</p>';
 			if ( ! Pro_Promo::is_pro_active() ) {
 				echo '<p class="description">' . wp_kses(
 					sprintf(
@@ -614,15 +614,7 @@ class Telegram_Settings {
 		if ( '' !== $detail ) {
 			set_transient( 'smartmcp_telegram_msg_' . get_current_user_id(), $detail, MINUTE_IN_SECONDS );
 		}
-		wp_safe_redirect(
-			add_query_arg(
-				array(
-					'page' => self::PAGE,
-					'tg'   => $status,
-				),
-				admin_url( 'admin.php' )
-			)
-		);
+		wp_safe_redirect( add_query_arg( 'tg', $status, Settings_Page::tab_url( 'telegram' ) ) );
 		exit;
 	}
 
@@ -631,7 +623,8 @@ class Telegram_Settings {
 	 */
 	public function admin_notices(): void {
 		$screen = get_current_screen();
-		if ( ! $screen || 'smart-mcp_page_' . self::PAGE !== $screen->id ) {
+		$on_tab = $screen && 'smart-mcp_page_' . Smart_MCP_Admin::SLUG_SETTINGS === $screen->id && 'telegram' === Settings_Page::current_tab();
+		if ( ! $screen || ( 'smart-mcp_page_' . self::PAGE !== $screen->id && ! $on_tab ) ) {
 			return;
 		}
 

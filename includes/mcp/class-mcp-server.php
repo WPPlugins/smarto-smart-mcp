@@ -9,7 +9,9 @@ namespace SmartMCP\Mcp;
 
 use SmartMCP\Audit\Audit_Logger;
 use SmartMCP\Permissions\Approval_Manager;
+use SmartMCP\Permissions\Connection_Access;
 use SmartMCP\Permissions\Permission_Checker;
+use SmartMCP\Permissions\Tool_Policy;
 use SmartMCP\Services\Change_Tracker;
 use SmartMCP\Services\Elementor_Classes;
 use SmartMCP\Services\Elementor_Discovery;
@@ -227,6 +229,22 @@ class Mcp_Server {
 	}
 
 	/**
+	 * Whether the connection serving this request is why a tool is unavailable:
+	 * the Tools page did not switch it off, but the connection's access does
+	 * not allow it.
+	 *
+	 * @param \SmartMCP\Tools\Tool_Interface $tool    Tool.
+	 * @param string                          $channel Channel.
+	 */
+	private static function connection_blocks( \SmartMCP\Tools\Tool_Interface $tool, string $channel ): bool {
+		$connection = Connection_Access::current();
+		return 'external' === $channel
+			&& '' !== $connection
+			&& ( $tool->is_internal() || ! Tool_Policy::is_off( $channel, $tool->get_name() ) )
+			&& ! Connection_Access::allows( $connection, $tool );
+	}
+
+	/**
 	 * Call a tool through the permission + audit pipeline.
 	 *
 	 * @param array<string, mixed> $params Parameters (name, arguments).
@@ -255,7 +273,9 @@ class Mcp_Server {
 			return array(
 				'error' => array(
 					'code'    => -32000,
-					'message' => __( 'This tool is turned off for AI clients on this site. An administrator can turn it on in Smart MCP > Connect.', 'smarto-smart-mcp' ),
+					'message' => self::connection_blocks( $tool, $registry->get_channel() )
+						? Permission_Checker::connection_blocked_message()
+						: __( 'This tool is turned off for AI apps on this site. An administrator can turn it on in Smart MCP > Tools, or for Smart MCP Pro features in Smart MCP > Connections.', 'smarto-smart-mcp' ),
 				),
 			);
 		}
@@ -392,11 +412,11 @@ class Mcp_Server {
 	public static function capability_hint( \WP_User $user, string $capability ): string {
 		$roles = implode( ', ', array_map( 'ucfirst', (array) $user->roles ) );
 		if ( ! $user->exists() ) {
-			return __( 'No WordPress account is available for AI clients. An administrator can choose or create one under Smart MCP > Connect > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' );
+			return __( 'No WordPress account is available for AI clients. An administrator can choose or create one under Smart MCP > Connections > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' );
 		}
 		return sprintf(
 			/* translators: 1: user display name, 2: role names, 3: capability name. */
-			__( 'Permission denied. AI clients act as the WordPress user "%1$s" (%2$s), who does not have the "%3$s" capability needed for this tool. An administrator can choose an Editor account under Smart MCP > Connect > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' ),
+			__( 'Permission denied. AI clients act as the WordPress user "%1$s" (%2$s), who does not have the "%3$s" capability needed for this tool. An administrator can choose an Editor account under Smart MCP > Connections > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' ),
 			$user->display_name,
 			'' !== $roles ? $roles : __( 'no role', 'smarto-smart-mcp' ),
 			$capability

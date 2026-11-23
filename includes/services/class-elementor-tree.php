@@ -51,7 +51,10 @@ class Elementor_Tree {
 	 * @return true|WP_Error
 	 */
 	public static function save( int $page_id, array $elements ): bool|WP_Error {
-		$valid = Elementor_Data::validate( $elements );
+		// HTML and code widgets already on the page may stay, as long as they are unchanged.
+		$saved = Elementor_Data::decode( get_post_meta( $page_id, '_elementor_data', true ) );
+		$kept  = is_wp_error( $saved ) ? array() : Elementor_Data::blocked_widgets( $saved );
+		$valid = Elementor_Data::validate( $elements, $kept );
 
 		if ( is_wp_error( $valid ) ) {
 			return $valid;
@@ -63,11 +66,40 @@ class Elementor_Tree {
 			return $json;
 		}
 
-		update_post_meta( $page_id, '_elementor_data', wp_slash( $json ) );
+		Elementor_Sanitizer::keeping(
+			$kept,
+			static function () use ( $page_id, $json ): void {
+				update_post_meta( $page_id, '_elementor_data', wp_slash( $json ) );
+			}
+		);
 
+		self::touch_modified( $page_id );
 		self::clear_cache();
 
 		return true;
+	}
+
+	/**
+	 * Mark the page as changed now. Elementor's editor opens a saved autosave instead of the page
+	 * when the autosave is newer than the page's modified time. Writing the page data alone leaves
+	 * that time as it was, so an older unsaved editor copy would hide the AI's change, and saving
+	 * from it would overwrite the change.
+	 *
+	 * @param int $page_id Page ID.
+	 */
+	private static function touch_modified( int $page_id ): void {
+		global $wpdb;
+		$now = current_time( 'mysql' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Only the modified time; wp_update_post() would also run every save hook.
+		$wpdb->update(
+			$wpdb->posts,
+			array(
+				'post_modified'     => $now,
+				'post_modified_gmt' => get_gmt_from_date( $now ),
+			),
+			array( 'ID' => $page_id )
+		);
+		clean_post_cache( $page_id );
 	}
 
 	/**
@@ -419,6 +451,200 @@ class Elementor_Tree {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Read the saved page back and check each element holds the settings that
+	 * were sent. Save filters can drop or change values (unsafe HTML or links,
+	 * values Elementor 4 cannot convert), so only stored data counts as done.
+	 *
+	 * Also flags setting names the element's type does not have (read from
+	 * Elementor's registry, so Elementor Pro and add-on widgets are covered) and
+	 * checks the `style` and `interactions` fields when they were sent.
+	 *
+	 * @param int                                 $page_id     Page ID.
+	 * @param array<string, array<string, mixed>> $expected    Settings sent, by element ID.
+	 * @param array<int, array<string, mixed>>    $before      Tree before the change, for before/after values.
+	 * @param array<string, array<string, mixed>> $node_fields styles and interactions sent, by element ID.
+	 * @return array<string, mixed>
+	 */
+	public static function receipt( int $page_id, array $expected, array $before = array(), array $node_fields = array() ): array {
+		$saved    = self::load( $page_id );
+		$changes  = array();
+		$problems = array();
+
+		if ( is_wp_error( $saved ) ) {
+			$problems[] = __( 'The page could not be read back after saving.', 'smarto-smart-mcp' );
+			$saved      = array();
+		}
+
+		foreach ( array_keys( $node_fields ) as $element_id ) {
+			$expected[ $element_id ] = $expected[ $element_id ] ?? array();
+		}
+
+		foreach ( $expected as $element_id => $settings ) {
+			$element_id = (string) $element_id;
+			$node       = $saved ? self::find( $saved, $element_id ) : null;
+			if ( null !== $node ) {
+				$type     = (string) ( $node['widgetType'] ?? $node['elType'] ?? '' );
+				$problems = array_merge( $problems, self::unknown_settings( $element_id, $type, (array) $settings ), self::check_node_fields( $element_id, $type, $node, (array) ( $node_fields[ $element_id ] ?? array() ) ) );
+			}
+			if ( null === $node ) {
+				if ( $saved ) {
+					/* translators: %s: element ID. */
+					$problems[] = sprintf( __( '%s: element not found after saving.', 'smarto-smart-mcp' ), $element_id );
+				}
+				continue;
+			}
+
+			$old    = $before ? self::find( $before, $element_id ) : null;
+			$stored = is_array( $node['settings'] ?? null ) ? $node['settings'] : array();
+
+			foreach ( (array) $settings as $key => $value ) {
+				$label = $element_id . '.' . $key;
+				if ( ! array_key_exists( $key, $stored ) ) {
+					/* translators: %s: element ID and setting name. */
+					$problems[] = sprintf( __( '%s: not saved (removed as unsafe or invalid).', 'smarto-smart-mcp' ), $label );
+					continue;
+				}
+
+				$after = Elementor_Props::to_plain( $stored[ $key ] );
+				if ( ! self::same( Elementor_Props::to_plain( $value ), $after ) ) {
+					/* translators: 1: element ID and setting name, 2: stored value. */
+					$problems[] = sprintf( __( '%1$s: stored differently, as %2$s.', 'smarto-smart-mcp' ), $label, self::short( $after ) );
+				}
+
+				if ( $before && count( $changes ) < 20 ) {
+					$was = is_array( $old['settings'] ?? null ) && array_key_exists( $key, $old['settings'] ) ? Elementor_Props::to_plain( $old['settings'][ $key ] ) : null;
+					if ( ! self::same( $was, $after ) || ! self::same( $after, $was ) ) {
+						$changes[ $label ] = array(
+							'before' => self::short( $was ),
+							'after'  => self::short( $after ),
+						);
+					}
+				}
+			}
+		}
+
+		$receipt = array( 'verified' => ! $problems );
+		if ( $before ) {
+			$receipt['changes'] = $changes ? $changes : __( 'No stored value changed.', 'smarto-smart-mcp' );
+		}
+		if ( $problems ) {
+			$receipt['problems'] = array_slice( $problems, 0, 15 );
+			$receipt['note']     = __( 'Read back after saving: these settings are not stored as sent. Tell the user which ones did not apply as asked; do not say they were changed.', 'smarto-smart-mcp' );
+		}
+
+		return $receipt;
+	}
+
+	/**
+	 * Setting names the element type does not have. Elementor keeps them in the
+	 * data but never uses them, so the change does nothing on the page.
+	 *
+	 * @param string               $element_id Element ID.
+	 * @param string               $type       Widget type or elType.
+	 * @param array<string, mixed> $settings   Settings sent.
+	 * @return string[]
+	 */
+	private static function unknown_settings( string $element_id, string $type, array $settings ): array {
+		$known = Elementor_Discovery::setting_keys( $type );
+		if ( null === $known ) {
+			return array();
+		}
+		$problems = array();
+		foreach ( array_keys( $settings ) as $key ) {
+			$key = (string) $key;
+			// Common and advanced-tab controls (_margin, _title) and __dynamic__/__globals__ are shared by every element.
+			if ( '' === $key || '_' === $key[0] || isset( $known[ $key ] ) ) {
+				continue;
+			}
+			// Elementor adds per-device copies of responsive controls (align_tablet) only when needed.
+			$base = (string) preg_replace( '/_(mobile_extra|mobile|tablet_extra|tablet|laptop|widescreen)$/', '', $key );
+			if ( $base !== $key && isset( $known[ $base ] ) ) {
+				continue;
+			}
+			/* translators: 1: element ID and setting, 2: widget type. */
+			$problems[] = sprintf( __( '%1$s: "%2$s" has no such setting, so it does nothing on the page. Get the real names with elementor_schema.', 'smarto-smart-mcp' ), $element_id . '.' . $key, $type );
+		}
+		return $problems;
+	}
+
+	/**
+	 * Check the style and interactions fields sent for an element.
+	 *
+	 * @param string               $element_id Element ID.
+	 * @param string               $type       Widget type or elType.
+	 * @param array<string, mixed> $node       Stored node.
+	 * @param array<string, mixed> $fields     styles and interactions sent.
+	 * @return string[]
+	 */
+	private static function check_node_fields( string $element_id, string $type, array $node, array $fields ): array {
+		$problems = array();
+		if ( array_key_exists( 'styles', $fields ) && is_array( $fields['styles'] ) && $fields['styles'] ) {
+			if ( ! str_starts_with( $type, 'e-' ) ) {
+				/* translators: %s: element ID. */
+				$problems[] = sprintf( __( '%s.style: style only works on Elementor 4 elements (e-...). For this element, set the look through its settings, for example the typography and color controls from elementor_schema.', 'smarto-smart-mcp' ), $element_id );
+			} else {
+				$problems = Elementor_Props::check_styles( $fields['styles'], is_array( $node['styles'] ?? null ) ? $node['styles'] : array(), $element_id );
+			}
+		}
+		if ( array_key_exists( 'interactions', $fields ) && ! self::same( $fields['interactions'], $node['interactions'] ?? null ) ) {
+			/* translators: %s: element ID. */
+			$problems[] = sprintf( __( '%s.interactions: not stored as sent.', 'smarto-smart-mcp' ), $element_id );
+		}
+		return $problems;
+	}
+
+	/**
+	 * Whether a stored value holds what was sent. Extra keys Elementor adds are
+	 * fine; scalars compare as text, HTML ignores quote and tag-ending style.
+	 *
+	 * @param mixed $want Value sent.
+	 * @param mixed $got  Value stored.
+	 */
+	private static function same( $want, $got ): bool {
+		if ( is_array( $want ) ) {
+			if ( ! is_array( $got ) ) {
+				return array() === $want && ( null === $got || '' === $got );
+			}
+			foreach ( $want as $key => $value ) {
+				if ( ! self::same( $value, $got[ $key ] ?? null ) ) {
+					return false;
+				}
+			}
+			return true;
+		}
+		if ( is_array( $got ) ) {
+			return ( null === $want || '' === $want ) && array() === $got;
+		}
+		if ( is_bool( $want ) || is_bool( $got ) ) {
+			return (bool) $want === (bool) $got;
+		}
+
+		$want = trim( (string) $want );
+		$got  = trim( (string) $got );
+		if ( $want === $got ) {
+			return true;
+		}
+		if ( false === strpos( $want, '<' ) ) {
+			return false;
+		}
+		$normalize = static fn( string $html ): string => (string) preg_replace( array( '/\s*\/>/', "/'/", '/\s+/' ), array( '>', '"', ' ' ), $html );
+		return $normalize( $want ) === $normalize( $got );
+	}
+
+	/**
+	 * A short readable form of a value for receipts.
+	 *
+	 * @param mixed $value Value.
+	 */
+	private static function short( $value ): string {
+		if ( null === $value ) {
+			return '(not set)';
+		}
+		$text = is_scalar( $value ) ? (string) $value : (string) wp_json_encode( $value );
+		return mb_strlen( $text ) > 160 ? mb_substr( $text, 0, 157 ) . '...' : $text;
 	}
 
 	/**

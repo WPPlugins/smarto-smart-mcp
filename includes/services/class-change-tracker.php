@@ -16,8 +16,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 /**
  * While a tool that changes things runs, the first write to each post in a
- * session saves that post's fields, and the first write to each meta key
- * saves that key's old value. Undo puts them back and moves posts created
+ * session saves that post's fields, and the first write to each meta key or
+ * taxonomy saves its old value. Undo puts them back and moves posts created
  * in the session to the trash.
  *
  * Points live in one non-autoloaded option per post, not in post meta, so
@@ -49,7 +49,8 @@ final class Change_Tracker {
 
 	private const SKIP_META = array( self::META, '_edit_lock', '_edit_last', '_wp_old_slug', '_wp_old_date' );
 
-	private const SKIP_TYPES = array( 'revision', 'customize_changeset', 'oembed_cache', 'user_request', 'smartmcp_skill' );
+	// Orders are put back by Undo_Records, which also covers order items and HPOS.
+	private const SKIP_TYPES = array( 'revision', 'customize_changeset', 'oembed_cache', 'user_request', 'smartmcp_skill', 'shop_order', 'shop_order_refund', 'shop_order_placehold' );
 
 	private const FIELDS = array( 'post_title', 'post_content', 'post_excerpt', 'post_status', 'post_name', 'post_parent', 'menu_order', 'post_password', 'comment_status', 'ping_status', 'post_date', 'post_date_gmt' );
 
@@ -60,6 +61,8 @@ final class Change_Tracker {
 	private static bool $restoring = false;
 
 	private static int $user_id = 0;
+
+	private static string $tool = '';
 
 	private static int $max_id = 0;
 
@@ -93,7 +96,9 @@ final class Change_Tracker {
 		add_filter( 'add_post_metadata', array( self::class, 'before_meta' ), 10, 3 );
 		add_filter( 'delete_post_metadata', array( self::class, 'before_meta' ), 10, 3 );
 		add_action( 'wp_insert_post', array( self::class, 'inserted' ), 10, 3 );
+		add_action( 'set_object_terms', array( self::class, 'after_terms' ), 10, 6 );
 		add_action( 'smartmcp_cleanup_old_conversations', array( self::class, 'cleanup' ) );
+		Undo_Records::register();
 	}
 
 	/**
@@ -108,6 +113,27 @@ final class Change_Tracker {
 	}
 
 	/**
+	 * Session key of the running tool calls, or '' outside a tool run.
+	 */
+	public static function session(): string {
+		return self::$active ? self::$session : '';
+	}
+
+	/**
+	 * Name of the running tool, or '' outside a tool run.
+	 */
+	public static function tool(): string {
+		return self::$active ? self::$tool : '';
+	}
+
+	/**
+	 * Id of the user the running tool acts as, or 0 outside a tool run.
+	 */
+	public static function user_id(): int {
+		return self::$active ? self::$user_id : 0;
+	}
+
+	/**
 	 * Whether a restore is writing right now.
 	 */
 	public static function is_restoring(): bool {
@@ -118,12 +144,14 @@ final class Change_Tracker {
 	 * Start tracking for one tool run.
 	 *
 	 * @param WP_User $user Acting user.
+	 * @param string  $tool Tool name.
 	 */
-	public static function start( WP_User $user ): void {
+	public static function start( WP_User $user, string $tool = '' ): void {
 		global $wpdb;
 
 		self::$active  = true;
 		self::$user_id = (int) $user->ID;
+		self::$tool    = $tool;
 		self::$touched = array();
 		if ( '' === self::$session ) {
 			self::$session = 'u' . $user->ID . '-' . gmdate( 'Ymd' );
@@ -138,6 +166,9 @@ final class Change_Tracker {
 	 * @return int[]
 	 */
 	public static function finish(): array {
+		if ( self::$active ) {
+			Undo_Records::finish();
+		}
 		self::$active = false;
 		return array_keys( self::$touched );
 	}
@@ -170,6 +201,31 @@ final class Change_Tracker {
 	}
 
 	/**
+	 * After a post's terms in one taxonomy were set (categories, tags, product
+	 * type, featured). WordPress passes the old terms here; there is no hook before.
+	 *
+	 * @param int    $object_id  Object id.
+	 * @param array  $terms      Terms sent.
+	 * @param array  $tt_ids     New term taxonomy ids.
+	 * @param string $taxonomy   Taxonomy.
+	 * @param bool   $append     Whether terms were appended.
+	 * @param array  $old_tt_ids Term taxonomy ids before the change.
+	 */
+	public static function after_terms( $object_id, $terms, $tt_ids, $taxonomy, $append, $old_tt_ids ): void {
+		if ( ! self::$active || self::$restoring ) {
+			return;
+		}
+		$old = array();
+		foreach ( (array) $old_tt_ids as $tt_id ) {
+			$term = get_term_by( 'term_taxonomy_id', (int) $tt_id, (string) $taxonomy );
+			if ( $term instanceof \WP_Term ) {
+				$old[] = (int) $term->term_id;
+			}
+		}
+		self::save_terms( (int) $object_id, (string) $taxonomy, $old );
+	}
+
+	/**
 	 * Record posts created during a tool run.
 	 *
 	 * @param int      $post_id Post id.
@@ -195,18 +251,34 @@ final class Change_Tracker {
 	 */
 	public static function sessions( WP_User $user ): array {
 		$out = array();
-		foreach ( self::read_index() as $key => $session ) {
+		$index = self::read_index();
+		foreach ( Undo_Records::sessions() as $key => $session ) {
+			if ( ! isset( $index[ $key ] ) ) {
+				$index[ $key ] = $session + array(
+					'posts'   => array(),
+					'created' => array(),
+				);
+			}
+		}
+		foreach ( $index as $key => $session ) {
+			$key = (string) $key;
 			if ( (int) $session['user'] !== (int) $user->ID && ! user_can( $user, 'manage_options' ) ) {
 				continue;
 			}
-			$out[] = array(
-				'session' => $key,
-				'current' => $key === self::$session,
-				'started' => gmdate( 'Y-m-d H:i', (int) $session['started'] ) . ' UTC',
-				'changed' => self::titles( (array) $session['posts'] ),
-				'created' => self::titles( (array) $session['created'] ),
-				'ts'      => (int) $session['started'],
+			$row = array(
+				'session'   => $key,
+				'current'   => $key === self::$session,
+				'started'   => gmdate( 'Y-m-d H:i', (int) $session['started'] ) . ' UTC',
+				'changed'   => self::titles( (array) $session['posts'] ),
+				'created'   => self::titles( (array) $session['created'] ),
+				'revisions' => count( array_filter( (array) $session['posts'], static fn( $id ) => self::revision_of( (int) $id, $key ) > 0 ) ),
+				'ts'        => (int) $session['started'],
 			);
+			$other = Undo_Records::summary( $key );
+			if ( $other ) {
+				$row['settings_users_orders'] = $other;
+			}
+			$out[] = $row;
 		}
 		usort( $out, static fn( $a, $b ) => array( $b['current'], $b['ts'] ) <=> array( $a['current'], $a['ts'] ) );
 		return array_map(
@@ -221,60 +293,302 @@ final class Change_Tracker {
 	/**
 	 * Undo a session.
 	 *
+	 * restore_point puts back everything Smart MCP saved (fields, custom fields,
+	 * terms, Elementor data). revision restores the WordPress revision saved
+	 * before the first change instead (title, content, excerpt and the Elementor
+	 * design). Either way the current version is saved as a revision first, so
+	 * the undo itself can be reverted from the post's revisions.
+	 *
 	 * @param string  $session Session key; the current one when empty.
 	 * @param WP_User $user    Acting user.
+	 * @param string  $method  restore_point or revision.
 	 * @return array<string, mixed>|\WP_Error
 	 */
-	public static function undo( string $session, WP_User $user ) {
+	public static function undo( string $session, WP_User $user, string $method = 'restore_point' ) {
 		$session = '' === $session ? self::$session : sanitize_key( $session );
 		$index   = self::read_index();
 
-		if ( '' === $session || ! isset( $index[ $session ] ) ) {
+		if ( '' === $session ) {
 			return new \WP_Error( 'smartmcp_undo', __( 'There are no changes to undo for this conversation.', 'smarto-smart-mcp' ) );
+		}
+		if ( ! isset( $index[ $session ] ) ) {
+			$extra = self::merge_extra( Undo_Records::undo( $session, $user ), self::undo_extra( $session, $user ) );
+			if ( ! $extra['restored'] && ! $extra['not_undone'] && ! $extra['kept'] ) {
+				return new \WP_Error( 'smartmcp_undo', __( 'There are no changes to undo for this conversation.', 'smarto-smart-mcp' ) );
+			}
+			return self::with_extra(
+				array(
+					'method'   => $method,
+					'restored' => array(),
+					'trashed'  => array(),
+				),
+				$extra
+			);
 		}
 		$entry = $index[ $session ];
 		if ( (int) $entry['user'] !== (int) $user->ID && ! user_can( $user, 'manage_options' ) ) {
 			return new \WP_Error( 'smartmcp_undo', __( 'You can only undo your own changes.', 'smarto-smart-mcp' ) );
 		}
 
-		$restored = array();
-		$trashed  = array();
-		$skipped  = array();
+		$restored    = array();
+		$trashed     = array();
+		$kept_media  = 0;
+		$left_posts  = array();
+		$left_new    = array();
+		$not_undone  = array();
+		$sync        = array();
+		$redo        = array();
 
 		self::$restoring = true;
 		try {
 			foreach ( (array) $entry['posts'] as $post_id ) {
 				$post_id = (int) $post_id;
-				if ( ! user_can( $user, 'edit_post', $post_id ) ) {
-					$skipped[] = $post_id;
+				if ( ! get_post( $post_id ) ) {
 					continue;
 				}
-				if ( self::restore_post( $post_id, $session ) ) {
+				$label = self::titles( array( $post_id ) )[0];
+				if ( ! user_can( $user, 'edit_post', $post_id ) ) {
+					$left_posts[] = $post_id;
+					/* translators: %s: post title and id. */
+					$not_undone[] = sprintf( __( '%s: you are not allowed to edit it.', 'smarto-smart-mcp' ), $label );
+					continue;
+				}
+
+				$revision = 'revision' === $method ? self::revision_of( $post_id, $session ) : 0;
+				if ( 'revision' === $method && ! $revision ) {
+					$left_posts[] = $post_id;
+					/* translators: %s: post title and id. */
+					$not_undone[] = sprintf( __( '%s: no WordPress revision was saved for it (revisions are off for this content type). Undo it with the restore point method.', 'smarto-smart-mcp' ), $label );
+					continue;
+				}
+
+				$current = self::snapshot( $post_id );
+				$done    = $revision ? self::restore_from_revision( $post_id, $revision, $session ) : self::restore_post( $post_id, $session );
+				if ( $done ) {
 					$restored[] = $post_id;
+					$sync[]     = $post_id;
+					if ( $current ) {
+						/* translators: 1: post title and id, 2: revision id. */
+						$redo[] = sprintf( __( '%1$s: revision %2$d', 'smarto-smart-mcp' ), $label, $current );
+					}
 				}
 			}
 			foreach ( (array) $entry['created'] as $post_id ) {
 				$post_id = (int) $post_id;
-				if ( 'attachment' === get_post_type( $post_id ) ) {
+				$post    = get_post( $post_id );
+				if ( ! $post || 'trash' === $post->post_status ) {
 					continue;
 				}
-				if ( get_post( $post_id ) && user_can( $user, 'delete_post', $post_id ) && wp_trash_post( $post_id ) ) {
-					$trashed[] = $post_id;
+				if ( 'attachment' === $post->post_type ) {
+					++$kept_media;
+					continue;
 				}
+				if ( ! user_can( $user, 'delete_post', $post_id ) || ! wp_trash_post( $post_id ) ) {
+					$left_new[] = $post_id;
+					/* translators: %s: post title and id. */
+					$not_undone[] = sprintf( __( '%s: could not be moved to the trash.', 'smarto-smart-mcp' ), self::titles( array( $post_id ) )[0] );
+					continue;
+				}
+				$trashed[] = $post_id;
+				if ( 'product_variation' === $post->post_type && $post->post_parent ) {
+					$sync[] = (int) $post->post_parent;
+				}
+			}
+			foreach ( array_unique( $sync ) as $post_id ) {
+				self::sync_product( $post_id );
 			}
 		} finally {
 			self::$restoring = false;
 		}
 
-		unset( $index[ $session ] );
+		// Keep what could not be undone, so a later undo can try again.
+		if ( $left_posts || $left_new ) {
+			$index[ $session ]['posts']   = $left_posts;
+			$index[ $session ]['created'] = $left_new;
+		} else {
+			unset( $index[ $session ] );
+		}
 		update_option( self::OPTION, $index, false );
 		Elementor_Tree::clear_cache();
 
-		return array(
+		$result = array(
+			'method'   => $method,
 			'restored' => self::titles( $restored ),
 			'trashed'  => self::titles( $trashed ),
-			'skipped'  => $skipped,
 		);
+		if ( $redo ) {
+			$result['redo_revisions'] = $redo;
+			$result['redo_note']      = __( 'The version before this undo was saved as these WordPress revisions. To bring it back, restore the revision with revision_restore, or from the post\'s Revisions screen.', 'smarto-smart-mcp' );
+		}
+		if ( $kept_media ) {
+			$result['media_kept'] = $kept_media;
+		}
+		if ( $not_undone ) {
+			$result['not_undone'] = $not_undone;
+		}
+		return self::with_extra( $result, self::merge_extra( Undo_Records::undo( $session, $user ), self::undo_extra( $session, $user ) ) );
+	}
+
+	/**
+	 * Combine the results of Undo_Records and add-ons.
+	 *
+	 * @param array{restored: string[], not_undone: string[], kept: string[]} $records Undo_Records result.
+	 * @param array{restored: string[], not_undone: string[], kept: string[]} $extra   Add-on results.
+	 * @return array{restored: string[], not_undone: string[], kept: string[]}
+	 */
+	private static function merge_extra( array $records, array $extra ): array {
+		return array(
+			'restored'   => array_merge( $records['restored'], $extra['restored'] ),
+			'not_undone' => array_merge( $records['not_undone'], $extra['not_undone'] ),
+			'kept'       => array_merge( $records['kept'], $extra['kept'] ),
+		);
+	}
+
+	/**
+	 * Items add-ons undo for a session, such as site-wide design settings.
+	 *
+	 * @param string  $session Session key.
+	 * @param WP_User $user    Acting user.
+	 * @return array{restored: string[], not_undone: string[], kept: string[]}
+	 */
+	private static function undo_extra( string $session, WP_User $user ): array {
+		/**
+		 * Undo add-on changes made in a session. Return labels of what was put
+		 * back in 'restored', of what could not be in 'not_undone' (kept for a
+		 * later try) and of what was deliberately left as it is in 'kept'.
+		 *
+		 * @param array   $extra   {restored: string[], not_undone: string[], kept: string[]}.
+		 * @param string  $session Session key.
+		 * @param WP_User $user    Acting user.
+		 */
+		$extra = apply_filters( 'smartmcp_undo_extra', array(), $session, $user );
+		$extra = is_array( $extra ) ? $extra : array();
+		return array(
+			'restored'   => array_values( array_map( 'strval', (array) ( $extra['restored'] ?? array() ) ) ),
+			'not_undone' => array_values( array_map( 'strval', (array) ( $extra['not_undone'] ?? array() ) ) ),
+			'kept'       => array_values( array_map( 'strval', (array) ( $extra['kept'] ?? array() ) ) ),
+		);
+	}
+
+	/**
+	 * Add add-on undo results to an undo result.
+	 *
+	 * @param array<string, mixed>                                            $result Result.
+	 * @param array{restored: string[], not_undone: string[], kept?: string[]} $extra  Add-on results.
+	 * @return array<string, mixed>
+	 */
+	private static function with_extra( array $result, array $extra ): array {
+		$result['restored'] = array_merge( (array) $result['restored'], $extra['restored'] );
+		if ( ! empty( $extra['kept'] ) ) {
+			$result['left_as_is']      = $extra['kept'];
+			$result['left_as_is_note'] = __( 'These were deliberately left as they are now. Tell the user why.', 'smarto-smart-mcp' );
+		}
+		$not_undone         = array_merge( (array) ( $result['not_undone'] ?? array() ), $extra['not_undone'] );
+		if ( $not_undone ) {
+			$result['not_undone']      = $not_undone;
+			$result['not_undone_note'] = __( 'These items were not undone. Tell the user; they stay in the list so undo can be tried again.', 'smarto-smart-mcp' );
+		}
+		return $result;
+	}
+
+	/**
+	 * Save the post as it is now as a WordPress revision, even when its title
+	 * and content match the latest revision (Elementor data and other copied
+	 * meta may still differ). Elementor copies its data into the revision itself.
+	 *
+	 * @param int $post_id Post id.
+	 * @return int Revision id, or 0 when revisions are off for this post.
+	 */
+	private static function snapshot( int $post_id ): int {
+		$post = get_post( $post_id );
+		if ( ! $post || 'auto-draft' === $post->post_status || ! wp_revisions_enabled( $post ) ) {
+			return 0;
+		}
+		/**
+		 * Whether Smart MCP saves a WordPress revision before AI changes and before an undo.
+		 *
+		 * @param bool     $save Default true.
+		 * @param \WP_Post $post Post.
+		 */
+		if ( ! apply_filters( 'smartmcp_undo_revisions', true, $post ) ) {
+			return 0;
+		}
+
+		$force           = static fn() => false;
+		$was             = self::$restoring;
+		self::$restoring = true;
+		add_filter( 'wp_save_post_revision_check_for_changes', $force );
+		try {
+			$revision = wp_save_post_revision( $post_id );
+		} finally {
+			remove_filter( 'wp_save_post_revision_check_for_changes', $force );
+			self::$restoring = $was;
+		}
+		return is_int( $revision ) && $revision > 0 ? $revision : 0;
+	}
+
+	/**
+	 * The WordPress revision saved before a session's first change to a post.
+	 *
+	 * @param int    $post_id Post id.
+	 * @param string $session Session key.
+	 */
+	private static function revision_of( int $post_id, string $session ): int {
+		$revision = (int) ( self::get_points( $post_id )[ $session ]['revision'] ?? 0 );
+		$found    = $revision ? wp_get_post_revision( $revision ) : null;
+		return $found && (int) $found->post_parent === $post_id ? $revision : 0;
+	}
+
+	/**
+	 * Put a post back from a WordPress revision and drop its restore point.
+	 *
+	 * @param int    $post_id  Post id.
+	 * @param int    $revision Revision id.
+	 * @param string $session  Session key.
+	 */
+	private static function restore_from_revision( int $post_id, int $revision, string $session ): bool {
+		$result = wp_restore_post_revision( $revision );
+		if ( ! $result || is_wp_error( $result ) ) {
+			return false;
+		}
+		$points = self::get_points( $post_id );
+		unset( $points[ $session ] );
+		self::put_points( $post_id, $points );
+		clean_post_cache( $post_id );
+		return true;
+	}
+
+	/**
+	 * After a WooCommerce product or variation is put back, refresh what
+	 * WooCommerce derives from it: variable price ranges, cached prices and the
+	 * lookup table the shop uses to filter and sort by price and stock.
+	 *
+	 * @param int $post_id Post id.
+	 */
+	private static function sync_product( int $post_id ): void {
+		$type = get_post_type( $post_id );
+		if ( ! function_exists( 'wc_get_product' ) || ! in_array( $type, array( 'product', 'product_variation' ), true ) ) {
+			return;
+		}
+		try {
+			$parent = 'product_variation' === $type ? (int) wp_get_post_parent_id( $post_id ) : 0;
+			$ids    = $parent ? array( $post_id, $parent ) : array( $post_id );
+			$variable = $parent ? $parent : ( 'variable' === \WC_Product_Factory::get_product_type( $post_id ) ? $post_id : 0 );
+			if ( $variable ) {
+				\WC_Product_Variable::sync( $variable );
+			}
+			$store = \WC_Data_Store::load( 'product' );
+			foreach ( $ids as $id ) {
+				wc_delete_product_transients( $id );
+				// Sets total sales to its current value; WooCommerce's public way to rebuild one product's lookup row.
+				if ( metadata_exists( 'post', $id, 'total_sales' ) && is_callable( array( $store, 'update_product_sales' ) ) ) {
+					$store->update_product_sales( $id, (float) get_post_meta( $id, 'total_sales', true ), 'set' );
+				}
+			}
+		} catch ( \Throwable $e ) {
+			// The restore itself is done; derived WooCommerce data refreshes on the next product save.
+			unset( $e );
+		}
 	}
 
 	/**
@@ -325,6 +639,7 @@ final class Change_Tracker {
 			'fields'    => $fields,
 			'changed'   => array(),
 			'too_large' => array(),
+			'revision'  => self::snapshot( $post_id ),
 		);
 		self::put_points( $post_id, array_slice( $points, -self::MAX_PER_POST, null, true ) );
 		self::index( $post_id, false );
@@ -365,6 +680,37 @@ final class Change_Tracker {
 		$point['changed']         = $changed;
 		$point['too_large']       = $large;
 		$points[ self::$session ] = $point;
+		self::put_points( $post_id, $points );
+	}
+
+	/**
+	 * Save a post's terms in one taxonomy before their first change in the session.
+	 *
+	 * @param int   $post_id  Post id.
+	 * @param string $taxonomy Taxonomy.
+	 * @param int[] $term_ids Term ids before the change.
+	 */
+	private static function save_terms( int $post_id, string $taxonomy, array $term_ids ): void {
+		$pair = $post_id . '|tax:' . $taxonomy;
+		if ( $post_id <= 0 || $post_id > self::$max_id || isset( self::$saved_keys[ $pair ] ) ) {
+			return;
+		}
+		$post = get_post( $post_id );
+		if ( ! $post || ! is_object_in_taxonomy( $post->post_type, $taxonomy ) ) {
+			return;
+		}
+
+		self::save_point( $post_id );
+		self::$saved_keys[ $pair ] = true;
+
+		$points = self::get_points( $post_id );
+		$point  = $points[ self::$session ] ?? null;
+		if ( ! is_array( $point ) || isset( $point['terms'][ $taxonomy ] ) ) {
+			return;
+		}
+		$point['terms']              = (array) ( $point['terms'] ?? array() );
+		$point['terms'][ $taxonomy ] = array_values( array_map( 'intval', $term_ids ) );
+		$points[ self::$session ]    = $point;
 		self::put_points( $post_id, $points );
 	}
 
@@ -473,6 +819,13 @@ final class Change_Tracker {
 			delete_post_meta( $post_id, $key );
 			foreach ( (array) $values as $value ) {
 				add_post_meta( $post_id, $key, wp_slash( $value ) );
+			}
+		}
+
+		foreach ( (array) ( $point['terms'] ?? array() ) as $taxonomy => $term_ids ) {
+			if ( taxonomy_exists( (string) $taxonomy ) ) {
+				// Terms deleted since then are skipped by WordPress (ids that do not exist).
+				wp_set_object_terms( $post_id, array_map( 'intval', (array) $term_ids ), (string) $taxonomy );
 			}
 		}
 

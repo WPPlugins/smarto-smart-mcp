@@ -226,7 +226,7 @@ class Approval_Manager {
 
 		$requester = get_userdata( (int) $approval->user_id );
 		$actor     = $requester ? $requester : $decider;
-		$check     = ( new Permission_Checker() )->check( $tool, $out['parameters'], $actor, 'full_control' );
+		$check     = ( new Permission_Checker() )->check( $tool, $out['parameters'], $actor, 'full_control', null, true );
 		if ( Permission_Checker::ALLOW !== $check['status'] ) {
 			$out['state']   = 'blocked';
 			$out['message'] = $check['reason'] ?? __( 'Blocked by permission policy.', 'smarto-smart-mcp' );

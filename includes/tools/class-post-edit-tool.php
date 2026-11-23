@@ -97,7 +97,7 @@ class Post_Edit_Tool extends Abstract_Tool {
 		}
 
 		if ( isset( $arguments['content'] ) ) {
-			$new_content = Link_Policy::clean( wp_kses_post( (string) $arguments['content'] ), $post->post_type );
+			$new_content = Link_Policy::clean( Content_Access::clean_html( (string) $arguments['content'] ), $post->post_type );
 			$old_length  = strlen( wp_strip_all_tags( $post->post_content ) );
 			$new_length  = strlen( wp_strip_all_tags( $new_content ) );
 
@@ -130,10 +130,10 @@ class Post_Edit_Tool extends Abstract_Tool {
 		if ( isset( $arguments['append_content'] ) || isset( $arguments['prepend_content'] ) ) {
 			$body = $post_data['post_content'] ?? $post->post_content;
 			if ( isset( $arguments['prepend_content'] ) ) {
-				$body = Link_Policy::clean( wp_kses_post( (string) $arguments['prepend_content'] ), $post->post_type ) . "\n\n" . $body;
+				$body = Link_Policy::clean( Content_Access::clean_html( (string) $arguments['prepend_content'] ), $post->post_type ) . "\n\n" . $body;
 			}
 			if ( isset( $arguments['append_content'] ) ) {
-				$body .= "\n\n" . Link_Policy::clean( wp_kses_post( (string) $arguments['append_content'] ), $post->post_type );
+				$body .= "\n\n" . Link_Policy::clean( Content_Access::clean_html( (string) $arguments['append_content'] ), $post->post_type );
 			}
 			$post_data['post_content'] = $body;
 		}

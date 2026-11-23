@@ -8,7 +8,9 @@
 namespace SmartMCP\Tools;
 
 use SmartMCP\Services\Change_Tracker;
+use SmartMCP\Services\Draft_Mode;
 use SmartMCP\Services\Elementor_Props;
+use SmartMCP\Services\Error_Info;
 use SmartMCP\Services\Page_Checker;
 use WP_User;
 
@@ -87,9 +89,13 @@ final class Tool_Runner {
 	public static function run( Tool_Interface $tool, array $arguments, WP_User $user ): array {
 		$track = ! self::$stack && Tool_Interface::RISK_LOW !== $tool->get_risk_level() && 'undo_changes' !== $tool->get_name();
 		if ( $track ) {
-			Change_Tracker::start( $user );
+			Change_Tracker::start( $user, $tool->get_name() );
 		}
 
+		if ( ! self::$stack ) {
+			Content_Access::take_removed();
+			Draft_Mode::take_held();
+		}
 		self::$stack[] = spl_object_id( $tool );
 		$touched       = array();
 		try {
@@ -106,6 +112,36 @@ final class Tool_Runner {
 			$result['style_warnings'] = array_slice( $warnings, 0, 15 );
 		}
 
+		$held = self::$stack ? array() : Draft_Mode::take_held();
+		if ( $held && ! empty( $result['success'] ) ) {
+			Draft_Mode::mark( $held );
+			$result['saved_as_draft']      = $held;
+			$result['saved_as_draft_note'] = __( 'Draft mode is on in Smart MCP settings: these items were saved as drafts and are NOT published. A person reviews and publishes them. Tell the user, give the edit links, and do not try to publish them again.', 'smarto-smart-mcp' );
+		}
+
+		$removed = self::$stack ? array() : Content_Access::take_removed();
+		if ( $removed ) {
+			Content_Access::remember_removed( $removed );
+		}
+		if ( $removed && ! empty( $result['success'] ) ) {
+			$result['html_removed']      = $removed;
+			$result['html_removed_note'] = sprintf(
+				/* translators: %s: HTML tag names. */
+				__( 'These HTML tags were removed because they are not allowed in post content, so they are NOT on the page: %s. Tell the user.', 'smarto-smart-mcp' ),
+				implode( ', ', array_map( static fn( $tag ) => '<' . $tag . '>', $removed ) )
+			);
+			/**
+			 * Extra advice for the AI when HTML tags were removed, such as where an add-on lets the site allow them.
+			 *
+			 * @param string   $hint    Default ''.
+			 * @param string[] $removed Removed tag names.
+			 */
+			$hint = (string) apply_filters( 'smartmcp_html_removed_hint', '', $removed );
+			if ( '' !== $hint ) {
+				$result['html_removed_note'] .= ' ' . $hint;
+			}
+		}
+
 		$skipped = self::$stack ? array() : self::unsupported_fields( $tool, $arguments );
 		if ( $skipped ) {
 			$result['not_applied']      = $skipped;
@@ -116,7 +152,9 @@ final class Tool_Runner {
 			);
 		}
 
-		return $touched && ! empty( $result['success'] ) ? self::after_change( $result, $touched ) : $result;
+		$result = $touched && ! empty( $result['success'] ) ? self::after_change( $result, $touched ) : $result;
+
+		return self::$stack ? $result : Error_Info::add( $result, $user );
 	}
 
 	/**

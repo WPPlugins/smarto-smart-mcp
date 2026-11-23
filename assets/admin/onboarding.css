@@ -928,3 +928,119 @@
 		grid-template-columns: 1fr;
 	}
 }
+
+/* ---------- Set up wizard: Chat panel, first-call check, prompts */
+.smcp-ob-chatpanel {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-ob-chatpanel h3 {
+	margin: 12px 0 2px;
+	font-size: 15px;
+}
+
+.smcp-ob-wait {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 16px 0;
+	padding: 16px 18px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: var( --smcp-bg-page );
+}
+
+.smcp-ob-wait-status {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.smcp-ob-wait-status > div {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.smcp-ob-wait-status span:not( .smcp-ob-pulse ) {
+	font-size: 13px;
+	color: var( --smcp-text-muted );
+}
+
+.smcp-ob-pulse {
+	flex-shrink: 0;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var( --smcp-border-hover );
+}
+
+.smcp-ob-pulse.is-waiting {
+	background: var( --smcp-primary );
+	animation: smcpPulse 1.4s ease-in-out infinite;
+}
+
+.smcp-ob-pulse.is-done {
+	background: var( --smcp-success );
+}
+
+@keyframes smcpPulse {
+	0%,
+	100% {
+		box-shadow: 0 0 0 0 rgba( 79, 70, 229, 0.35 );
+	}
+	50% {
+		box-shadow: 0 0 0 8px rgba( 79, 70, 229, 0 );
+	}
+}
+
+.smcp-ob-try h3 {
+	margin: 20px 0 8px;
+	font-size: 15px;
+}
+
+.smcp-ob-prompts {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-ob-prompts li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin: 0;
+	padding: 10px 14px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: var( --smcp-bg-card );
+	font-size: 13.5px;
+}
+
+.smcp-ob-prompts li > span {
+	flex: 1 1 280px;
+}
+
+.smcp-ob-chat-link {
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.smcp-ob-more {
+	margin: 20px 0 0;
+	font-size: 13px;
+	color: var( --smcp-text-muted );
+}
+
+@media ( prefers-reduced-motion: reduce ) {
+	.smcp-ob-pulse.is-waiting {
+		animation: none;
+	}
+}

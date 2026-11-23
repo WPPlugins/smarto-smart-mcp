@@ -39,7 +39,7 @@ class Undo_Changes_Tool extends Abstract_Tool {
 	 * Tool description.
 	 */
 	public function get_description(): string {
-		return __( 'Undo AI changes. list shows recent conversations with the posts and pages they changed or created. undo restores every post and page changed in a conversation to how it was before (content, title, status, Elementor data, custom fields) and moves posts created there to the trash. Media files are kept. Without session it undoes the current conversation. Use when the user says undo, revert or go back.', 'smarto-smart-mcp' );
+		return __( 'Undo AI changes. list shows recent conversations with the posts, pages and products they changed or created, and the settings, users and orders. undo puts back everything changed in a conversation and moves posts and products created there to the trash (media files are kept). Two methods: restore_point (default) restores everything Smart MCP saved: content, title, status, Elementor data, custom fields, categories and tags, WooCommerce product data. revision restores the WordPress revision saved before the first change: title, content, excerpt and the Elementor design, the same as the Revisions screen; products have no revisions. Both save the current version as a revision first, so an undo can be reverted. Also puts back WooCommerce orders (items, addresses, payment, totals, status; order emails are not sent again), customers, and store, tax, shipping method, widget and menu settings changed in the conversation; orders created there go to the trash. Add-ons may undo their own items too, such as more site settings, users or Divi design settings; the result lists them. Anything changed again after the AI changed it (by a person, a payment or another plugin) is left as it is now and listed in left_as_is, as are refunds (the money was already returned) and user accounts created in the conversation (never deleted). Not covered: shipping zones, emails already sent, and changes made with PHP, WP-CLI or the REST API tool. Without session it undoes the current conversation. Use when the user says undo, revert or go back; ask which method only if the user mentions revisions.', 'smarto-smart-mcp' );
 	}
 
 	/**
@@ -58,6 +58,11 @@ class Undo_Changes_Tool extends Abstract_Tool {
 				'session' => array(
 					'type'        => 'string',
 					'description' => __( 'Session from list. Omit for the current conversation.', 'smarto-smart-mcp' ),
+				),
+				'method'  => array(
+					'type'        => 'string',
+					'enum'        => array( 'restore_point', 'revision' ),
+					'description' => __( 'undo only. restore_point (default) or revision (WordPress revisions).', 'smarto-smart-mcp' ),
 				),
 			),
 			'required'   => array( 'action' ),
@@ -80,7 +85,8 @@ class Undo_Changes_Tool extends Abstract_Tool {
 			return $this->error( __( 'Invalid action.', 'smarto-smart-mcp' ) );
 		}
 
-		$result = Change_Tracker::undo( (string) ( $arguments['session'] ?? '' ), $user );
+		$method = 'revision' === ( $arguments['method'] ?? '' ) ? 'revision' : 'restore_point';
+		$result = Change_Tracker::undo( (string) ( $arguments['session'] ?? '' ), $user, $method );
 
 		return is_wp_error( $result ) ? $this->error( $result->get_error_message() ) : $this->success( $result );
 	}

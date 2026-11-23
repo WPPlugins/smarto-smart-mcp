@@ -95,7 +95,8 @@ class Auth_Shim {
 			return $user;
 		}
 
-		if ( '' === Mcp_Keys::match( trim( substr( $authorization, 7 ) ) ) ) {
+		$key_id = Mcp_Keys::match( trim( substr( $authorization, 7 ) ) );
+		if ( '' === $key_id ) {
 			return $user;
 		}
 
@@ -108,7 +109,7 @@ class Auth_Shim {
 		if ( null === $this->resolved ) {
 			$this->resolving = true;
 			try {
-				$this->resolved = Mcp_Auth::external_actor_user_id( 0 );
+				$this->resolved = Mcp_Auth::key_actor_user_id( $key_id );
 			} finally {
 				$this->resolving = false;
 			}

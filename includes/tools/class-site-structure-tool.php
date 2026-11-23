@@ -89,7 +89,7 @@ class Site_Structure_Tool extends Abstract_Tool {
 
 		$data['how_to_work'] = __( 'Use post_read, post_create and post_edit with post_type set to a custom type. Set custom taxonomy terms with the terms field and custom field values with the fields field of post_create or post_edit. Read field values with meta_read. Never edit plugin or theme code to change content.', 'smarto-smart-mcp' );
 		if ( Tool_Registry::get_instance()->get( 'custom_fields' ) ) {
-			$data['how_to_work'] .= ' ' . __( 'For ACF, Meta Box, Pods or ACPT fields with complex types (repeaters, groups, relationships), use the custom_fields tool.', 'smarto-smart-mcp' );
+			$data['how_to_work'] .= ' ' . __( 'For custom field plugin fields with complex types (repeaters, groups, relationships), use the custom_fields tool.', 'smarto-smart-mcp' );
 		}
 
 		return $this->success( $data );
@@ -150,7 +150,7 @@ class Site_Structure_Tool extends Abstract_Tool {
 	}
 
 	/**
-	 * Field groups from ACF / Secure Custom Fields, plus custom field names in use per post type.
+	 * Field groups from the active custom fields plugin, plus custom field names in use per post type.
 	 *
 	 * @param string[] $post_types Post types.
 	 * @return array<string, mixed>
@@ -158,19 +158,21 @@ class Site_Structure_Tool extends Abstract_Tool {
 	private function fields( array $post_types ): array {
 		$out = array( 'plugins' => array() );
 
+		// Detection, then a function or class whose file tells which plugin it is.
 		foreach ( array(
-			'ACF / Secure Custom Fields' => function_exists( 'acf_get_field_groups' ),
-			'Meta Box'                   => defined( 'RWMB_VER' ),
-			'Pods'                       => defined( 'PODS_VERSION' ),
-			'JetEngine'                  => class_exists( 'Jet_Engine' ),
-			'ACPT'                       => defined( 'ACPT_PLUGIN_VERSION' ),
-			'CMB2'                       => defined( 'CMB2_LOADED' ),
-			'Carbon Fields'              => class_exists( '\Carbon_Fields\Carbon_Fields' ),
-		) as $label => $active ) {
-			if ( $active ) {
-				$out['plugins'][] = $label;
+			array( function_exists( 'acf_get_field_groups' ), 'function', 'acf_get_field_groups' ),
+			array( defined( 'RWMB_VER' ), 'function', 'rwmb_meta' ),
+			array( defined( 'PODS_VERSION' ), 'function', 'pods' ),
+			array( class_exists( 'Jet_Engine' ), 'class', 'Jet_Engine' ),
+			array( defined( 'ACPT_PLUGIN_VERSION' ), '', '' ),
+			array( defined( 'CMB2_LOADED' ), 'class', 'CMB2' ),
+			array( class_exists( '\Carbon_Fields\Carbon_Fields' ), 'class', '\Carbon_Fields\Carbon_Fields' ),
+		) as $probe ) {
+			if ( $probe[0] ) {
+				$out['plugins'][] = $this->plugin_name_for( $probe[1], $probe[2] );
 			}
 		}
+		$out['plugins'] = array_values( array_unique( $out['plugins'] ) );
 
 		if ( function_exists( 'acf_get_field_groups' ) && function_exists( 'acf_get_fields' ) ) {
 			$groups = array();
@@ -199,7 +201,45 @@ class Site_Structure_Tool extends Abstract_Tool {
 	}
 
 	/**
-	 * Custom field names for a post type: ACF / Secure Custom Fields fields first, then names in use.
+	 * Name of the active plugin that defines a function or class, from its plugin header.
+	 *
+	 * @param string $type   'function', 'class' or '' when there is nothing to look up.
+	 * @param string $symbol Function or class name.
+	 * @return string
+	 */
+	private function plugin_name_for( string $type, string $symbol ): string {
+		$fallback = __( 'Custom fields plugin', 'smarto-smart-mcp' );
+		$file     = '';
+		try {
+			if ( 'function' === $type && function_exists( $symbol ) ) {
+				$file = (string) ( new \ReflectionFunction( $symbol ) )->getFileName();
+			} elseif ( 'class' === $type && class_exists( $symbol ) ) {
+				$file = (string) ( new \ReflectionClass( $symbol ) )->getFileName();
+			}
+		} catch ( \ReflectionException $e ) {
+			return $fallback;
+		}
+
+		$dir  = trailingslashit( wp_normalize_path( WP_PLUGIN_DIR ) );
+		$file = wp_normalize_path( $file );
+		if ( '' === $file || 0 !== strpos( $file, $dir ) ) {
+			return $fallback;
+		}
+
+		$folder = strtok( substr( $file, strlen( $dir ) ), '/' );
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		foreach ( get_plugins() as $basename => $plugin ) {
+			if ( 0 === strpos( $basename, $folder . '/' ) && ! empty( $plugin['Name'] ) ) {
+				return wp_strip_all_tags( (string) $plugin['Name'] );
+			}
+		}
+		return $fallback;
+	}
+
+	/**
+	 * Custom field names for a post type: custom fields plugin fields first, then names in use.
 	 *
 	 * @param string $post_type Post type.
 	 * @return string[]

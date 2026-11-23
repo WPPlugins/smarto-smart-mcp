@@ -66,6 +66,13 @@ class Tool_Registry {
 	private string $channel = 'chat';
 
 	/**
+	 * Whether the tool list was recorded for hold checks in this request.
+	 *
+	 * @var bool
+	 */
+	private static bool $synced = false;
+
+	/**
 	 * Set the channel of the current request.
 	 *
 	 * @param string $channel external, chat or telegram.
@@ -89,8 +96,35 @@ class Tool_Registry {
 	 * @param string|null    $channel Channel; the current one when null.
 	 */
 	public function is_available( Tool_Interface $tool, ?string $channel = null ): bool {
+		if ( ! self::$synced ) {
+			self::$synced = true;
+			$risks        = array();
+			foreach ( $this->tools as $name => $registered ) {
+				if ( ! $registered->is_internal() ) {
+					$risks[ $name ] = $registered->get_risk_level();
+				}
+			}
+			\SmartMCP\Permissions\Tool_Policy::sync( $risks );
+		}
+
+		$channel = $channel ?? $this->channel;
+
 		// Store tools only show up when WooCommerce runs, so the AI does not pick them for blog content.
 		$available = 0 !== strpos( $tool->get_name(), 'woocommerce_' ) || WooCommerce_Helper::is_active();
+
+		// Switched off on the Tools page, or added by an update and waiting for review.
+		if ( $available && ! $tool->is_internal() && \SmartMCP\Permissions\Tool_Policy::is_off( $channel, $tool->get_name() ) ) {
+			$available = false;
+		}
+
+		// Not allowed for the connection (API key or browser sign-in) serving this MCP request.
+		// Internal tools too: they are not listed, but an app can still call them by name.
+		if ( $available && 'external' === $channel ) {
+			$connection = \SmartMCP\Permissions\Connection_Access::current();
+			if ( '' !== $connection && ! \SmartMCP\Permissions\Connection_Access::allows( $connection, $tool ) ) {
+				$available = false;
+			}
+		}
 
 		/**
 		 * Filters whether a tool is available in a channel.
@@ -99,7 +133,7 @@ class Tool_Registry {
 		 * @param Tool_Interface $tool      Tool.
 		 * @param string         $channel   external, chat or telegram.
 		 */
-		return (bool) apply_filters( 'smartmcp_tool_available', $available, $tool, $channel ?? $this->channel );
+		return (bool) apply_filters( 'smartmcp_tool_available', $available, $tool, $channel );
 	}
 
 	/**
@@ -170,9 +204,14 @@ class Tool_Registry {
 	 */
 	public function external_fingerprint( ?array $definitions = null ): string {
 		if ( null === $definitions ) {
+			// The site-wide list: per-connection access is left out, so it does
+			// not differ between connections that share one sync credential.
 			$channel       = $this->channel;
+			$connection    = \SmartMCP\Permissions\Connection_Access::current();
 			$this->channel = 'external';
-			$definitions   = $this->to_mcp_definitions();
+			\SmartMCP\Permissions\Connection_Access::set_current( '' );
+			$definitions = $this->to_mcp_definitions();
+			\SmartMCP\Permissions\Connection_Access::set_current( $connection );
 			$this->channel = $channel;
 		}
 

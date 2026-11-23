@@ -63,7 +63,7 @@ class OAuth_Metadata {
 	public function authorization_server( string $issuer = '' ): array {
 		$base = untrailingslashit( rest_url( 'smart-mcp/v1/oauth' ) );
 
-		return array(
+		$document = array(
 			'issuer'                                => '' !== $issuer ? $issuer : $this->issuer_url(),
 			'authorization_endpoint'                => esc_url_raw( rest_url( 'smart-mcp/v1/oauth/authorize' ) ),
 			'token_endpoint'                        => esc_url_raw( rest_url( 'smart-mcp/v1/oauth/token' ) ),
@@ -76,6 +76,13 @@ class OAuth_Metadata {
 			'scopes_supported'                      => array( 'offline_access' ),
 			'base'                                  => $base,
 		);
+
+		// Apps can only register themselves while that is allowed.
+		if ( ! OAuth_Manager::dcr_enabled() ) {
+			unset( $document['registration_endpoint'] );
+		}
+
+		return $document;
 	}
 
 	/**

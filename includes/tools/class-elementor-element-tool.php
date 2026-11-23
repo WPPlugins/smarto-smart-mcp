@@ -140,6 +140,13 @@ class Elementor_Element_Tool extends Abstract_Tool {
 			return $this->error( __( 'Elementor is not active on this site.', 'smarto-smart-mcp' ) );
 		}
 
+		if ( ! empty( $arguments['page_id'] ) ) {
+			$page = Content_Access::editable_post( (int) $arguments['page_id'], $user );
+			if ( is_string( $page ) ) {
+				return $this->error( $page );
+			}
+		}
+
 		$action = $arguments['action'] ?? '';
 
 		return match ( $action ) {
@@ -289,6 +296,7 @@ class Elementor_Element_Tool extends Abstract_Tool {
 		if ( is_wp_error( $elements ) ) {
 			return $this->error( $elements->get_error_message() );
 		}
+		$before = $elements;
 
 		if ( ! empty( $settings ) ) {
 			$elements = Elementor_Tree::update( $elements, $element_id, $settings );
@@ -324,6 +332,7 @@ class Elementor_Element_Tool extends Abstract_Tool {
 			'updated'    => true,
 			'element_id' => $element_id,
 			'page_id'    => $page_id,
+			'receipt'    => Elementor_Tree::receipt( $page_id, array( $element_id => $settings ), $before, array( $element_id => $node_fields ) ),
 		) );
 	}
 
@@ -347,12 +356,17 @@ class Elementor_Element_Tool extends Abstract_Tool {
 			return $this->error( $elements->get_error_message() );
 		}
 
-		$updated_count = 0;
-		foreach ( $updates as $update ) {
-			$el_id    = sanitize_key( (string) ( $update['element_id'] ?? '' ) );
-			$settings = $update['settings'] ?? array();
+		$before   = $elements;
+		$expected = array();
+		$failed   = array();
+		$sent_fields = array();
+		foreach ( $updates as $i => $update ) {
+			$el_id    = is_array( $update ) ? sanitize_key( (string) ( $update['element_id'] ?? '' ) ) : '';
+			$settings = is_array( $update ) ? ( $update['settings'] ?? array() ) : null;
 
 			if ( '' === $el_id || ! is_array( $settings ) ) {
+				/* translators: %d: position in the updates list, starting at 0. */
+				$failed[] = sprintf( __( 'updates[%d]: element_id and a settings object are required.', 'smarto-smart-mcp' ), $i );
 				continue;
 			}
 
@@ -366,12 +380,14 @@ class Elementor_Element_Tool extends Abstract_Tool {
 				: $elements;
 
 			if ( is_wp_error( $result ) ) {
+				$failed[] = $el_id . ': ' . $result->get_error_message();
 				continue;
 			}
 
 			$elements = $result;
 
-			$node_fields = array();
+			$node_fields  = array();
+			$field_result = null;
 			if ( array_key_exists( 'style', $update ) ) {
 				$node_fields['styles'] = $update['style'];
 			}
@@ -382,12 +398,24 @@ class Elementor_Element_Tool extends Abstract_Tool {
 			if ( ! empty( $node_fields ) ) {
 				$field_result = Elementor_Tree::set_node_fields( $elements, $el_id, $node_fields );
 
-				if ( ! is_wp_error( $field_result ) ) {
+				if ( is_wp_error( $field_result ) ) {
+					$failed[] = $el_id . ' style: ' . $field_result->get_error_message();
+					if ( empty( $settings ) ) {
+						continue;
+					}
+				} else {
 					$elements = $field_result;
 				}
 			}
 
-			$updated_count++;
+			$expected[ $el_id ] = array_merge( $expected[ $el_id ] ?? array(), $settings );
+			if ( $node_fields && ! is_wp_error( $field_result ?? null ) ) {
+				$sent_fields[ $el_id ] = $node_fields;
+			}
+		}
+
+		if ( ! $expected ) {
+			return $this->error( __( 'Nothing was changed: ', 'smarto-smart-mcp' ) . implode( ' ', array_slice( $failed, 0, 10 ) ) );
 		}
 
 		$saved = Elementor_Tree::save( $page_id, $elements );
@@ -396,10 +424,17 @@ class Elementor_Element_Tool extends Abstract_Tool {
 			return $this->error( $saved->get_error_message() );
 		}
 
-		return $this->success( array(
-			'updated' => $updated_count,
+		$result = array(
+			'updated' => count( $expected ),
 			'page_id' => $page_id,
-		) );
+			'receipt' => Elementor_Tree::receipt( $page_id, $expected, $before, $sent_fields ),
+		);
+		if ( $failed ) {
+			$result['failed']      = array_slice( $failed, 0, 15 );
+			$result['failed_note'] = __( 'Only some updates were applied. Tell the user which elements were not changed.', 'smarto-smart-mcp' );
+		}
+
+		return $this->success( $result );
 	}
 
 	/**

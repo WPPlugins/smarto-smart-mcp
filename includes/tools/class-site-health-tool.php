@@ -153,11 +153,17 @@ class Site_Health_Tool extends Abstract_Tool {
 			$report[ $test_group ] = $results;
 		}
 
-		return $this->success(
-			array(
-				'groups'  => $report,
-				'message' => __( 'Site Health checks completed.', 'smarto-smart-mcp' ),
-			)
+		$data = array(
+			'groups'  => $report,
+			'message' => __( 'Site Health checks completed.', 'smarto-smart-mcp' ),
 		);
+
+		$fatals = \SmartMCP\Services\Fatal_Log::for_report();
+		if ( $fatals ) {
+			$data['recent_php_fatals']      = $fatals;
+			$data['recent_php_fatals_note'] = __( 'PHP fatal errors that stopped a page, newest first, with the plugin or theme they came from. Error text is not kept. Recorded since Smart MCP started watching, so older ones are not listed.', 'smarto-smart-mcp' );
+		}
+
+		return $this->success( $data );
 	}
 }

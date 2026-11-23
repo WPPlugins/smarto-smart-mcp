@@ -176,6 +176,7 @@ class Mcp_Actor_Section {
 				array(
 					'page'       => Smart_MCP_Admin::SLUG_CONNECT,
 					'smcp-actor' => $status,
+					'view'       => 'permissions',
 				),
 				admin_url( 'admin.php' )
 			) . '#smcp-actor'

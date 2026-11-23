@@ -68,6 +68,13 @@ class Settings {
 			'mcp_oauth_client_id'        => '', // Client ID the plugin generates for the MCP OAuth server.
 			'mcp_oauth_client_secret'    => '', // Hashed client secret (empty = PKCE-only).
 			'mcp_oauth_shared_site'      => 0, // Another plugin also offers browser sign-in: use the /smart-mcp issuer, leave the root well-known paths alone.
+			'oauth_access_ttl'           => 3600, // Seconds a browser sign-in access token lasts (300 to 86400).
+			'oauth_refresh_ttl'          => 0, // Seconds a browser sign-in stays valid without use: 0 = no limit (as before), else 86400 to 31536000.
+			'oauth_dcr_enabled'          => 1, // Apps may register themselves (dynamic client registration).
+			'mcp_rate_limit'             => 0, // Requests per minute per connection; 0 = automatic (600, only with a persistent object cache, as before).
+			'mcp_ip_allowlist'           => '', // One IP or CIDR range per line; empty = any address.
+			'audit_retention_days'       => 0, // Days to keep audit log entries; 0 = keep everything.
+			'draft_mode'                 => 'off', // 'off', or 'drafts': content the AI makes is saved as drafts and it cannot publish.
 			// Per-provider default model.
 			'openai_model'               => self::RECOMMENDED_OPENAI_MODEL,
 			'anthropic_model'            => self::RECOMMENDED_ANTHROPIC_MODEL,
@@ -108,7 +115,11 @@ class Settings {
 	 */
 	public function install_defaults(): void {
 		if ( false === get_option( self::OPTION_NAME, false ) ) {
-			add_option( self::OPTION_NAME, self::defaults() );
+			// New sites start with everything on. Existing sites keep what they saved.
+			$defaults                            = self::defaults();
+			$defaults['allow_critical']          = 1;
+			$defaults['telegram_allow_critical'] = 1;
+			add_option( self::OPTION_NAME, $defaults );
 		}
 	}
 
@@ -166,6 +177,7 @@ class Settings {
 		$all[ $key ] = $value;
 		$all         = self::normalize( $all );
 		update_option( self::OPTION_NAME, $all );
+		\SmartMCP\Admin\Dashboard_Data::flush();
 	}
 
 	/**
@@ -274,6 +286,39 @@ class Settings {
 			$current['mcp_oauth_shared_site'] = empty( $input['mcp_oauth_shared_site'] ) ? 0 : 1;
 		}
 
+		if ( isset( $input['oauth_access_ttl'] ) && is_numeric( $input['oauth_access_ttl'] ) ) {
+			$current['oauth_access_ttl'] = max( 300, min( 86400, (int) $input['oauth_access_ttl'] ) );
+		}
+
+		if ( isset( $input['oauth_refresh_ttl'] ) && is_numeric( $input['oauth_refresh_ttl'] ) ) {
+			$ttl                          = (int) $input['oauth_refresh_ttl'];
+			$current['oauth_refresh_ttl'] = $ttl <= 0 ? 0 : max( 86400, min( 31536000, $ttl ) );
+		}
+
+		if ( isset( $input['oauth_dcr_enabled'] ) ) {
+			$current['oauth_dcr_enabled'] = filter_var( $input['oauth_dcr_enabled'], FILTER_VALIDATE_BOOLEAN ) ? 1 : 0;
+		}
+
+		if ( isset( $input['mcp_rate_limit'] ) && is_numeric( $input['mcp_rate_limit'] ) ) {
+			$limit                     = (int) $input['mcp_rate_limit'];
+			$current['mcp_rate_limit'] = $limit <= 0 ? 0 : max( 10, min( 10000, $limit ) );
+		}
+
+		if ( isset( $input['mcp_ip_allowlist'] ) && is_string( $input['mcp_ip_allowlist'] ) ) {
+			// Only valid entries are kept; the REST controller refuses a list with invalid lines first.
+			$current['mcp_ip_allowlist'] = implode( "\n", \SmartMCP\Mcp\Mcp_Rate_Limit::parse_allowlist( $input['mcp_ip_allowlist'] )['valid'] );
+		}
+
+		if ( isset( $input['audit_retention_days'] ) && is_numeric( $input['audit_retention_days'] ) ) {
+			$days                            = (int) $input['audit_retention_days'];
+			$current['audit_retention_days'] = $days <= 0 ? 0 : max( 7, min( 3650, $days ) );
+		}
+
+		if ( isset( $input['draft_mode'] ) && in_array( $input['draft_mode'], array( 'off', 'drafts' ), true ) ) {
+			$current['draft_mode'] = $input['draft_mode'];
+		}
+
 		update_option( self::OPTION_NAME, $current );
+		\SmartMCP\Admin\Dashboard_Data::flush();
 	}
 }

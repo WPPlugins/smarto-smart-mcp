@@ -79,7 +79,10 @@
 	document.querySelectorAll( 'input[name="smcp-permission-policy"]' ).forEach( function ( radio ) {
 		radio.addEventListener( 'change', markDirty );
 	} );
-	critical.addEventListener( 'change', markDirty );
+	// The policy cards and critical switch moved to the Tools page; this only runs where they still show.
+	if ( critical ) {
+		critical.addEventListener( 'change', markDirty );
+	}
 
 	// Link rules per content type.
 	var linksSave = document.getElementById( 'smcp-links-save' );
@@ -186,21 +189,58 @@
 		}
 	}
 
-	document.getElementById( 'smcp-save' ).addEventListener( 'click', function () {
-		var btn = this;
-		btn.disabled = true;
-		setStatus( t.saving );
-		api( 'settings', {
-			method: 'POST',
-			body: { permission_policy: policy(), allow_critical: critical.checked ? 1 : 0 }
-		} ).then( function () {
-			dirty = false;
-			saveBar.classList.remove( 'is-dirty' );
-			setStatus( t.saved, 'ok' );
-		} ).catch( function ( err ) {
-			setStatus( err.message || t.saveFailed, 'error' );
-		} ).then( function () {
-			btn.disabled = false;
+	var saveBtn = document.getElementById( 'smcp-save' );
+	if ( saveBtn ) {
+		saveBtn.addEventListener( 'click', function () {
+			var btn = this;
+			btn.disabled = true;
+			setStatus( t.saving );
+			api( 'settings', {
+				method: 'POST',
+				body: { permission_policy: policy(), allow_critical: critical.checked ? 1 : 0 }
+			} ).then( function () {
+				dirty = false;
+				saveBar.classList.remove( 'is-dirty' );
+				setStatus( t.saved, 'ok' );
+			} ).catch( function ( err ) {
+				setStatus( err.message || t.saveFailed, 'error' );
+			} ).then( function () {
+				btn.disabled = false;
+			} );
+		} );
+	}
+
+	// Cards that save a few settings with one button: data-save-settings lists the
+	// setting names, and each field carries data-setting with its name.
+	document.querySelectorAll( '[data-save-settings]' ).forEach( function ( btn ) {
+		var card = btn.closest( '.smcp-card' );
+		var msg = card.querySelector( '.smcp-prov-savebar-msg' );
+		var names = btn.getAttribute( 'data-save-settings' ).split( ',' );
+		btn.addEventListener( 'click', function () {
+			var body = {};
+			names.forEach( function ( name ) {
+				var field = card.querySelector( '[data-setting="' + name + '"]' );
+				if ( field ) {
+					body[ name ] = field.value;
+				}
+			} );
+			btn.disabled = true;
+			msg.className = 'smcp-prov-savebar-msg';
+			msg.textContent = t.saving;
+			api( 'settings', { method: 'POST', body: body } ).then( function ( res ) {
+				msg.className = 'smcp-prov-savebar-msg is-ok';
+				msg.textContent = t.saved;
+				// Show the list as stored: one entry per line, duplicates removed.
+				var list = card.querySelector( '[data-setting="mcp_ip_allowlist"]' );
+				if ( list && res && res.settings && 'string' === typeof res.settings.mcp_ip_allowlist ) {
+					list.value = res.settings.mcp_ip_allowlist;
+				}
+			} ).catch( function ( err ) {
+				msg.className = 'smcp-prov-savebar-msg is-error';
+				msg.textContent = err.message || t.saveFailed;
+			} ).then( function () {
+				btn.disabled = false;
+			} );
 		} );
 	} );
 

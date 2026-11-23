@@ -171,7 +171,7 @@ class Context_Page {
 		$model       = (string) ( $settings['default_model'] ?? '' );
 
 		$lines = array(
-			'## Smart MCP — System Context',
+			'## Smart MCP: System Context',
 			'',
 			'### Environment',
 			'- WordPress: ' . $wp_version,
@@ -224,7 +224,7 @@ class Context_Page {
 		$hint         = $is_enabled
 			? __( 'User-added context is prepended to the system instructions shown to agents.', 'smarto-smart-mcp' )
 			: __( 'User-added context is hidden from agents. Content stays in place and is used again when you re-enable.', 'smarto-smart-mcp' );
-		$form_url     = admin_url( 'admin.php?page=' . self::PAGE_SLUG );
+		$form_url     = Settings_Page::tab_url( 'context' );
 		?>
 		<section class="smcp-card">
 			<div class="smcp-card-header">

@@ -52,7 +52,7 @@ class Plugin_Read_Info_Tool extends Abstract_Tool {
 				),
 				'file'          => array(
 					'type'        => 'string',
-					'description' => __( 'Plugin file relative to the plugins directory, e.g. "akismet/akismet.php".', 'smarto-smart-mcp' ),
+					'description' => __( 'Plugin file relative to the plugins directory, e.g. "my-plugin/my-plugin.php".', 'smarto-smart-mcp' ),
 				),
 				'include_wporg' => array(
 					'type'        => 'boolean',

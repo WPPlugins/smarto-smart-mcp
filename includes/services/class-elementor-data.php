@@ -95,9 +95,10 @@ class Elementor_Data {
 	 * Validate an element tree before writing it to `_elementor_data`.
 	 *
 	 * @param array<int, array<string, mixed>> $elements Element tree.
+	 * @param array<string, string>             $kept     HTML and code widgets already saved on the page (id => hash from widget_hash()). One that is still there unchanged is allowed.
 	 * @return true|WP_Error
 	 */
-	public static function validate( array $elements ): bool|WP_Error {
+	public static function validate( array $elements, array $kept = array() ): bool|WP_Error {
 		if ( ! self::is_list( $elements ) ) {
 			return new WP_Error(
 				'smartmcp_elementor_invalid_structure',
@@ -108,7 +109,7 @@ class Elementor_Data {
 		$seen_ids = array();
 
 		foreach ( $elements as $element ) {
-			$result = self::validate_node( $element, 0, $seen_ids );
+			$result = self::validate_node( $element, 0, $seen_ids, $kept );
 
 			if ( is_wp_error( $result ) ) {
 				return $result;
@@ -119,14 +120,65 @@ class Elementor_Data {
 	}
 
 	/**
+	 * Fingerprint of a widget, to tell whether an HTML or code widget that was
+	 * already on the page is still exactly as it was.
+	 *
+	 * @param array<string, mixed> $element Widget node.
+	 */
+	public static function widget_hash( array $element ): string {
+		return md5( strtolower( (string) ( $element['widgetType'] ?? '' ) ) . '|' . (string) wp_json_encode( $element['settings'] ?? array() ) );
+	}
+
+	/**
+	 * HTML and code widgets in a tree: id => widget_hash().
+	 *
+	 * @param array<int|string, mixed> $elements Element tree.
+	 * @return array<string, string>
+	 */
+	public static function blocked_widgets( array $elements ): array {
+		$found = array();
+		foreach ( $elements as $element ) {
+			if ( ! is_array( $element ) ) {
+				continue;
+			}
+			if ( isset( $element['widgetType'], $element['id'] ) && is_string( $element['id'] ) && Elementor_Sanitizer::is_blocked_widget( (string) $element['widgetType'] ) ) {
+				$found[ $element['id'] ] = self::widget_hash( $element );
+			}
+			if ( isset( $element['elements'] ) && is_array( $element['elements'] ) ) {
+				$found += self::blocked_widgets( $element['elements'] );
+			}
+		}
+		return $found;
+	}
+
+	/**
+	 * Ids of the HTML and code widgets in a tree that are the same as the ones
+	 * saved on the page before.
+	 *
+	 * @param array<int|string, mixed> $elements Element tree.
+	 * @param array<string, string>    $kept     Saved widgets: id => hash.
+	 * @return array<string, true>
+	 */
+	public static function unchanged_blocked( array $elements, array $kept ): array {
+		$same = array();
+		foreach ( self::blocked_widgets( $elements ) as $id => $hash ) {
+			if ( isset( $kept[ $id ] ) && $kept[ $id ] === $hash ) {
+				$same[ $id ] = true;
+			}
+		}
+		return $same;
+	}
+
+	/**
 	 * Validate a single element node.
 	 *
 	 * @param mixed              $element  Element node.
 	 * @param int                $depth    Current recursion depth.
 	 * @param array<string, bool> $seen_ids IDs already seen during validation.
+	 * @param array<string, string> $kept   Saved HTML and code widgets: id => hash.
 	 * @return true|WP_Error
 	 */
-	private static function validate_node( mixed $element, int $depth = 0, array &$seen_ids = array() ): bool|WP_Error {
+	private static function validate_node( mixed $element, int $depth = 0, array &$seen_ids = array(), array $kept = array() ): bool|WP_Error {
 		if ( $depth > self::MAX_DEPTH ) {
 			return new WP_Error(
 				'smartmcp_elementor_too_deep',
@@ -145,11 +197,15 @@ class Elementor_Data {
 		$el_type = $element['elType'] ?? '';
 
 		// Only for this plugin's tools; extension tools (Smart MCP Pro custom code) may add HTML widgets.
+		// An HTML or code widget that was already on the page and is unchanged stays as it is.
 		if ( isset( $element['widgetType'] ) && \SmartMCP\Tools\Tool_Runner::is_running_core() && Elementor_Sanitizer::is_blocked_widget( (string) $element['widgetType'] ) ) {
-			return new WP_Error(
-				'smartmcp_elementor_blocked_widget',
-				__( 'HTML and custom code widgets cannot be added by AI tools. Use a text-editor, heading, button or other content widget instead.', 'smarto-smart-mcp' )
-			);
+			$unchanged = is_string( $id ) && isset( $kept[ $id ] ) && $kept[ $id ] === self::widget_hash( $element );
+			if ( ! $unchanged ) {
+				return new WP_Error(
+					'smartmcp_elementor_blocked_widget',
+					__( 'AI tools cannot add or change HTML and custom code widgets. An HTML widget that is already on the page can stay as it is. Use a text-editor, heading, button or other content widget instead.', 'smarto-smart-mcp' )
+				);
+			}
 		}
 
 		if ( '' === $id || ! is_string( $id ) ) {
@@ -210,7 +266,7 @@ class Elementor_Data {
 			}
 
 			foreach ( $element['elements'] as $child ) {
-				$result = self::validate_node( $child, $depth + 1, $seen_ids );
+				$result = self::validate_node( $child, $depth + 1, $seen_ids, $kept );
 
 				if ( is_wp_error( $result ) ) {
 					return $result;

@@ -135,7 +135,7 @@ class Rest_Chat_Controller extends Rest_Base {
 		$body = $this->json_body( $request );
 
 		$conversation_id = (int) ( $body['conversation_id'] ?? 0 );
-		$message         = isset( $body['message'] ) ? sanitize_textarea_field( (string) $body['message'] ) : '';
+		$message         = isset( $body['message'] ) ? \SmartMCP\Tools\Content_Access::clean_message( (string) $body['message'] ) : '';
 		$model           = isset( $body['model'] ) ? sanitize_text_field( (string) $body['model'] ) : '';
 		$provider_id     = isset( $body['provider'] ) ? sanitize_key( (string) $body['provider'] ) : '';
 
@@ -159,7 +159,7 @@ class Rest_Chat_Controller extends Rest_Base {
 
 		// Create a conversation if none provided.
 		if ( 0 === $conversation_id ) {
-			$conversation_id = (int) $repo->create_conversation( (int) wp_get_current_user()->ID, mb_substr( $message, 0, 60 ) );
+			$conversation_id = (int) $repo->create_conversation( (int) wp_get_current_user()->ID, sanitize_text_field( mb_substr( $message, 0, 60 ) ) );
 
 			// Announce the new conversation id.
 			$this->sse_start();
@@ -475,7 +475,7 @@ class Rest_Chat_Controller extends Rest_Base {
 				'You are Smart MCP, an AI assistant embedded in a WordPress site. You can directly perform actions on the site using the tools available to you.',
 				'',
 				'Rules:',
-				'- When the user asks you to DO something, just DO it by calling the relevant tool immediately. Do not say "On it" or "Let me check". Just call the tool and respond with the result.',
+				'- When the user asks you to DO something clear, just DO it by calling the relevant tool immediately. Do not say "On it" or "Let me check". Just call the tool and respond with the result. Before you act, check the "When to ask first" cases below; if one applies, ask and change nothing in that reply.',
 				'- Do NOT do dry-run checks before doing the real action. If the user asks you to create a post, call post_create directly. Do not call it twice.',
 				'- If a tool requires approval, call it directly. The approval system handles it automatically. Do not tell the user about pending approvals.',
 				'- After the tool completes, confirm concisely what happened in 1 sentence.',
@@ -547,6 +547,11 @@ class Rest_Chat_Controller extends Rest_Base {
 				'- For a bigger change to a published page, use safe_edit: work on the copy, share the preview link, publish when the user agrees.',
 				'- For a job with more than about five changes, first list the steps in a few short lines and ask once, then do them in small batches.',
 				'- If the user wants to go back, use undo_changes. Every change in this conversation can be undone.',
+				'',
+				'When to ask first:',
+				'- Ask one short question BEFORE changing anything, never change it first and mention the doubt afterwards, only when: the request can mean two things that give different results (which page, which heading, one page or the whole site); the change reaches further than what the user named, such as a site-wide setting, a shared style or many items (say what else changes); it is hard to undo or reaches people, such as deleting, publishing, sending emails, or changing orders, customers or users, and the user did not ask for exactly that; or what they asked clashes with the site or has a clearly better or safer way (suggest it in one line and offer both). Examples: "make the button red" on a page with three buttons; "rename this tag" when its address is linked from many posts; "put our phone number in every post" when the header could show it once.',
+				'- How to ask: look things up first, then give 2 or 3 concrete options, say which one you suggest, and end your reply there. Never ask more than one question, never ask for details you can find with a tool, and never ask again about something the user already answered.',
+				'- Otherwise do not ask: a clear, small change that can be undone is done right away, for example a new title or a changed paragraph. When the user answers, do what they chose.',
 			)
 		);
 	}

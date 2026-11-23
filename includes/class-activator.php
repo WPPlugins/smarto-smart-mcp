@@ -26,7 +26,7 @@ class Activator {
 		// Seed default settings.
 		Settings::get_instance()->install_defaults();
 
-		// Show the Getting Started wizard after every activation.
+		// Show the Set up wizard after every activation.
 		set_transient( 'smartmcp_onboarding_redirect', 1, 60 );
 	}
 }

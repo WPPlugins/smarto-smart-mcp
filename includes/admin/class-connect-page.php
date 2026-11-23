@@ -10,6 +10,7 @@ namespace SmartMCP\Admin;
 use SmartMCP\Admin\Connect\Client_Registry;
 use SmartMCP\Mcp\Mcp_Keys;
 use SmartMCP\Mcp\Mcp_Tool_Sync;
+use SmartMCP\OAuth\OAuth_Manager;
 use SmartMCP\Settings\Settings;
 
 /**
@@ -76,6 +77,10 @@ class Connect_Page {
 			'username'       => wp_get_current_user()->user_login ?? '',
 		);
 
+		$views = $this->views();
+		$view  = $this->current_view( $views );
+		$count = $this->connection_count();
+
 		echo '<div class="wrap">';
 		echo '<div class="smcp-connect-page smcp-cx" id="smartmcp-connect-page">';
 		echo '<hr class="wp-header-end">';
@@ -88,47 +93,39 @@ class Connect_Page {
 			. ' data-text="' . esc_attr( (string) wp_json_encode( $this->text() ) ) . '"></div>';
 		echo '<div id="smartmcp-connect-configs" hidden data-configs="' . esc_attr( (string) wp_json_encode( $configs ) ) . '"></div>';
 
-		// Full width: the server switch and site check stay in view on the left,
-		// the steps and the settings for AI clients take the main column.
-		echo '<div class="smcp-cx-shell">';
-		echo '<aside class="smcp-cx-rail" aria-label="' . esc_attr__( 'Server and site check', 'smarto-smart-mcp' ) . '">';
-		$this->render_power( ! empty( $state['mcp_enabled'] ) );
-		echo '<section class="smcp-cx-ready" id="smcp-cx-ready" aria-live="polite"><p class="smcp-cx-muted">' . esc_html__( 'Checking your site…', 'smarto-smart-mcp' ) . '</p></section>';
-		echo '</aside>';
-
-		echo '<div class="smcp-cx-main">';
-
-		// Three tabs keep the page short: setting up an app, what apps may do, and the rest.
-		$tabs = array(
-			'connect'     => __( 'Connect an app', 'smarto-smart-mcp' ),
-			'apps'        => __( 'Connected apps', 'smarto-smart-mcp' ),
-			'permissions' => __( 'Permissions', 'smarto-smart-mcp' ),
-			'more'        => __( 'More settings', 'smarto-smart-mcp' ),
-		);
-		echo '<div class="smcp-cx-tabs" role="tablist" aria-label="' . esc_attr__( 'Connect sections', 'smarto-smart-mcp' ) . '">';
-		foreach ( $tabs as $id => $label ) {
-			$first = 'connect' === $id;
-			echo '<button type="button" role="tab" class="smcp-cx-tab" id="smcp-cx-tab-' . esc_attr( $id ) . '" aria-controls="smcp-cx-panel-' . esc_attr( $id ) . '" aria-selected="' . ( $first ? 'true' : 'false' ) . '"' . ( $first ? '' : ' tabindex="-1"' ) . '>' . esc_html( $label ) . '</button>';
+		// Section links are real addresses, so each one can be opened, shared and bookmarked.
+		echo '<nav class="smcp-cx-nav" aria-label="' . esc_attr__( 'Connections sections', 'smarto-smart-mcp' ) . '">';
+		foreach ( $views as $id => $label ) {
+			$on = $id === $view;
+			if ( 'apps' === $id && $count > 0 ) {
+				/* translators: %d: number of connections. */
+				$label = sprintf( __( 'Connected apps (%d)', 'smarto-smart-mcp' ), $count );
+			}
+			echo '<a class="smcp-cx-navlink' . ( $on ? ' is-active' : '' ) . '" id="smcp-cx-tab-' . esc_attr( $id ) . '" data-view="' . esc_attr( $id ) . '" aria-controls="smcp-cx-panel-' . esc_attr( $id ) . '" href="' . esc_url( $this->view_url( $id ) ) . '"' . ( $on ? ' aria-current="page"' : '' ) . '>' . esc_html( $label ) . '</a>';
 		}
-		echo '</div>';
+		echo '</nav>';
 
-		echo '<div class="smcp-cx-panel" role="tabpanel" id="smcp-cx-panel-connect" aria-labelledby="smcp-cx-tab-connect">';
 		if ( Mcp_Tool_Sync::any_stale() ) {
 			echo '<div class="smcp-cx-note smcp-cx-reload" role="status"><p><strong>' . esc_html__( 'Reconnect your AI apps to load the new tools', 'smarto-smart-mcp' ) . '</strong></p>'
 				. '<p>' . esc_html__( 'Smart MCP was updated or its tool settings changed after an AI app loaded its tool list, and apps keep the list they loaded first. In each app, reconnect Smart MCP (in Claude Desktop, quit and reopen it), then start a new chat. This note goes away once the app loads the new list.', 'smarto-smart-mcp' ) . '</p></div>';
 		}
+
+		echo '<div class="smcp-cx-layout">';
+		echo '<div class="smcp-cx-main">';
+
+		$this->open_panel( 'apps', $view );
+		$this->render_apps_list( $count );
+		echo '</div>';
+
+		$this->open_panel( 'connect', $view );
 		echo '<div class="smcp-cx-wizard">';
 		$this->render_step_app( $apps );
 		$this->render_step_setup();
 		$this->render_step_check();
 		echo '</div>';
-		echo '</div>'; // Connect panel.
-
-		echo '<div class="smcp-cx-panel" role="tabpanel" id="smcp-cx-panel-apps" aria-labelledby="smcp-cx-tab-apps" hidden>';
-		$this->render_apps_list();
 		echo '</div>';
 
-		echo '<div class="smcp-cx-panel" role="tabpanel" id="smcp-cx-panel-permissions" aria-labelledby="smcp-cx-tab-permissions" hidden>';
+		$this->open_panel( 'permissions', $view );
 		( new Mcp_Actor_Section() )->render();
 
 		/**
@@ -138,22 +135,108 @@ class Connect_Page {
 		do_action( 'smartmcp_connect_page_sections' );
 		echo '</div>';
 
-		echo '<div class="smcp-cx-panel" role="tabpanel" id="smcp-cx-panel-more" aria-labelledby="smcp-cx-tab-more" hidden>';
+		$this->open_panel( 'more', $view );
 		/**
 		 * Fires on the More settings tab of the Connect page, for add-on
 		 * settings that most sites do not need (for example Cloudflare).
 		 */
 		do_action( 'smartmcp_connect_page_more' );
 		$this->render_advanced( $state );
+		$this->render_signin_settings();
 		echo '</div>';
+
 		echo '</div>'; // .smcp-cx-main
-		echo '</div>'; // .smcp-cx-shell
+
+		// Side column: what every section needs at a glance.
+		echo '<aside class="smcp-cx-aside" aria-label="' . esc_attr__( 'Server and site check', 'smarto-smart-mcp' ) . '">';
+		$this->render_power( ! empty( $state['mcp_enabled'] ), $endpoint );
+		echo '<section class="smcp-cx-ready" id="smcp-cx-ready" aria-live="polite"><p class="smcp-cx-muted">' . esc_html__( 'Checking your site…', 'smarto-smart-mcp' ) . '</p></section>';
+		echo '<section class="smcp-cx-side-card smcp-cx-activity" aria-labelledby="smcp-conn-recent-title">';
+		echo '<div class="smcp-cx-side-head"><h2 id="smcp-conn-recent-title">' . esc_html__( 'Recent activity', 'smarto-smart-mcp' ) . '</h2>';
+		echo '<a class="smcp-cx-side-link" href="' . esc_url( admin_url( 'admin.php?page=' . Audit_Log_Page::SLUG ) ) . '">' . esc_html__( 'Audit Log', 'smarto-smart-mcp' ) . '</a></div>';
+		echo '<div id="smcp-cx-recent"><p class="smcp-cx-muted">' . esc_html__( 'Loading…', 'smarto-smart-mcp' ) . '</p></div>';
+		echo '</section>';
+		echo '</aside>';
+
+		echo '</div>'; // .smcp-cx-layout
 
 		echo '</div>';
 		echo '</div>';
 
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- print_clipboard_script() outputs a static script with esc_js() on all dynamic strings.
 		Page_Helpers::print_clipboard_script();
+	}
+
+	/**
+	 * Sections of the page.
+	 *
+	 * @return array<string, string>
+	 */
+	private function views(): array {
+		return array(
+			'apps'        => __( 'Connected apps', 'smarto-smart-mcp' ),
+			'connect'     => __( 'Connect an app', 'smarto-smart-mcp' ),
+			'permissions' => __( 'Permissions', 'smarto-smart-mcp' ),
+			'more'        => __( 'More settings', 'smarto-smart-mcp' ),
+		);
+	}
+
+	/**
+	 * The section to open: the one asked for, the setup steps when an app is
+	 * named or nothing is connected yet, otherwise the connected apps.
+	 *
+	 * @param array<string, string> $views Sections.
+	 */
+	private function current_view( array $views ): string {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only choice of the section to show.
+		$asked = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : '';
+		if ( isset( $views[ $asked ] ) ) {
+			return $asked;
+		}
+		if ( isset( $_GET['client'] ) ) {
+			return 'connect';
+		}
+		if ( isset( $_GET['smcp-actor'] ) || isset( $_GET['smcp-pro-features'] ) ) {
+			return 'permissions';
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		return $this->connection_count() > 0 ? 'apps' : 'connect';
+	}
+
+	/**
+	 * API keys plus browser sign-in connections.
+	 */
+	private function connection_count(): int {
+		static $count = null;
+		if ( null === $count ) {
+			$count = count( Mcp_Keys::all() ) + count( ( new OAuth_Manager() )->connections() );
+		}
+		return $count;
+	}
+
+	/**
+	 * Address of a section.
+	 *
+	 * @param string $view Section id.
+	 */
+	private function view_url( string $view ): string {
+		return add_query_arg(
+			array(
+				'page' => Smart_MCP_Admin::SLUG_CONNECT,
+				'view' => $view,
+			),
+			admin_url( 'admin.php' )
+		);
+	}
+
+	/**
+	 * Open a section panel; only the current one is visible.
+	 *
+	 * @param string $id   Section id.
+	 * @param string $view Current section.
+	 */
+	private function open_panel( string $id, string $view ): void {
+		echo '<div class="smcp-cx-panel" role="region" id="smcp-cx-panel-' . esc_attr( $id ) . '" aria-labelledby="smcp-cx-tab-' . esc_attr( $id ) . '"' . ( $id === $view ? '' : ' hidden' ) . '>';
 	}
 
 	/**
@@ -291,35 +374,187 @@ class Connect_Page {
 	}
 
 	/**
-	 * Keys per app and recent connections.
+	 * API keys and browser sign-in connections.
+	 *
+	 * @param int $count Number of connections.
 	 */
-	private function render_apps_list(): void {
-		echo '<section class="smcp-cx-card" id="smcp-cx-connected">';
-		echo '<h2>' . esc_html__( 'Connected apps', 'smarto-smart-mcp' ) . '</h2>';
-		echo '<p class="smcp-cx-muted">' . esc_html__( 'Every app that can reach this site, grouped by app. An app can have more than one connection, for example a key on each computer. Removing a connection disconnects only that one.', 'smarto-smart-mcp' ) . '</p>';
-		echo '<div id="smcp-cx-keys"><p class="smcp-cx-muted">' . esc_html__( 'Loading…', 'smarto-smart-mcp' ) . '</p></div>';
-		echo '<h3>' . esc_html__( 'Recent connections', 'smarto-smart-mcp' ) . '</h3>';
-		echo '<div id="smcp-cx-recent"><p class="smcp-cx-muted">' . esc_html__( 'Loading…', 'smarto-smart-mcp' ) . '</p></div>';
+	private function render_apps_list( int $count ): void {
+		// Shown only while nothing is connected; connections.js keeps it in step with the lists.
+		echo '<div class="smcp-app smcp-cx-hero-wrap" id="smcp-cx-hero-empty"' . ( 0 === $count ? '' : ' hidden' ) . '><section class="smcp-dash-card smcp-cx-hero-empty">';
+		echo '<span class="smcp-dash-tile dashicons dashicons-admin-links" aria-hidden="true"></span>';
+		echo '<h2>' . esc_html__( 'No apps connected yet', 'smarto-smart-mcp' ) . '</h2>';
+		echo '<p class="smcp-dash-muted">' . esc_html__( 'Connect Claude, ChatGPT, Cursor or another AI app in about two minutes. Your site is ready; you only pick the app.', 'smarto-smart-mcp' ) . '</p>';
+		echo '<a class="smcp-dash-btn is-primary smcp-cx-go-view" data-view="connect" href="' . esc_url( $this->view_url( 'connect' ) ) . '">' . esc_html__( 'Connect an app', 'smarto-smart-mcp' ) . '</a>';
+		echo '</section></div>';
+
+		// connections.js fills the lists; connect.js hands every key list change to it.
+		echo '<div class="smcp-app smcp-conn" id="smcp-cx-connected">';
+
+		echo '<section class="smcp-dash-card smcp-conn-card" aria-labelledby="smcp-conn-keys-title">';
+		echo '<div class="smcp-dash-card-head">';
+		echo '<span class="smcp-dash-tile dashicons dashicons-admin-network" aria-hidden="true"></span>';
+		echo '<div><h2 id="smcp-conn-keys-title">' . esc_html__( 'API keys', 'smarto-smart-mcp' ) . ' <span class="smcp-conn-count" id="smcp-conn-keys-count" hidden></span></h2>';
+		echo '<span class="smcp-dash-muted">' . esc_html__( 'For desktop apps and coding tools. Each key belongs to one app, so removing a key disconnects only that app.', 'smarto-smart-mcp' ) . '</span></div>';
+		echo '<button type="button" class="smcp-dash-btn is-ghost is-sm smcp-conn-new-key"><span class="dashicons dashicons-plus-alt2" aria-hidden="true"></span>' . esc_html__( 'New key', 'smarto-smart-mcp' ) . '</button>';
+		echo '</div>';
+		echo '<div class="smcp-conn-tools" id="smcp-conn-keys-tools" hidden>';
+		echo '<label class="screen-reader-text" for="smcp-conn-search">' . esc_html__( 'Search keys', 'smarto-smart-mcp' ) . '</label>';
+		echo '<input type="search" id="smcp-conn-search" class="smcp-conn-search" placeholder="' . esc_attr__( 'Search keys by name, app or account', 'smarto-smart-mcp' ) . '">';
+		echo '</div>';
+		echo '<div class="smcp-conn-list" id="smcp-conn-keys" aria-busy="true">';
+		$this->render_skeleton( 2 );
+		echo '</div>';
 		echo '</section>';
+
+		echo '<section class="smcp-dash-card smcp-conn-card" aria-labelledby="smcp-conn-oauth-title">';
+		echo '<div class="smcp-dash-card-head">';
+		echo '<span class="smcp-dash-tile dashicons dashicons-admin-site-alt3" aria-hidden="true"></span>';
+		echo '<div><h2 id="smcp-conn-oauth-title">' . esc_html__( 'Browser sign-in connections', 'smarto-smart-mcp' ) . ' <span class="smcp-conn-count" id="smcp-conn-oauth-count" hidden></span></h2>';
+		echo '<span class="smcp-dash-muted">' . esc_html__( 'Apps such as Claude.ai and ChatGPT that an administrator approved in the browser.', 'smarto-smart-mcp' ) . '</span></div>';
+		echo '</div>';
+		echo '<div class="smcp-conn-list" id="smcp-conn-oauth" aria-busy="true">';
+		$this->render_skeleton( 1 );
+		echo '</div>';
+		echo '</section>';
+
+		echo '</div>';
+	}
+
+	/**
+	 * Placeholder rows while the lists load, so the page does not jump.
+	 *
+	 * @param int $rows Number of rows.
+	 */
+	private function render_skeleton( int $rows ): void {
+		echo '<p class="screen-reader-text">' . esc_html__( 'Loading…', 'smarto-smart-mcp' ) . '</p>';
+		for ( $i = 0; $i < $rows; $i++ ) {
+			echo '<div class="smcp-conn-skeleton" aria-hidden="true"><span></span><span></span></div>';
+		}
+	}
+
+	/**
+	 * Browser sign-in settings: token lifetimes and self-registration.
+	 * connections.js saves each change through connect/oauth-settings.
+	 */
+	private function render_signin_settings(): void {
+		$access  = OAuth_Manager::access_ttl();
+		$refresh = OAuth_Manager::refresh_ttl();
+		$dcr     = OAuth_Manager::dcr_enabled();
+
+		$access_choices = array(
+			900   => __( '15 minutes', 'smarto-smart-mcp' ),
+			1800  => __( '30 minutes', 'smarto-smart-mcp' ),
+			3600  => __( '1 hour (default)', 'smarto-smart-mcp' ),
+			7200  => __( '2 hours', 'smarto-smart-mcp' ),
+			21600 => __( '6 hours', 'smarto-smart-mcp' ),
+			43200 => __( '12 hours', 'smarto-smart-mcp' ),
+			86400 => __( '24 hours', 'smarto-smart-mcp' ),
+		);
+		$refresh_choices = array(
+			0   => __( 'No limit (default)', 'smarto-smart-mcp' ),
+			7   => __( '7 days', 'smarto-smart-mcp' ),
+			14  => __( '14 days', 'smarto-smart-mcp' ),
+			30  => __( '30 days', 'smarto-smart-mcp' ),
+			60  => __( '60 days', 'smarto-smart-mcp' ),
+			90  => __( '90 days', 'smarto-smart-mcp' ),
+			180 => __( '180 days', 'smarto-smart-mcp' ),
+			365 => __( '365 days', 'smarto-smart-mcp' ),
+		);
+
+		$access_custom  = ! isset( $access_choices[ $access ] );
+		$refresh_days   = (int) round( $refresh / DAY_IN_SECONDS );
+		$refresh_custom = ! isset( $refresh_choices[ $refresh_days ] );
+		$custom_hours   = $access_custom && 0 === $access % 3600;
+
+		echo '<div class="smcp-app smcp-conn">';
+		echo '<section class="smcp-dash-card smcp-conn-card smcp-signin" id="smcp-signin-settings" aria-labelledby="smcp-signin-title">';
+		echo '<div class="smcp-dash-card-head">';
+		echo '<span class="smcp-dash-tile dashicons dashicons-lock" aria-hidden="true"></span>';
+		echo '<div><h2 id="smcp-signin-title">' . esc_html__( 'Browser sign-in', 'smarto-smart-mcp' ) . '</h2>';
+		echo '<span class="smcp-dash-muted">' . esc_html__( 'How long sign-ins last for apps such as Claude.ai and ChatGPT, and whether new apps can add themselves.', 'smarto-smart-mcp' ) . '</span></div>';
+		echo '<span class="smcp-dash-msg smcp-signin-status" id="smcp-signin-status" aria-live="polite"></span>';
+		echo '</div>';
+
+		echo '<div class="smcp-signin-grid">';
+
+		// Access token lifetime.
+		echo '<div class="smcp-conn-field">';
+		echo '<label class="smcp-conn-label" for="smcp-signin-access">' . esc_html__( 'Access token lifetime', 'smarto-smart-mcp' ) . '</label>';
+		echo '<span class="smcp-conn-help" id="smcp-signin-access-help">' . esc_html__( 'How long an app uses one token before it renews it by itself. Shorter is safer; apps do not notice.', 'smarto-smart-mcp' ) . '</span>';
+		echo '<select id="smcp-signin-access" aria-describedby="smcp-signin-access-help">';
+		foreach ( $access_choices as $seconds => $label ) {
+			echo '<option value="' . esc_attr( (string) $seconds ) . '"' . selected( $access, $seconds, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		echo '<option value="custom"' . selected( $access_custom, true, false ) . '>' . esc_html__( 'Custom…', 'smarto-smart-mcp' ) . '</option>';
+		echo '</select>';
+		echo '<div class="smcp-conn-custom" id="smcp-signin-access-custom"' . ( $access_custom ? '' : ' hidden' ) . '>';
+		echo '<label class="screen-reader-text" for="smcp-signin-access-num">' . esc_html__( 'Custom access token lifetime', 'smarto-smart-mcp' ) . '</label>';
+		echo '<input type="number" id="smcp-signin-access-num" min="1" max="1440" step="1" inputmode="numeric" value="' . esc_attr( (string) ( $custom_hours ? $access / 3600 : (int) round( $access / 60 ) ) ) . '">';
+		echo '<label class="screen-reader-text" for="smcp-signin-access-unit">' . esc_html__( 'Unit', 'smarto-smart-mcp' ) . '</label>';
+		echo '<select id="smcp-signin-access-unit">';
+		echo '<option value="60"' . selected( $custom_hours, false, false ) . '>' . esc_html__( 'minutes', 'smarto-smart-mcp' ) . '</option>';
+		echo '<option value="3600"' . selected( $custom_hours, true, false ) . '>' . esc_html__( 'hours', 'smarto-smart-mcp' ) . '</option>';
+		echo '</select>';
+		echo '<span class="smcp-conn-help">' . esc_html__( '5 minutes to 24 hours.', 'smarto-smart-mcp' ) . '</span>';
+		echo '</div>';
+		echo '</div>';
+
+		// Refresh lifetime.
+		echo '<div class="smcp-conn-field">';
+		echo '<label class="smcp-conn-label" for="smcp-signin-refresh">' . esc_html__( 'Sign-in ends after this long without use', 'smarto-smart-mcp' ) . '</label>';
+		echo '<span class="smcp-conn-help" id="smcp-signin-refresh-help">' . esc_html__( 'An app that does not reach the site for this long has to sign in again in the browser.', 'smarto-smart-mcp' ) . '</span>';
+		echo '<select id="smcp-signin-refresh" aria-describedby="smcp-signin-refresh-help">';
+		foreach ( $refresh_choices as $days => $label ) {
+			echo '<option value="' . esc_attr( (string) $days ) . '"' . selected( ! $refresh_custom && $refresh_days === $days, true, false ) . '>' . esc_html( $label ) . '</option>';
+		}
+		echo '<option value="custom"' . selected( $refresh_custom, true, false ) . '>' . esc_html__( 'Custom…', 'smarto-smart-mcp' ) . '</option>';
+		echo '</select>';
+		echo '<div class="smcp-conn-custom" id="smcp-signin-refresh-custom"' . ( $refresh_custom ? '' : ' hidden' ) . '>';
+		echo '<label class="screen-reader-text" for="smcp-signin-refresh-num">' . esc_html__( 'Custom number of days', 'smarto-smart-mcp' ) . '</label>';
+		echo '<input type="number" id="smcp-signin-refresh-num" min="1" max="365" step="1" inputmode="numeric" value="' . esc_attr( (string) max( 1, $refresh_days ) ) . '">';
+		echo '<span class="smcp-conn-unit">' . esc_html__( 'days', 'smarto-smart-mcp' ) . '</span>';
+		echo '<span class="smcp-conn-help">' . esc_html__( '1 to 365 days.', 'smarto-smart-mcp' ) . '</span>';
+		echo '</div>';
+		echo '</div>';
+
+		echo '</div>'; // .smcp-signin-grid
+
+		// Self-registration.
+		echo '<div class="smcp-signin-dcr">';
+		echo '<div class="smcp-signin-dcr-text"><label class="smcp-conn-label" for="smcp-signin-dcr">' . esc_html__( 'Let apps register themselves', 'smarto-smart-mcp' ) . '</label>';
+		echo '<span class="smcp-conn-help" id="smcp-signin-dcr-help">' . esc_html__( 'New apps add themselves the first time they connect. You still approve each one in the browser.', 'smarto-smart-mcp' ) . '</span></div>';
+		echo '<label class="smcp-dash-switch"><input type="checkbox" id="smcp-signin-dcr" value="1" aria-describedby="smcp-signin-dcr-help smcp-signin-dcr-warn"' . checked( $dcr, true, false ) . '><span class="smcp-dash-switch-track" aria-hidden="true"></span></label>';
+		echo '</div>';
+		echo '<p class="smcp-conn-warn" id="smcp-signin-dcr-warn"' . ( $dcr ? ' hidden' : '' ) . '><span class="dashicons dashicons-warning" aria-hidden="true"></span>' . esc_html__( 'Claude.ai and ChatGPT need this to connect for the first time. Apps already connected keep working.', 'smarto-smart-mcp' ) . '</p>';
+
+		echo '</section>';
+		echo '</div>';
 	}
 
 	/**
 	 * The MCP server master switch, always in view at the top.
 	 *
-	 * @param bool $on Server on.
+	 * @param bool   $on       Server on.
+	 * @param string $endpoint MCP server address.
 	 */
-	private function render_power( bool $on ): void {
+	private function render_power( bool $on, string $endpoint ): void {
 		echo '<section class="smcp-cx-power ' . ( $on ? 'is-on' : 'is-off' ) . '" id="smcp-cx-power">';
+		echo '<div class="smcp-cx-power-row">';
 		echo '<span class="smcp-cx-power-dot" aria-hidden="true"></span>';
 		echo '<div class="smcp-cx-power-text">';
 		echo '<label class="smcp-cx-power-title" for="smcp-connect-mcp-enabled">' . esc_html__( 'MCP server', 'smarto-smart-mcp' ) . '</label>';
 		echo '<span class="smcp-cx-power-status" id="smcp-cx-power-status">' . esc_html( $on ? __( 'On. AI apps can connect.', 'smarto-smart-mcp' ) : __( 'Off. No AI app can connect until you turn it back on.', 'smarto-smart-mcp' ) ) . '</span>';
 		echo '</div>';
-		echo '<span class="smcp-cx-power-save" id="smcp-cx-power-save" aria-live="polite"></span>';
 		echo '<label class="smcp-switch">';
 		echo '<input type="checkbox" id="smcp-connect-mcp-enabled" value="1" aria-describedby="smcp-cx-power-status" ' . checked( $on, true, false ) . '>';
 		echo '<span class="smcp-slider" aria-hidden="true"></span>';
 		echo '</label>';
+		echo '</div>';
+		echo '<span class="smcp-cx-power-save" id="smcp-cx-power-save" aria-live="polite"></span>';
+		echo '<div class="smcp-cx-address"><span class="smcp-cx-address-label">' . esc_html__( 'Server address', 'smarto-smart-mcp' ) . '</span>';
+		echo '<div class="smcp-cx-address-row"><code id="smcp-cx-endpoint">' . esc_html( $endpoint ) . '</code> ';
+		echo wp_kses_post( Page_Helpers::copy_button_html( 'smcp-cx-endpoint' ) );
+		echo '</div></div>';
 		echo '</section>';
 	}
 
@@ -405,9 +640,9 @@ class Connect_Page {
 			'copied'         => __( 'Copied', 'smarto-smart-mcp' ),
 			'copyMessage'    => __( 'Copy message', 'smarto-smart-mcp' ),
 			/* translators: %s: AI provider name. */
-			'providerHint'   => __( '%s runs inside WordPress with your API key, not as an app. Add the key under AI Providers, then use the Chat page.', 'smarto-smart-mcp' ),
+			'providerHint'   => __( '%s runs inside WordPress with your API key, not as an app. Add the key under Settings > AI providers, then use the Chat page.', 'smarto-smart-mcp' ),
 			'providerCta'    => __( 'Add the key', 'smarto-smart-mcp' ),
-			'providersUrl'   => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_PROVIDERS ),
+			'providersUrl'   => Settings_Page::tab_url( 'providers' ),
 			'powerOn'        => __( 'On. AI apps can connect.', 'smarto-smart-mcp' ),
 			'powerOff'       => __( 'Off. No AI app can connect until you turn it back on.', 'smarto-smart-mcp' ),
 			'confirmOff'     => __( 'Turn off the MCP server? Every connected AI app stops working until you turn it back on.', 'smarto-smart-mcp' ),
@@ -492,7 +727,7 @@ class Connect_Page {
 			'tipNewChat'     => __( 'Start a new chat or session in the app; open chats do not see new tools.', 'smarto-smart-mcp' ),
 			'tipRestart'     => __( 'Quit and reopen the app if you edited a config file.', 'smarto-smart-mcp' ),
 			'tipKeyCopy'     => __( 'Make sure the whole key was pasted. If unsure, create a new key; old ones keep working until you remove them.', 'smarto-smart-mcp' ),
-			'tipReady'       => __( 'Fix anything marked in red at the top of this page.', 'smarto-smart-mcp' ),
+			'tipReady'       => __( 'Fix anything marked in red in the site check on this page.', 'smarto-smart-mcp' ),
 			'tipPublic'      => __( 'Websites and Claude connectors reach your site from the internet, so local or password-protected sites do not work with them.', 'smarto-smart-mcp' ),
 			'tipSignIn'      => __( 'Finish the sign-in in your browser: log in to WordPress as an administrator and click Approve.', 'smarto-smart-mcp' ),
 			'tipPlan'        => __( 'On the free Claude plan, only one custom connector is allowed.', 'smarto-smart-mcp' ),

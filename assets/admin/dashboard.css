@@ -1,0 +1,664 @@
+/* Smart MCP Dashboard. Brand tokens match design-system.css and the page header. */
+
+.smcp-dash {
+	max-width: 1280px;
+	margin: 4px auto 48px;
+	padding: 0 8px;
+}
+
+.smcp-dash-grid {
+	display: grid;
+	grid-template-columns: minmax( 0, 1fr );
+	gap: 24px;
+}
+
+@media ( min-width: 1180px ) {
+	.smcp-dash-grid {
+		grid-template-columns: minmax( 0, 1fr ) 320px;
+	}
+}
+
+.smcp-dash-main,
+.smcp-dash-side {
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+	min-width: 0;
+}
+
+.smcp-dash-icon-btn:focus-visible,
+.smcp-dash-action:focus-visible,
+.smcp-dash-links a:focus-visible,
+.smcp-dash-details summary:focus-visible {
+	outline: 2px solid var( --smcp-primary );
+	outline-offset: 2px;
+}
+
+/* Hero */
+
+.smcp-dash-hero {
+	position: relative;
+	overflow: hidden;
+	padding: 26px 28px 0;
+	border: 1px solid var( --smcp-primary-border );
+	border-radius: 20px;
+	background:
+		radial-gradient( 90% 120% at 100% 0%, rgba( 99, 102, 241, 0.14 ) 0%, rgba( 99, 102, 241, 0 ) 60% ),
+		linear-gradient( 135deg, #f5f7ff 0%, #ffffff 70% );
+	color: var( --smcp-text-main );
+	box-shadow: var( --smcp-shadow-md );
+}
+
+.smcp-dash-hero-top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 20px;
+}
+
+.smcp-dash-hero-text {
+	flex: 1;
+	min-width: 240px;
+}
+
+.smcp-dash-eyebrow {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	padding: 5px 12px;
+	border: 1px solid var( --smcp-primary-border );
+	border-radius: 999px;
+	background: #fff;
+	color: var( --smcp-primary );
+	font-size: 12px;
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+.smcp-dash-hero.is-off .smcp-dash-eyebrow {
+	border-color: #fcd34d;
+	color: var( --smcp-warning-ink );
+}
+
+.smcp-dash-pulse {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var( --smcp-success );
+	box-shadow: 0 0 0 0 rgba( 16, 185, 129, 0.5 );
+	animation: smcp-dash-pulse 2s ease-out infinite;
+}
+
+.smcp-dash-hero.is-off .smcp-dash-pulse {
+	background: var( --smcp-warning );
+	animation: none;
+}
+
+.smcp-dash-hero h2 {
+	margin-top: 14px;
+	font-size: 26px;
+	font-weight: 700;
+	line-height: 1.25;
+	letter-spacing: -0.01em;
+}
+
+.smcp-dash-hero p {
+	margin-top: 6px;
+	color: var( --smcp-text-muted );
+	font-size: 14px;
+	line-height: 1.55;
+}
+
+.smcp-dash-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 16px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-dash-chips li {
+	margin: 0;
+	padding: 6px 12px;
+	border: 1px solid var( --smcp-border );
+	border-radius: 999px;
+	background: #fff;
+	color: var( --smcp-text-2 );
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.smcp-dash-chips li.is-more {
+	border-color: var( --smcp-primary-border );
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+}
+
+.smcp-dash-power {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 16px;
+	margin: 24px -28px 0;
+	padding: 16px 28px;
+	border-top: 1px solid var( --smcp-primary-border );
+	background: rgba( 238, 242, 255, 0.6 );
+}
+
+.smcp-dash-power-text label {
+	display: block;
+	color: var( --smcp-text-main );
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.smcp-dash-power-text > span:not( .smcp-dash-msg ) {
+	color: var( --smcp-text-muted );
+	font-size: 13px;
+}
+
+.smcp-dash-power .smcp-dash-msg {
+	color: var( --smcp-primary );
+}
+
+/* Stats */
+
+.smcp-dash-stats {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 210px, 1fr ) );
+	gap: 16px;
+}
+
+.smcp-dash-stat {
+	display: flex;
+	align-items: flex-start;
+	gap: 14px;
+	padding: 20px;
+	background: var( --smcp-bg-card );
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-lg );
+	box-shadow: var( --smcp-shadow-sm );
+}
+
+.smcp-dash-stat-body {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.smcp-dash-stat-label {
+	color: var( --smcp-text-muted );
+	font-size: 13px;
+	font-weight: 500;
+}
+
+.smcp-dash-stat-value {
+	font-size: 30px;
+	font-weight: 700;
+	line-height: 1.15;
+	letter-spacing: -0.02em;
+}
+
+.smcp-dash-trend {
+	align-self: flex-start;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #f1f5f9;
+	color: var( --smcp-text-2 );
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.smcp-dash-trend.is-up {
+	background: var( --smcp-success-light );
+	color: var( --smcp-success-ink );
+}
+
+.smcp-dash-trend.is-down {
+	background: var( --smcp-error-light );
+	color: var( --smcp-error-ink );
+}
+
+.smcp-dash-week {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 14px;
+	padding: 14px 18px;
+	border: 1px dashed var( --smcp-border-hover );
+	border-radius: var( --smcp-radius-lg );
+	background: rgba( 255, 255, 255, 0.6 );
+}
+
+.smcp-dash-week p {
+	flex: 1;
+	min-width: 200px;
+	color: var( --smcp-text-2 );
+}
+
+/* Action cards */
+
+.smcp-dash-actions-grid {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 280px, 1fr ) );
+	gap: 16px;
+}
+
+.smcp-dash-action {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 10px;
+	color: inherit;
+	text-decoration: none;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.smcp-dash-action:hover,
+.smcp-dash-action:focus {
+	color: inherit;
+	border-color: var( --smcp-primary-border );
+	box-shadow: var( --smcp-glow );
+	transform: translateY( -2px );
+}
+
+.smcp-dash-action h3 {
+	margin-top: 4px;
+	font-size: 16px;
+	font-weight: 600;
+}
+
+.smcp-dash-action p {
+	color: var( --smcp-text-muted );
+	font-size: 13px;
+	line-height: 1.55;
+}
+
+.smcp-dash-action .smcp-dash-link {
+	margin-top: auto;
+	padding-top: 6px;
+}
+
+.smcp-dash-risk {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-dash-risk li {
+	margin: 0;
+	padding: 4px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+}
+
+.smcp-dash-risk li strong {
+	font-weight: 700;
+}
+
+.smcp-dash-risk .is-read {
+	background: #f1f5f9;
+	color: var( --smcp-text-2 );
+}
+
+.smcp-dash-risk .is-change {
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+}
+
+.smcp-dash-risk .is-risky {
+	background: var( --smcp-warning-light );
+	color: var( --smcp-warning-ink );
+}
+
+.smcp-dash-risk .is-critical {
+	background: var( --smcp-error-light );
+	color: var( --smcp-error-ink );
+}
+
+/* Approvals */
+
+.smcp-dash-attention {
+	border-color: #fcd34d;
+	box-shadow: 0 0 0 3px rgba( 245, 158, 11, 0.12 );
+}
+
+.smcp-dash-approval {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 12px;
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-dash-approval > div:first-child {
+	flex: 1;
+	min-width: 220px;
+}
+
+.smcp-dash-approval strong {
+	font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+	font-size: 13px;
+}
+
+.smcp-dash-approval .smcp-dash-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.smcp-dash-approval .smcp-btn {
+	display: inline-flex;
+	align-items: center;
+	min-height: 34px;
+	padding: 0 14px;
+	border: 1px solid var( --smcp-border );
+	border-radius: 10px;
+	background: #fff;
+	color: var( --smcp-text-2 );
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.smcp-dash-approval .smcp-btn-primary {
+	border-color: transparent;
+	background: linear-gradient( 135deg, var( --smcp-primary-soft ), var( --smcp-primary ) );
+	color: #fff;
+}
+
+.smcp-dash-approval .smcp-btn:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.smcp-dash-approval pre {
+	max-height: 220px;
+	margin: 8px 0 0;
+	padding: 12px;
+	overflow: auto;
+	border-radius: var( --smcp-radius-sm );
+	background: var( --smcp-navy );
+	color: #e2e8f0;
+	font-size: 12px;
+}
+
+/* Site check */
+
+.smcp-dash-details {
+	margin-top: 16px;
+}
+
+.smcp-dash-details summary {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var( --smcp-primary );
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.smcp-dash-checks {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 260px, 1fr ) );
+	gap: 10px;
+	margin: 12px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-dash-checks li {
+	display: flex;
+	gap: 10px;
+	margin: 0;
+	padding: 12px 14px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #f8fafc;
+}
+
+.smcp-dash-checks li > div {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.smcp-dash-checks strong {
+	font-size: 13px;
+}
+
+.smcp-dash-checks a {
+	align-self: flex-start;
+	margin-top: 4px;
+	color: var( --smcp-primary );
+	font-size: 12px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.smcp-dash-dot {
+	flex: none;
+	width: 10px;
+	height: 10px;
+	margin-top: 4px;
+	border-radius: 50%;
+	background: var( --smcp-success );
+	box-shadow: 0 0 0 3px var( --smcp-success-light );
+}
+
+.smcp-dash-dot.is-warn {
+	background: var( --smcp-warning );
+	box-shadow: 0 0 0 3px var( --smcp-warning-light );
+}
+
+.smcp-dash-dot.is-fail {
+	background: var( --smcp-error );
+	box-shadow: 0 0 0 3px var( --smcp-error-light );
+}
+
+.smcp-dash-dot.is-info {
+	background: var( --smcp-border-hover );
+	box-shadow: 0 0 0 3px #f1f5f9;
+}
+
+.smcp-dash-support {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	margin-top: 18px;
+	padding-top: 16px;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-dash-support-label {
+	margin-right: 4px;
+	color: var( --smcp-text-muted );
+	font-size: 13px;
+}
+
+.smcp-dash-support .smcp-dash-msg {
+	min-height: 0;
+	margin: 0 0 0 4px;
+}
+
+/* Side column */
+
+.smcp-dash-side-title {
+	font-size: 15px !important;
+}
+
+.smcp-dash-url {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 12px;
+	padding: 4px 4px 4px 12px;
+	border: 1px solid var( --smcp-border );
+	border-radius: var( --smcp-radius-md );
+	background: #f8fafc;
+}
+
+.smcp-dash-url code {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	padding: 0;
+	background: none;
+	color: var( --smcp-text-2 );
+	font-size: 12px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.smcp-dash-icon-btn {
+	display: inline-grid;
+	place-items: center;
+	flex: none;
+	width: 34px;
+	height: 34px;
+	border: 0;
+	border-radius: var( --smcp-radius-sm );
+	background: var( --smcp-primary );
+	color: #fff;
+	cursor: pointer;
+	transition: background-color 0.15s ease;
+}
+
+.smcp-dash-icon-btn:hover,
+.smcp-dash-icon-btn:focus {
+	background: var( --smcp-primary-hover );
+}
+
+.smcp-dash-links {
+	margin: 10px 0 0;
+	padding: 0;
+	list-style: none;
+}
+
+.smcp-dash-links li {
+	margin: 0;
+}
+
+.smcp-dash-links a {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 0 -10px;
+	padding: 8px 10px;
+	border-radius: var( --smcp-radius-sm );
+	color: var( --smcp-text-2 );
+	font-weight: 500;
+	text-decoration: none;
+	transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.smcp-dash-links a:hover,
+.smcp-dash-links a:focus {
+	background: var( --smcp-primary-light );
+	color: var( --smcp-primary );
+}
+
+.smcp-dash-links-text {
+	flex: 1;
+}
+
+.smcp-dash-links .dashicons-external {
+	color: var( --smcp-border-hover );
+	font-size: 14px;
+}
+
+.smcp-dash-pro {
+	border: 1px solid transparent;
+	background:
+		linear-gradient( #fff, #fff ) padding-box,
+		linear-gradient( 135deg, var( --smcp-primary-soft ), #a855f7 ) border-box;
+}
+
+.smcp-dash-pro .smcp-dash-muted {
+	margin: 6px 0 14px;
+}
+
+.smcp-dash-pro-tag {
+	position: absolute;
+	top: 18px;
+	right: 18px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #fbbf24;
+	color: #1c1917;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+}
+
+/* Small screens */
+
+@media ( max-width: 782px ) {
+	.smcp-dash {
+		padding: 0;
+	}
+
+	.smcp-dash-hero {
+		padding: 20px 18px 0;
+	}
+
+	.smcp-dash-hero h2 {
+		font-size: 22px;
+	}
+
+	.smcp-dash-power {
+		margin: 20px -18px 0;
+		padding: 14px 18px;
+	}
+
+	.smcp-dash-hero-top .smcp-dash-btn {
+		width: 100%;
+	}
+
+	.smcp-dash-card {
+		padding: 18px;
+	}
+}
+
+/* Next up: setup, first call, drafts */
+
+.smcp-dash-nextup-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px solid var( --smcp-border );
+}
+
+.smcp-dash-nextup-row > div:first-child {
+	flex: 1;
+	min-width: 220px;
+}
+
+.smcp-dash-nextup-row p {
+	margin: 2px 0 0;
+}
+
+.smcp-dash-nextup-row .smcp-dash-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}

@@ -66,13 +66,25 @@ class Mcp_Rate_Limit {
 	}
 
 	/**
-	 * Whether a credential is over its per-minute limit. Only counts with a
-	 * persistent object cache; without one it never limits.
+	 * Whether a credential is over its per-minute limit. Automatic (the
+	 * default) counts only with a persistent object cache, as before. A limit
+	 * an administrator sets applies everywhere; without an object cache it is
+	 * counted in a short-lived transient.
 	 *
 	 * @param string $credential Credential id.
 	 */
 	public static function over_credential_limit( string $credential ): bool {
-		if ( '' === $credential || ! wp_using_ext_object_cache() ) {
+		if ( '' === $credential ) {
+			return false;
+		}
+		$chosen = (int) \SmartMCP\Settings\Settings::get_instance()->get( 'mcp_rate_limit', 0 );
+		if ( $chosen > 0 && ! wp_using_ext_object_cache() ) {
+			$key   = 'smartmcp_rl_' . md5( $credential . gmdate( 'YmdHi' ) );
+			$count = (int) get_transient( $key ) + 1;
+			set_transient( $key, $count, 2 * MINUTE_IN_SECONDS );
+			return $count > $chosen;
+		}
+		if ( ! wp_using_ext_object_cache() ) {
 			return false;
 		}
 		$key   = 'cred_' . md5( $credential ) . '_' . gmdate( 'YmdHi' );
@@ -81,12 +93,72 @@ class Mcp_Rate_Limit {
 			wp_cache_add( $key, 1, 'smartmcp_rate', 2 * MINUTE_IN_SECONDS );
 			$count = 1;
 		}
+		if ( $chosen > 0 ) {
+			return $count > $chosen;
+		}
 		/**
-		 * Filters the requests one credential may send per minute (object cache only).
+		 * Filters the automatic requests per minute for one credential (object cache only).
 		 *
 		 * @param int $limit Requests per minute.
 		 */
 		return $count > (int) apply_filters( 'smartmcp_mcp_requests_per_minute', 600 );
+	}
+
+	/**
+	 * Split an allowlist into valid entries (an IP or a CIDR range) and invalid lines.
+	 *
+	 * @param string $text One entry per line; commas and spaces also separate.
+	 * @return array{valid: array<int, string>, invalid: array<int, string>}
+	 */
+	public static function parse_allowlist( string $text ): array {
+		$out = array(
+			'valid'   => array(),
+			'invalid' => array(),
+		);
+		foreach ( preg_split( '/[\s,]+/', $text, -1, PREG_SPLIT_NO_EMPTY ) as $entry ) {
+			$entry = sanitize_text_field( $entry );
+			if ( self::valid_entry( $entry ) ) {
+				$out['valid'][] = strtolower( $entry );
+			} else {
+				$out['invalid'][] = $entry;
+			}
+		}
+		$out['valid'] = array_values( array_unique( $out['valid'] ) );
+		return $out;
+	}
+
+	/**
+	 * Whether the client may reach the MCP endpoint: always when the allowlist is empty.
+	 */
+	public static function ip_allowed(): bool {
+		$list = (string) \SmartMCP\Settings\Settings::get_instance()->get( 'mcp_ip_allowlist', '' );
+		if ( '' === trim( $list ) ) {
+			return true;
+		}
+		$ip = self::client_ip();
+		foreach ( self::parse_allowlist( $list )['valid'] as $entry ) {
+			if ( self::in_range( $ip, false === strpos( $entry, '/' ) ? $entry . '/' . ( false === strpos( $entry, ':' ) ? 32 : 128 ) : $entry ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * An IP address, or a CIDR range with a sensible prefix.
+	 *
+	 * @param string $entry Entry.
+	 */
+	private static function valid_entry( string $entry ): bool {
+		$parts = explode( '/', $entry );
+		if ( count( $parts ) > 2 || ! filter_var( $parts[0], FILTER_VALIDATE_IP ) ) {
+			return false;
+		}
+		if ( 1 === count( $parts ) ) {
+			return true;
+		}
+		$max = false === strpos( $parts[0], ':' ) ? 32 : 128;
+		return ctype_digit( $parts[1] ) && (int) $parts[1] >= 1 && (int) $parts[1] <= $max;
 	}
 
 	/**
@@ -128,26 +200,36 @@ class Mcp_Rate_Limit {
 	 * @param string $ip Address.
 	 */
 	private static function is_cloudflare( string $ip ): bool {
-		$bin = @inet_pton( $ip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Invalid addresses simply do not match.
-		if ( false === $bin ) {
-			return false;
-		}
 		foreach ( self::CLOUDFLARE as $range ) {
-			list( $subnet, $bits ) = explode( '/', $range );
-			$net                   = @inet_pton( $subnet ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Fixed list.
-			if ( false === $net || strlen( $net ) !== strlen( $bin ) ) {
-				continue;
-			}
-			$bits  = (int) $bits;
-			$bytes = intdiv( $bits, 8 );
-			if ( substr( $bin, 0, $bytes ) !== substr( $net, 0, $bytes ) ) {
-				continue;
-			}
-			$rest = $bits % 8;
-			if ( 0 === $rest || ( ( ord( $bin[ $bytes ] ) ^ ord( $net[ $bytes ] ) ) & ( 0xFF << ( 8 - $rest ) ) & 0xFF ) === 0 ) {
+			if ( self::in_range( $ip, $range ) ) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Whether an address is inside a CIDR range (IPv4 or IPv6).
+	 *
+	 * @param string $ip    Address.
+	 * @param string $range Range such as 203.0.113.0/24.
+	 */
+	private static function in_range( string $ip, string $range ): bool {
+		$bin = @inet_pton( $ip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Invalid addresses simply do not match.
+		if ( false === $bin || false === strpos( $range, '/' ) ) {
+			return false;
+		}
+		list( $subnet, $bits ) = explode( '/', $range );
+		$net                   = @inet_pton( $subnet ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Invalid ranges simply do not match.
+		if ( false === $net || strlen( $net ) !== strlen( $bin ) ) {
+			return false;
+		}
+		$bits  = (int) $bits;
+		$bytes = intdiv( $bits, 8 );
+		if ( substr( $bin, 0, $bytes ) !== substr( $net, 0, $bytes ) ) {
+			return false;
+		}
+		$rest = $bits % 8;
+		return 0 === $rest || ( ( ord( $bin[ $bytes ] ) ^ ord( $net[ $bytes ] ) ) & ( 0xFF << ( 8 - $rest ) ) & 0xFF ) === 0;
 	}
 }

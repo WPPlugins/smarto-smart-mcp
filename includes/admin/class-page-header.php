@@ -7,10 +7,6 @@
 
 namespace SmartMCP\Admin;
 
-use SmartMCP\Ai\Provider_Factory;
-use SmartMCP\Settings\Api_Key_Manager;
-use SmartMCP\Settings\Settings;
-
 // Exit if accessed directly.
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -38,8 +34,13 @@ final class Page_Header {
 	 */
 	public static function pages(): array {
 		$pages = array(
-			Smart_MCP_Admin::SLUG_ONBOARDING => array(
-				'title'       => __( 'Getting Started', 'smarto-smart-mcp' ),
+			Smart_MCP_Admin::SLUG_DASHBOARD  => array(
+				'title'       => __( 'Dashboard', 'smarto-smart-mcp' ),
+				'description' => __( 'Your connections, what the AI did lately, and anything that needs you.', 'smarto-smart-mcp' ),
+				'icon'        => 'dashicons-dashboard',
+			),
+			Smart_MCP_Admin::SLUG_SETUP      => array(
+				'title'       => __( 'Set up', 'smarto-smart-mcp' ),
 				'description' => __( 'Set up Smart MCP in a few minutes. Each step is saved as you go, and you can change everything later.', 'smarto-smart-mcp' ),
 				'icon'        => 'dashicons-flag',
 			),
@@ -49,9 +50,14 @@ final class Page_Header {
 				'icon'        => 'dashicons-format-chat',
 			),
 			Smart_MCP_Admin::SLUG_CONNECT    => array(
-				'title'       => __( 'Connect AI Apps', 'smarto-smart-mcp' ),
-				'description' => __( 'Use Smart MCP from Claude, ChatGPT, Cursor and other AI apps. Pick your app and follow the steps; it takes about two minutes.', 'smarto-smart-mcp' ),
+				'title'       => __( 'Connections', 'smarto-smart-mcp' ),
+				'description' => __( 'Connect Claude, ChatGPT, Cursor and other AI apps in about two minutes, then choose what each connection can do.', 'smarto-smart-mcp' ),
 				'icon'        => 'dashicons-admin-links',
+			),
+			Smart_MCP_Admin::SLUG_TOOLS      => array(
+				'title'       => __( 'Tools', 'smarto-smart-mcp' ),
+				'description' => __( 'Choose which tools the AI can use and which ones ask you first, for AI apps, the Chat page and Telegram.', 'smarto-smart-mcp' ),
+				'icon'        => 'dashicons-admin-tools',
 			),
 			Smart_MCP_Admin::SLUG_PROVIDERS  => array(
 				'title'       => __( 'AI Providers', 'smarto-smart-mcp' ),
@@ -75,7 +81,7 @@ final class Page_Header {
 			),
 			Smart_MCP_Admin::SLUG_SETTINGS   => array(
 				'title'       => __( 'Settings', 'smarto-smart-mcp' ),
-				'description' => __( 'Decide what the AI may do without asking, and approve actions that are waiting.', 'smarto-smart-mcp' ),
+				'description' => __( 'Approvals, AI providers, content rules, context and your Telegram bot, all in one place.', 'smarto-smart-mcp' ),
 				'icon'        => 'dashicons-admin-generic',
 			),
 			Pro_Promo::PAGE_SLUG             => array(
@@ -91,6 +97,39 @@ final class Page_Header {
 		 * @param array<string, array<string, string>> $pages Page slug => title, description, icon.
 		 */
 		return (array) apply_filters( 'smartmcp_admin_header_pages', $pages );
+	}
+
+	/**
+	 * Main tabs of the Smart MCP screens.
+	 *
+	 * @return array<string, string> Page slug => label.
+	 */
+	public static function tabs(): array {
+		$tabs = array(
+			Smart_MCP_Admin::SLUG_DASHBOARD => __( 'Dashboard', 'smarto-smart-mcp' ),
+			Smart_MCP_Admin::SLUG_CHAT      => __( 'Chat', 'smarto-smart-mcp' ),
+			Smart_MCP_Admin::SLUG_CONNECT   => __( 'Connections', 'smarto-smart-mcp' ),
+			Smart_MCP_Admin::SLUG_TOOLS     => __( 'Tools', 'smarto-smart-mcp' ),
+			Smart_MCP_Admin::SLUG_SETTINGS  => __( 'Settings', 'smarto-smart-mcp' ),
+			Audit_Log_Page::SLUG            => __( 'Audit Log', 'smarto-smart-mcp' ),
+		);
+
+		/**
+		 * Filters the main tabs shown on every Smart MCP screen.
+		 *
+		 * @param array<string, string> $tabs Page slug => label.
+		 */
+		return (array) apply_filters( 'smartmcp_admin_tabs', $tabs );
+	}
+
+	/**
+	 * Which tab a page belongs to. Pages folded into Settings later already point there.
+	 *
+	 * @param string $slug Page slug.
+	 */
+	private static function tab_of( string $slug ): string {
+		$settings = array( Smart_MCP_Admin::SLUG_PROVIDERS, Smart_MCP_Admin::SLUG_CONTEXT, 'smart-mcp-telegram' );
+		return in_array( $slug, $settings, true ) ? Smart_MCP_Admin::SLUG_SETTINGS : $slug;
 	}
 
 	/**
@@ -144,8 +183,15 @@ final class Page_Header {
 				<nav class="smcp-gh-links" aria-label="<?php esc_attr_e( 'Smart MCP help', 'smarto-smart-mcp' ); ?>">
 					<a href="https://wpsmarto.com/smart-mcp/docs" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Documentation', 'smarto-smart-mcp' ); ?></a>
 					<a href="https://wpsmarto.com/contact" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Support', 'smarto-smart-mcp' ); ?></a>
+					<a href="<?php echo esc_url( Pro_Promo::IDEAS_URL ); ?>" target="_blank" rel="noopener noreferrer"><?php esc_html_e( 'Request a feature', 'smarto-smart-mcp' ); ?></a>
 				</nav>
 			</div>
+			<nav class="smcp-gh-tabs" aria-label="<?php esc_attr_e( 'Smart MCP sections', 'smarto-smart-mcp' ); ?>">
+				<?php $active = self::tab_of( $slug ); ?>
+				<?php foreach ( self::tabs() as $tab_slug => $label ) : ?>
+					<a class="smcp-gh-tab<?php echo $tab_slug === $active ? ' is-active' : ''; ?>" href="<?php echo esc_url( admin_url( 'admin.php?page=' . $tab_slug ) ); ?>"<?php echo $tab_slug === $active ? ' aria-current="page"' : ''; ?>><?php echo esc_html( $label ); ?></a>
+				<?php endforeach; ?>
+			</nav>
 			<div class="smcp-gh-main">
 				<div class="smcp-gh-title">
 					<span class="smcp-gh-icon dashicons <?php echo esc_attr( $icon ); ?>" aria-hidden="true"></span>
@@ -158,7 +204,7 @@ final class Page_Header {
 				</div>
 				<div class="smcp-gh-side">
 					<?php foreach ( self::status() as $pill ) : ?>
-						<a class="smcp-gh-pill is-<?php echo esc_attr( $pill['tone'] ); ?>" href="<?php echo esc_url( $pill['url'] ); ?>">
+						<a class="smcp-gh-pill is-<?php echo esc_attr( $pill['tone'] ); ?>"<?php echo isset( $pill['key'] ) ? ' data-smcp-pill="' . esc_attr( $pill['key'] ) . '"' : ''; ?> href="<?php echo esc_url( $pill['url'] ); ?>">
 							<span class="smcp-gh-dot" aria-hidden="true"></span><?php echo esc_html( $pill['label'] ); ?>
 						</a>
 					<?php endforeach; ?>
@@ -174,31 +220,54 @@ final class Page_Header {
 	}
 
 	/**
-	 * Live status pills: AI provider and MCP server.
+	 * Live status pills: approvals, connected apps and AI provider.
 	 *
-	 * @return array<int, array{label: string, tone: string, url: string}>
+	 * @return array<int, array{label: string, tone: string, url: string, key?: string}>
 	 */
 	private static function status(): array {
-		$settings  = Settings::get_instance();
-		$provider  = (string) $settings->get( 'provider', '' );
-		$labels    = Provider_Factory::available_providers();
-		$keyless   = in_array( $provider, array( 'ollama', 'custom' ), true );
-		$ready     = '' !== $provider && ( $keyless || Api_Key_Manager::get_instance()->has_key( $provider ) );
-		$mcp_on    = 1 === (int) $settings->get( 'mcp_enabled', 1 );
-		$providers = admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_PROVIDERS );
+		$data  = Dashboard_Data::get();
+		$apps  = count( $data['apps'] );
+		$pills = array();
 
-		return array(
-			array(
-				/* translators: %s: AI provider name. */
-				'label' => $ready ? sprintf( __( 'AI: %s', 'smarto-smart-mcp' ), $labels[ $provider ] ?? $provider ) : __( 'No AI provider', 'smarto-smart-mcp' ),
-				'tone'  => $ready ? 'ok' : 'warn',
-				'url'   => $providers,
-			),
-			array(
-				'label' => $mcp_on ? __( 'MCP server on', 'smarto-smart-mcp' ) : __( 'MCP server off', 'smarto-smart-mcp' ),
-				'tone'  => $mcp_on ? 'ok' : 'off',
+		if ( $data['pending'] > 0 ) {
+			$pills[] = array(
+				/* translators: %s: number of actions. */
+				'label' => sprintf( _n( '%s approval waiting', '%s approvals waiting', $data['pending'], 'smarto-smart-mcp' ), number_format_i18n( $data['pending'] ) ),
+				'tone'  => 'warn',
+				'url'   => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_SETTINGS . '#smcp-approvals' ),
+			);
+		}
+
+		if ( ! $data['mcp_on'] ) {
+			$access = array(
+				'label' => __( 'AI access paused', 'smarto-smart-mcp' ),
+				'tone'  => 'off',
+				'url'   => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_DASHBOARD ),
+			);
+		} elseif ( empty( $data['external_on'] ) ) {
+			$access = array(
+				'label' => __( 'Access for AI apps is off', 'smarto-smart-mcp' ),
+				'tone'  => 'warn',
 				'url'   => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT ),
-			),
+			);
+		} else {
+			$access = array(
+				/* translators: %s: number of connected AI apps. */
+				'label' => $apps > 0 ? sprintf( _n( '%s app connected', '%s apps connected', $apps, 'smarto-smart-mcp' ), number_format_i18n( $apps ) ) : __( 'No app connected', 'smarto-smart-mcp' ),
+				'tone'  => $apps > 0 ? 'ok' : 'warn',
+				'url'   => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_CONNECT ),
+			);
+		}
+		$access['key'] = 'access';
+		$pills[]       = $access;
+
+		$pills[] = array(
+			/* translators: %s: AI provider name. */
+			'label' => $data['provider']['ready'] ? sprintf( __( 'AI: %s', 'smarto-smart-mcp' ), $data['provider']['label'] ) : __( 'No AI provider', 'smarto-smart-mcp' ),
+			'tone'  => $data['provider']['ready'] ? 'ok' : 'warn',
+			'url'   => admin_url( 'admin.php?page=' . Smart_MCP_Admin::SLUG_PROVIDERS ),
 		);
+
+		return $pills;
 	}
 }

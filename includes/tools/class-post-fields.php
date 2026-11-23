@@ -70,7 +70,7 @@ final class Post_Fields {
 			'fields'            => array(
 				'type'                 => 'object',
 				'additionalProperties' => true,
-				'description'          => __( 'Custom field values: {"field_name": value}. Uses ACF / Secure Custom Fields when the field belongs to it; protected fields starting with "_" are not changed. See site_structure for field names.', 'smarto-smart-mcp' ),
+				'description'          => __( 'Custom field values: {"field_name": value}. Saves through the custom fields plugin when the field belongs to one; protected fields starting with "_" are not changed. See site_structure for field names.', 'smarto-smart-mcp' ),
 			),
 		);
 	}
@@ -211,7 +211,7 @@ final class Post_Fields {
 				} else {
 					update_post_meta( $post_id, $key, wp_slash( $value ) );
 				}
-				$out['fields'][ $key ] = $acf ? 'set (ACF field)' : 'set';
+				$out['fields'][ $key ] = $acf ? 'set (custom fields plugin field)' : 'set';
 			}
 		}
 		if ( ! empty( $out['fields_not_changed'] ) ) {
@@ -222,7 +222,7 @@ final class Post_Fields {
 	}
 
 	/**
-	 * Key of the ACF / Secure Custom Fields field with this name on this post, or ''.
+	 * Key of the custom fields plugin field (acf_* API) with this name on this post, or ''.
 	 * Looks through the field groups shown for the post, so it also works on a new post.
 	 *
 	 * @param string $name    Field name.

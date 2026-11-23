@@ -95,6 +95,11 @@ class Elementor_Template_Tool extends Abstract_Tool {
 
 		$action = $arguments['action'] ?? '';
 
+		$denied = $this->check_access( (string) $action, $arguments, $user );
+		if ( '' !== $denied ) {
+			return $this->error( $denied );
+		}
+
 		return match ( $action ) {
 			'save_template'        => $this->save_template( $arguments ),
 			'apply_template'       => $this->apply_template( $arguments ),
@@ -104,6 +109,33 @@ class Elementor_Template_Tool extends Abstract_Tool {
 			'set_conditions'       => $this->set_conditions( $arguments ),
 			default                => $this->error( __( 'Invalid action.', 'smarto-smart-mcp' ) ),
 		};
+	}
+
+	/**
+	 * Check the user's rights on the page or template an action reads or changes.
+	 *
+	 * @param string  $action    Action.
+	 * @param array   $arguments Arguments.
+	 * @param WP_User $user      Invoking user.
+	 * @return string Error message, or '' when allowed.
+	 */
+	private function check_access( string $action, array $arguments, WP_User $user ): string {
+		$page_id     = (int) ( $arguments['page_id'] ?? 0 );
+		$template_id = (int) ( $arguments['template_id'] ?? 0 );
+
+		$checks = match ( $action ) {
+			'save_template', 'export_page' => array( array( 'read_post', $page_id ) ),
+			'apply_template'               => array( array( 'edit_post', $page_id ), array( 'read_post', $template_id ) ),
+			'set_conditions'               => array( array( 'edit_post', $template_id ) ),
+			default                        => array(),
+		};
+
+		foreach ( $checks as list( $cap, $id ) ) {
+			if ( $id && ! user_can( $user, $cap, $id ) ) {
+				return __( 'You are not allowed to edit this item.', 'smarto-smart-mcp' );
+			}
+		}
+		return '';
 	}
 
 	/**

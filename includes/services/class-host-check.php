@@ -195,7 +195,7 @@ final class Host_Check {
 			/* translators: %d: seconds */
 			$row['current'] = sprintf( __( 'Connection closed after %d seconds', 'smarto-smart-mcp' ), (int) $test['seconds'] ) . ' (' . $when . $host . ')';
 			$row['status']  = 'fail';
-			$row['help']    = __( 'Your host or a proxy ends requests early, so big tasks get cut off. Ask the AI for smaller steps, ask your host to raise the request timeout, or use Claude, ChatGPT or another AI app from Smart MCP > Connect for long jobs.', 'smarto-smart-mcp' );
+			$row['help']    = __( 'Your host or a proxy ends requests early, so big tasks get cut off. Ask the AI for smaller steps, ask your host to raise the request timeout, or use Claude, ChatGPT or another AI app from Smart MCP > Connections for long jobs.', 'smarto-smart-mcp' );
 		}
 		return $row;
 	}

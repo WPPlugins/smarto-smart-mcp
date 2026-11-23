@@ -21,6 +21,54 @@ use SmartMCP\Settings\Settings;
 abstract class Abstract_OpenAI_Compatible_Provider implements Provider_Interface {
 
 	/**
+	 * Why the last list_models() call returned nothing, for the connection test.
+	 *
+	 * @var string
+	 */
+	protected string $last_error = '';
+
+	/**
+	 * Why the last list_models() call returned nothing ('' when it worked).
+	 */
+	public function last_error(): string {
+		return $this->last_error;
+	}
+
+	/**
+	 * Explain a failed connection in words a site owner can act on. The
+	 * request comes from the web server, so home and local addresses and
+	 * unusual ports are the usual causes.
+	 *
+	 * @param string $url    URL that was called.
+	 * @param string $reason Error from the HTTP library.
+	 */
+	public static function connection_error( string $url, string $reason ): string {
+		$host    = strtolower( trim( (string) wp_parse_url( $url, PHP_URL_HOST ), '[]' ) );
+		$port    = (int) wp_parse_url( $url, PHP_URL_PORT );
+		$message = sprintf(
+			/* translators: 1: host and port, 2: error from the server. */
+			__( 'Your website could not connect to %1$s (%2$s).', 'smarto-smart-mcp' ),
+			$host . ( $port ? ':' . $port : '' ),
+			$reason
+		);
+
+		$ip      = filter_var( $host, FILTER_VALIDATE_IP ) ? $host : '';
+		$private = in_array( $host, array( 'localhost', '::1' ), true ) || str_ends_with( $host, '.local' )
+			|| ( $ip && ! filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) );
+		if ( $private ) {
+			return $message . ' ' . __( 'This address only works inside your own network. The request comes from your website\'s server, so it needs an address that works from the internet, for example a tunnel such as Cloudflare Tunnel or ngrok.', 'smarto-smart-mcp' );
+		}
+		if ( $port && ! in_array( $port, array( 80, 443 ), true ) ) {
+			return $message . ' ' . sprintf(
+				/* translators: %d: port number. */
+				__( 'Many hosts block outgoing connections to ports other than 80 and 443, such as %d. Use an https address on port 443, for example from a tunnel such as Cloudflare Tunnel or ngrok, or ask your host to allow this port.', 'smarto-smart-mcp' ),
+				$port
+			);
+		}
+		return $message;
+	}
+
+	/**
 	 * Chat completions endpoint (full URL).
 	 */
 	abstract protected function chat_endpoint(): string;
@@ -89,7 +137,10 @@ abstract class Abstract_OpenAI_Compatible_Provider implements Provider_Interface
 		if ( is_wp_error( $response ) ) {
 			yield array(
 				'type'    => Provider_Interface::EVENT_ERROR,
-				'message' => Provider_Error::message( $response ),
+				// A self-hosted server: say why the site cannot reach it instead of the generic text.
+				'message' => 'custom' === $this->get_id() && false === stripos( $response->get_error_message(), 'time' )
+					? self::connection_error( $this->chat_endpoint(), $response->get_error_message() )
+					: Provider_Error::message( $response ),
 			);
 
 			return;
@@ -124,15 +175,18 @@ abstract class Abstract_OpenAI_Compatible_Provider implements Provider_Interface
 	 * @return array<int, string>
 	 */
 	public function list_models(): array {
-		$endpoint = $this->models_endpoint();
+		$endpoint         = $this->models_endpoint();
+		$this->last_error = '';
 
 		if ( '' === $endpoint ) {
+			$this->last_error = __( 'Enter the base URL first.', 'smarto-smart-mcp' );
 			return array();
 		}
 
 		$key = $this->api_key();
 
 		if ( '' === $key ) {
+			$this->last_error = __( 'Enter an API key first.', 'smarto-smart-mcp' );
 			return array();
 		}
 
@@ -144,13 +198,28 @@ abstract class Abstract_OpenAI_Compatible_Provider implements Provider_Interface
 			)
 		);
 
-		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+		if ( is_wp_error( $response ) ) {
+			$this->last_error = self::connection_error( $endpoint, $response->get_error_message() );
+			return array();
+		}
+
+		$code = (int) wp_remote_retrieve_response_code( $response );
+		if ( 200 !== $code ) {
+			$this->last_error = in_array( $code, array( 401, 403 ), true )
+				/* translators: %d: HTTP status code. */
+				? sprintf( __( 'The provider was reached but refused the API key (HTTP %d). Check the key.', 'smarto-smart-mcp' ), $code )
+				: ( 404 === $code
+					/* translators: %s: URL. */
+					? sprintf( __( 'The server was reached, but nothing answers at %s (HTTP 404). Check the base URL; for most servers it ends in /v1.', 'smarto-smart-mcp' ), $endpoint )
+					/* translators: %d: HTTP status code. */
+					: sprintf( __( 'The provider was reached but answered with an error (HTTP %d).', 'smarto-smart-mcp' ), $code ) );
 			return array();
 		}
 
 		$data = json_decode( wp_remote_retrieve_body( $response ), true );
 
 		if ( ! is_array( $data ) ) {
+			$this->last_error = __( 'The server answered, but not like an OpenAI-compatible API. Check the base URL.', 'smarto-smart-mcp' );
 			return array();
 		}
 
@@ -165,7 +234,11 @@ abstract class Abstract_OpenAI_Compatible_Provider implements Provider_Interface
 			}
 		}
 
-		return array_values( array_unique( array_filter( $models ) ) );
+		$models = array_values( array_unique( array_filter( $models ) ) );
+		if ( ! $models ) {
+			$this->last_error = __( 'The server answered but listed no models. Load a model in your AI server first.', 'smarto-smart-mcp' );
+		}
+		return $models;
 	}
 
 	/**

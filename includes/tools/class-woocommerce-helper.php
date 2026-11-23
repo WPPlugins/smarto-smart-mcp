@@ -47,6 +47,85 @@ class WooCommerce_Helper {
 	}
 
 	/**
+	 * What a save really changed, from the product read before and after it,
+	 * plus requested fields that did not take the requested value.
+	 *
+	 * @param array<string, mixed> $before Formatted product before the save.
+	 * @param array<string, mixed> $after  Formatted product read back after the save.
+	 * @param array<string, mixed> $args   Arguments sent.
+	 * @return array<string, mixed>
+	 */
+	public static function receipt( array $before, array $after, array $args ): array {
+		$changes = array();
+		foreach ( $after as $key => $value ) {
+			if ( 'date_modified' === $key || ! array_key_exists( $key, $before ) || self::same( $before[ $key ], $value ) ) {
+				continue;
+			}
+			$changes[ $key ] = array(
+				'before' => self::short( $before[ $key ] ),
+				'after'  => self::short( $value ),
+			);
+		}
+
+		$not_changed = array();
+		foreach ( $args as $key => $value ) {
+			// Long text and HTML are cleaned on save, so they show in changes only.
+			if ( is_string( $value ) && ( mb_strlen( $value ) > 160 || false !== strpos( $value, '<' ) ) ) {
+				continue;
+			}
+			if ( is_scalar( $value ) && array_key_exists( $key, $after ) && ! is_array( $after[ $key ] ) && ! self::same( $value, $after[ $key ] ) ) {
+				/* translators: 1: field, 2: value sent, 3: stored value. */
+				$not_changed[] = sprintf( __( '%1$s: asked for %2$s, stored %3$s', 'smarto-smart-mcp' ), $key, self::short( $value ), self::short( $after[ $key ] ) );
+			}
+		}
+
+		$receipt = array(
+			'verified' => ! $not_changed,
+			'changes'  => $changes ? $changes : __( 'No stored value changed.', 'smarto-smart-mcp' ),
+		);
+		if ( $not_changed ) {
+			$receipt['not_as_requested'] = $not_changed;
+			$receipt['note']             = __( 'Read back after saving: these fields do not hold the value that was sent. Tell the user; do not say they were changed as asked.', 'smarto-smart-mcp' );
+		}
+		return $receipt;
+	}
+
+	/**
+	 * Whether two product values are the same (numbers by value, other scalars as text).
+	 *
+	 * @param mixed $a Value.
+	 * @param mixed $b Value.
+	 */
+	private static function same( $a, $b ): bool {
+		if ( is_array( $a ) || is_array( $b ) ) {
+			return wp_json_encode( $a ) === wp_json_encode( $b );
+		}
+		if ( is_bool( $a ) || is_bool( $b ) ) {
+			return wc_string_to_bool( $a ) === wc_string_to_bool( $b );
+		}
+		if ( is_numeric( $a ) && is_numeric( $b ) ) {
+			return abs( (float) $a - (float) $b ) < 0.000001;
+		}
+		return trim( (string) $a ) === trim( (string) $b );
+	}
+
+	/**
+	 * A short readable form of a value for receipts.
+	 *
+	 * @param mixed $value Value.
+	 */
+	private static function short( $value ): string {
+		if ( null === $value || '' === $value ) {
+			return '(empty)';
+		}
+		if ( is_bool( $value ) ) {
+			return $value ? 'true' : 'false';
+		}
+		$text = is_scalar( $value ) ? (string) $value : (string) wp_json_encode( $value );
+		return mb_strlen( $text ) > 160 ? mb_substr( $text, 0, 157 ) . '...' : $text;
+	}
+
+	/**
 	 * Format a WC_Product for API response.
 	 *
 	 * @param \WC_Product $product Product object.

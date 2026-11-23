@@ -112,7 +112,12 @@ class Post_Find_Replace_Tool extends Abstract_Tool {
 		// The replacement may contain markup, but never scripts or other code.
 		// (kses also normalizes "&" to "&amp;", so compare against that form.)
 		if ( Content_Access::clean_html( $replace ) !== wp_kses_normalize_entities( $replace ) ) {
-			return $this->error( __( 'The replacement contains HTML that is not allowed in post content (for example scripts or event handlers).', 'smarto-smart-mcp' ) );
+			$removed = Content_Access::take_removed();
+			$tags    = $removed ? ' (' . implode( ', ', array_map( static fn( $tag ) => '<' . $tag . '>', $removed ) ) . ')' : '';
+			/** This filter is documented in includes/tools/class-tool-runner.php */
+			$hint = $removed ? (string) apply_filters( 'smartmcp_html_removed_hint', '', $removed ) : '';
+			/* translators: %s: removed tag names in brackets, or empty. */
+			return $this->error( trim( sprintf( __( 'Nothing was changed. The replacement contains HTML that is not allowed in post content%s, for example scripts, event handlers or custom elements.', 'smarto-smart-mcp' ), $tags ) . ' ' . $hint ) );
 		}
 
 		$fields = array_values( array_intersect( (array) ( $arguments['fields'] ?? array( 'content' ) ), array_keys( self::FIELDS ) ) );
