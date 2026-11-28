@@ -139,6 +139,29 @@ final class Content_Access {
 	}
 
 	/**
+	 * Add the removed tag names, and any advice from an add-on, to an error about
+	 * missing HTML, so an AI that sent only a not-allowed tag is told why it is empty.
+	 * Does not clear the removed list: the tool runner still records it.
+	 *
+	 * @param string $message Error text.
+	 */
+	public static function with_removed_tags( string $message ): string {
+		if ( ! self::$removed ) {
+			return $message;
+		}
+		$tags = implode( ', ', array_map( static fn( $tag ) => '<' . $tag . '>', self::$removed ) );
+		/** This filter is documented in includes/tools/class-tool-runner.php */
+		$hint = (string) apply_filters( 'smartmcp_html_removed_hint', '', self::$removed );
+		return trim(
+			$message . ' ' . sprintf(
+				/* translators: %s: HTML tag names. */
+				__( 'The HTML you sent had nothing left after these tags were removed, because post content only keeps tags the site accepts: %s.', 'smarto-smart-mcp' ),
+				$tags
+			) . ' ' . $hint
+		);
+	}
+
+	/**
 	 * A chat message as the user typed it, pasted HTML and embed codes included.
 	 * It only goes to the AI, whose writes are filtered by clean_html(), and the
 	 * chat shows it escaped. Invalid UTF-8 and control characters are removed.

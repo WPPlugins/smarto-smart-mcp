@@ -154,6 +154,18 @@
 .smcp-conn-avatar.is-tone-4 { background: #f0f9ff; color: #0369a1; }
 .smcp-conn-avatar.is-tone-5 { background: #f5f3ff; color: #6d28d9; }
 
+/* Apps with their own logo: the mark on a plain tile. */
+.smcp-conn-avatar.is-logo {
+	border: 1px solid var( --smcp-border, #e4e7ec );
+	background: #fff;
+	color: #0d0d0d;
+}
+
+.smcp-conn-avatar.is-logo svg {
+	width: 22px;
+	height: 22px;
+}
+
 .smcp-conn-body {
 	min-width: 0;
 }

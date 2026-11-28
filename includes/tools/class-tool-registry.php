@@ -14,6 +14,41 @@ namespace SmartMCP\Tools;
 class Tool_Registry {
 
 	/**
+	 * Built-in tools that only read.
+	 */
+	private const READ_ONLY_TOOLS = array(
+		'agent_context',
+		'block_read',
+		'comment_read',
+		'content_check',
+		'content_search',
+		'elementor_schema',
+		'image_search',
+		'media_read',
+		'meta_read',
+		'plugin_abandoned_check',
+		'plugin_compatibility_check',
+		'plugin_read_info',
+		'plugin_search_installed',
+		'post_preview_link',
+		'post_read',
+		'post_types_read',
+		'revision_read',
+		'settings_read',
+		'site_editor_read',
+		'site_health',
+		'site_info',
+		'site_structure',
+		'taxonomy_read',
+		'theme_read_info',
+		'theme_read_templates',
+		'theme_search_installed',
+		'updates_list',
+		'user_read',
+		'woocommerce_report',
+	);
+
+	/**
 	 * Registered tools keyed by name.
 	 *
 	 * @var array<string, Tool_Interface>
@@ -186,14 +221,40 @@ class Tool_Registry {
 				continue;
 			}
 
-			$definitions[] = array(
+			$definition = array(
 				'name'        => $tool->get_name(),
 				'description' => $tool->get_description(),
 				'inputSchema' => $this->normalize_schema( $tool->get_parameters() ),
 			);
+			if ( $this->is_read_only( $tool ) ) {
+				$definition['annotations'] = array( 'readOnlyHint' => true );
+			}
+			$definitions[] = $definition;
 		}
 
 		return $definitions;
+	}
+
+	/**
+	 * The tool only reads from the site and never changes it.
+	 *
+	 * A tool says so itself with an is_read_only() method; the built-in read
+	 * tools are listed here.
+	 *
+	 * @param Tool_Interface $tool Tool.
+	 */
+	private function is_read_only( Tool_Interface $tool ): bool {
+		$read_only = method_exists( $tool, 'is_read_only' )
+			? (bool) $tool->is_read_only()
+			: in_array( $tool->get_name(), self::READ_ONLY_TOOLS, true );
+
+		/**
+		 * Filters whether a tool is marked as read-only in the tool list AI apps get.
+		 *
+		 * @param bool   $read_only The tool only reads.
+		 * @param string $tool      Tool name.
+		 */
+		return (bool) apply_filters( 'smartmcp_tool_read_only', $read_only, $tool->get_name() );
 	}
 
 	/**

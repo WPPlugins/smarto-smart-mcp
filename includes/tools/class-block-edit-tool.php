@@ -117,7 +117,7 @@ class Block_Edit_Tool extends Abstract_Tool {
 			}
 		}
 		if ( ! $blocks ) {
-			throw new InvalidArgumentException( esc_html__( 'No blocks found in the markup.', 'smarto-smart-mcp' ) );
+			throw new InvalidArgumentException( esc_html( Content_Access::with_removed_tags( __( 'No blocks found in the markup.', 'smarto-smart-mcp' ) ) ) );
 		}
 		return $blocks;
 	}

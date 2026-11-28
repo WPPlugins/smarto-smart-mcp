@@ -27,16 +27,24 @@ class Smart_MCP_Admin {
 	public const SLUG_ONBOARDING = 'smart-mcp-onboarding';
 
 	/**
+	 * Menu item that opens the AI providers tab of Settings.
+	 */
+	public const MENU_PROVIDERS = 'admin.php?page=smart-mcp-settings&tab=providers';
+
+	/**
 	 * Hook into admin_menu and admin_init.
 	 */
 	public function register_hooks(): void {
 		add_action( 'admin_menu', array( $this, 'redirect_old_pages' ), 1 );
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_menu', array( $this, 'order_menu' ), 999 );
+		add_filter( 'submenu_file', array( $this, 'highlight_providers_item' ) );
+		Community_Links::register();
 		add_action( 'admin_init', array( $this, 'register_telegram_hooks' ) );
 		add_action( 'admin_init', array( $this, 'maybe_redirect_to_onboarding' ) );
 		add_action( 'admin_init', array( $this, 'redirect_chat_links' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_page_assets' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'menu_icon_style' ) );
 		add_action( 'admin_notices', array( $this, 'maybe_show_onboarding_notice' ) );
 		add_action( 'admin_head', array( $this, 'hide_finished_setup_item' ) );
 		add_action( 'in_admin_header', array( $this, 'quiet_onboarding_notices' ) );
@@ -71,6 +79,20 @@ class Smart_MCP_Admin {
 		}
 		ksort( $tail );
 		$submenu[ self::SLUG_DASHBOARD ] = array_merge( $items, array_values( $tail ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Reordering our own submenu.
+	}
+
+	/**
+	 * On the AI providers tab of Settings, mark the AI Providers menu item as current instead of Settings.
+	 *
+	 * @param string|null $submenu_file Current submenu item.
+	 * @return string|null
+	 */
+	public function highlight_providers_item( $submenu_file ) {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only check of the current admin page.
+		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$tab  = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+		// phpcs:enable
+		return self::SLUG_SETTINGS === $page && 'providers' === $tab ? self::MENU_PROVIDERS : $submenu_file;
 	}
 
 	/**
@@ -187,7 +209,7 @@ class Smart_MCP_Admin {
 			'manage_options',
 			self::SLUG_DASHBOARD,
 			array( $dashboard, 'render_page' ),
-			'dashicons-format-chat',
+			'none',
 			58
 		);
 
@@ -238,6 +260,14 @@ class Smart_MCP_Admin {
 
 		add_submenu_page(
 			self::SLUG_DASHBOARD,
+			__( 'AI Providers', 'smarto-smart-mcp' ),
+			__( 'AI Providers', 'smarto-smart-mcp' ),
+			'manage_options',
+			self::MENU_PROVIDERS
+		);
+
+		add_submenu_page(
+			self::SLUG_DASHBOARD,
 			__( 'Settings', 'smarto-smart-mcp' ),
 			__( 'Settings', 'smarto-smart-mcp' ) . self::pending_bubble(),
 			'manage_options',
@@ -275,6 +305,7 @@ class Smart_MCP_Admin {
 			self::SLUG_CONNECT,
 			self::SLUG_TOOLS,
 			self::SLUG_PROVIDERS,
+			self::MENU_PROVIDERS,
 			self::SLUG_CONTEXT,
 			'smart-mcp-telegram',
 			Audit_Log_Page::SLUG,
@@ -357,6 +388,21 @@ class Smart_MCP_Admin {
 	}
 
 	/**
+	 * Show the Smart MCP mark as the menu icon. A CSS background keeps its
+	 * colors; an icon passed to add_menu_page() is repainted in one color.
+	 */
+	public function menu_icon_style(): void {
+		$icon = Connect\App_Logos::data_uri( 'smart-mcp' );
+		if ( '' === $icon ) {
+			return;
+		}
+		wp_add_inline_style(
+			'common',
+			'#adminmenu .toplevel_page_' . self::SLUG_DASHBOARD . ' .wp-menu-image{background:url("' . esc_url_raw( $icon, array( 'data' ) ) . '") center/24px auto no-repeat}'
+		);
+	}
+
+	/**
 	 * Enqueue page-specific assets for the new PHP subpages.
 	 *
 	 * @param string $hook Current admin page hook.
@@ -389,7 +435,7 @@ class Smart_MCP_Admin {
 				'smartmcp-context',
 				SMART_MCP_PLUGIN_URL . 'assets/admin/context.js',
 				array(),
-				SMART_MCP_VERSION,
+				Assets::version( 'assets/admin/context.js' ),
 				true
 			);
 		}
@@ -402,22 +448,22 @@ class Smart_MCP_Admin {
 			'smart-mcp-admin-pages',
 			SMART_MCP_PLUGIN_URL . 'assets/admin/admin-pages.css',
 			array(),
-			SMART_MCP_VERSION
+			Assets::version( 'assets/admin/admin-pages.css' )
 		);
 
 		$app_pages = array( self::SLUG_DASHBOARD, self::SLUG_TOOLS, self::SLUG_CONNECT );
 
 		if ( in_array( $current, $app_pages, true ) ) {
-			wp_enqueue_style( 'smart-mcp-app', SMART_MCP_PLUGIN_URL . 'assets/admin/admin.css', array(), SMART_MCP_VERSION );
+			wp_enqueue_style( 'smart-mcp-app', SMART_MCP_PLUGIN_URL . 'assets/admin/admin.css', array(), Assets::version( 'assets/admin/admin.css' ) );
 		}
 
 		if ( self::SLUG_DASHBOARD === $current ) {
-			wp_enqueue_style( 'smart-mcp-design-system', SMART_MCP_PLUGIN_URL . 'assets/admin/design-system.css', array(), SMART_MCP_VERSION );
-			wp_enqueue_style( 'smart-mcp-dashboard', SMART_MCP_PLUGIN_URL . 'assets/admin/dashboard.css', array( 'smart-mcp-design-system', 'smart-mcp-app' ), SMART_MCP_VERSION );
+			wp_enqueue_style( 'smart-mcp-design-system', SMART_MCP_PLUGIN_URL . 'assets/admin/design-system.css', array(), Assets::version( 'assets/admin/design-system.css' ) );
+			wp_enqueue_style( 'smart-mcp-dashboard', SMART_MCP_PLUGIN_URL . 'assets/admin/dashboard.css', array( 'smart-mcp-design-system', 'smart-mcp-app' ), Assets::version( 'assets/admin/dashboard.css' ) );
 		}
 
 		if ( self::SLUG_TOOLS === $current ) {
-			wp_enqueue_style( 'smart-mcp-tools', SMART_MCP_PLUGIN_URL . 'assets/admin/tools.css', array( 'smart-mcp-app' ), SMART_MCP_VERSION );
+			wp_enqueue_style( 'smart-mcp-tools', SMART_MCP_PLUGIN_URL . 'assets/admin/tools.css', array( 'smart-mcp-app' ), Assets::version( 'assets/admin/tools.css' ) );
 		}
 
 		if ( self::SLUG_CONNECT === $current ) {
@@ -425,7 +471,7 @@ class Smart_MCP_Admin {
 				'smart-mcp-connect',
 				SMART_MCP_PLUGIN_URL . 'assets/admin/connect.css',
 				array(),
-				SMART_MCP_VERSION
+				Assets::version( 'assets/admin/connect.css' )
 			);
 			$this->enqueue_connections_assets();
 		}
@@ -435,7 +481,7 @@ class Smart_MCP_Admin {
 				'smart-mcp-onboarding',
 				SMART_MCP_PLUGIN_URL . 'assets/admin/onboarding.css',
 				array(),
-				SMART_MCP_VERSION
+				Assets::version( 'assets/admin/onboarding.css' )
 			);
 		}
 
@@ -444,7 +490,7 @@ class Smart_MCP_Admin {
 				'smart-mcp-telegram',
 				SMART_MCP_PLUGIN_URL . 'assets/admin/telegram.css',
 				array(),
-				SMART_MCP_VERSION
+				Assets::version( 'assets/admin/telegram.css' )
 			);
 		}
 
@@ -457,7 +503,7 @@ class Smart_MCP_Admin {
 				'smart-mcp-design-system',
 				SMART_MCP_PLUGIN_URL . 'assets/admin/design-system.css',
 				array(),
-				SMART_MCP_VERSION
+				Assets::version( 'assets/admin/design-system.css' )
 			);
 		}
 
@@ -466,7 +512,7 @@ class Smart_MCP_Admin {
 				'smart-mcp-providers',
 				SMART_MCP_PLUGIN_URL . 'assets/admin/providers.css',
 				array( 'smart-mcp-design-system' ),
-				SMART_MCP_VERSION
+				Assets::version( 'assets/admin/providers.css' )
 			);
 		}
 
@@ -475,7 +521,7 @@ class Smart_MCP_Admin {
 				'smart-mcp-' . $script,
 				SMART_MCP_PLUGIN_URL . 'assets/admin/' . $script . '.js',
 				'connect' === $script ? array( 'smart-mcp-connections' ) : array(),
-				SMART_MCP_VERSION,
+				Assets::version( 'assets/admin/' . $script . '.js' ),
 				true
 			);
 		}
@@ -540,6 +586,7 @@ class Smart_MCP_Admin {
 						'channel'     => Tools_Page::current_channel(),
 						'connectUrl'  => esc_url_raw( admin_url( 'admin.php?page=' . self::SLUG_CONNECT . '&view=permissions#smcp-pro-features' ) ),
 						'settingsUrl' => esc_url_raw( admin_url( 'admin.php?page=' . self::SLUG_SETTINGS ) ),
+						'inactive'    => $this->inactive_integrations(),
 						'i18n'        => $this->tools_strings(),
 					)
 				) . ';',
@@ -570,6 +617,23 @@ class Smart_MCP_Admin {
 				'before'
 			);
 		}
+	}
+
+	/**
+	 * Supported plugins that are not active, so a search for one can say why it has no tools.
+	 *
+	 * @return string[]
+	 */
+	private function inactive_integrations(): array {
+		$labels = class_exists( \SmartMCP\Integrations\Cache_Integrations::class ) ? \SmartMCP\Integrations\Cache_Integrations::inactive_labels() : array();
+		$labels = array_merge( $labels, \SmartMCP\Integrations\Tool_Integrations::inactive_labels() );
+		/**
+		 * Plugin names with dedicated tools that appear only while that plugin is active.
+		 *
+		 * @param string[] $labels Inactive supported plugins.
+		 */
+		$labels = (array) apply_filters( 'smartmcp_inactive_integrations', $labels );
+		return array_values( array_unique( array_filter( array_map( 'sanitize_text_field', $labels ) ) ) );
 	}
 
 	/**
@@ -652,6 +716,8 @@ class Smart_MCP_Admin {
 			/* translators: %s: number of tools shown after filtering. */
 			'resultsMany'       => __( '%s tools shown', 'smarto-smart-mcp' ),
 			'emptyResults'      =>__( 'No tools match your search.', 'smarto-smart-mcp' ),
+			/* translators: %s: plugin name. */
+			'inactiveHint'      => __( '%s is supported, but it is not active on this site, so its tools are not listed. Activate it, then reload this page.', 'smarto-smart-mcp' ),
 			'loading'           => __( 'Loading tools...', 'smarto-smart-mcp' ),
 			'filterAny'         => __( 'Any status', 'smarto-smart-mcp' ),
 			'filterOn'          => __( 'On', 'smarto-smart-mcp' ),
@@ -673,14 +739,14 @@ class Smart_MCP_Admin {
 			'smart-mcp-admin-pages',
 			SMART_MCP_PLUGIN_URL . 'assets/admin/admin-pages.css',
 			array(),
-			SMART_MCP_VERSION
+			Assets::version( 'assets/admin/admin-pages.css' )
 		);
 
 		wp_enqueue_style(
 			'smart-mcp-connect',
 			SMART_MCP_PLUGIN_URL . 'assets/admin/connect.css',
 			array(),
-			SMART_MCP_VERSION
+			Assets::version( 'assets/admin/connect.css' )
 		);
 
 		$this->enqueue_connections_assets();
@@ -689,7 +755,7 @@ class Smart_MCP_Admin {
 			'smart-mcp-connect',
 			SMART_MCP_PLUGIN_URL . 'assets/admin/connect.js',
 			array( 'smart-mcp-connections' ),
-			SMART_MCP_VERSION,
+			Assets::version( 'assets/admin/connect.js' ),
 			true
 		);
 
@@ -701,9 +767,9 @@ class Smart_MCP_Admin {
 	 * script loads before connect.js, which hands its key lists to it.
 	 */
 	private function enqueue_connections_assets(): void {
-		wp_enqueue_style( 'smart-mcp-app', SMART_MCP_PLUGIN_URL . 'assets/admin/admin.css', array(), SMART_MCP_VERSION );
-		wp_enqueue_style( 'smart-mcp-connections', SMART_MCP_PLUGIN_URL . 'assets/admin/connections.css', array( 'smart-mcp-app', 'smart-mcp-connect' ), SMART_MCP_VERSION );
-		wp_enqueue_script( 'smart-mcp-connections', SMART_MCP_PLUGIN_URL . 'assets/admin/connections.js', array(), SMART_MCP_VERSION, true );
+		wp_enqueue_style( 'smart-mcp-app', SMART_MCP_PLUGIN_URL . 'assets/admin/admin.css', array(), Assets::version( 'assets/admin/admin.css' ) );
+		wp_enqueue_style( 'smart-mcp-connections', SMART_MCP_PLUGIN_URL . 'assets/admin/connections.css', array( 'smart-mcp-app', 'smart-mcp-connect' ), Assets::version( 'assets/admin/connections.css' ) );
+		wp_enqueue_script( 'smart-mcp-connections', SMART_MCP_PLUGIN_URL . 'assets/admin/connections.js', array(), Assets::version( 'assets/admin/connections.js' ), true );
 		wp_add_inline_script(
 			'smart-mcp-connections',
 			'window.smcpConnectionsData = ' . wp_json_encode(
@@ -711,6 +777,7 @@ class Smart_MCP_Admin {
 					'restUrl' => esc_url_raw( rest_url( 'smart-mcp/v1/' ) ),
 					'nonce'   => wp_create_nonce( 'wp_rest' ),
 					'locale'  => str_replace( '_', '-', get_user_locale() ),
+					'logos'   => \SmartMCP\Admin\Connect\App_Logos::all(),
 					'i18n'    => $this->connections_strings(),
 				)
 			) . ';',
@@ -935,20 +1002,18 @@ class Smart_MCP_Admin {
 	 */
 	private function enqueue_assets(): void {
 		// Use version from the main plugin file.
-		$version = SMART_MCP_VERSION;
-
 		wp_enqueue_style(
 			'smart-mcp-chat',
 			SMART_MCP_PLUGIN_URL . 'assets/admin/chat.css',
 			array(),
-			$version
+			Assets::version( 'assets/admin/chat.css' )
 		);
 
 		wp_enqueue_script(
 			'smart-mcp-chat',
 			SMART_MCP_PLUGIN_URL . 'assets/admin/chat.js',
 			array(),
-			$version,
+			Assets::version( 'assets/admin/chat.js' ),
 			true
 		);
 
@@ -965,6 +1030,14 @@ class Smart_MCP_Admin {
 				'siteName'     => wp_specialchars_decode( (string) get_bloginfo( 'name' ), ENT_QUOTES ),
 				'model'        => $this->chat_model(),
 				'providersUrl' => esc_url_raw( Settings_Page::tab_url( 'providers' ) ),
+				'providerOk'   => Dashboard_Data::provider_ready(),
+				'i18n'         => array(
+					'noProviderTitle'  => __( 'Add an AI provider first', 'smarto-smart-mcp' ),
+					'noProviderText'   => __( 'The chat needs an AI provider and its API key. Add one on the AI Providers page, then come back here to chat.', 'smarto-smart-mcp' ),
+					'noProviderButton' => __( 'Add a provider', 'smarto-smart-mcp' ),
+					'noProviderInput'  => __( 'Add an AI provider to start chatting', 'smarto-smart-mcp' ),
+					'noProviderNotice' => __( 'No AI provider is set up, so new messages cannot be sent. Your earlier chats can still be read.', 'smarto-smart-mcp' ),
+				),
 			)
 		);
 	}

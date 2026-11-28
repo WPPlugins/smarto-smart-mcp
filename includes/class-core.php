@@ -124,6 +124,7 @@ final class Core {
 		// avoiding the REST login loop).
 		add_action( 'template_redirect', array( $this, 'serve_well_known_mcp' ) );
 		add_action( 'template_redirect', array( $this, 'route_oauth_consent' ) );
+		add_action( 'template_redirect', array( $this, 'route_link_request' ) );
 
 		// Tool registry.
 		add_action( 'init', array( $this, 'register_tools' ) );
@@ -412,6 +413,17 @@ final class Core {
 	}
 
 	/**
+	 * Show the approval page for an app that asks for an API key.
+	 */
+	public function route_link_request(): void {
+		$page = new \SmartMCP\Mcp\Mcp_Link_Page();
+
+		if ( $page->is_request() ) {
+			$page->handle();
+		}
+	}
+
+	/**
 	 * Register built-in tools into the registry.
 	 */
 	public function register_tools(): void {
@@ -449,6 +461,7 @@ final class Core {
 			new Elementor_Page_Tool(),
 			// Plugin read/query tools.
 			new Plugin_Search_Installed_Tool(),
+			new Tools\Updates_List_Tool(),
 			new Plugin_Search_Wp_Tool(),
 			new Plugin_Read_Info_Tool(),
 			new Plugin_Compatibility_Tool(),
@@ -502,6 +515,11 @@ final class Core {
 			new WooCommerce_Review_Tool(),
 		);
 
+		// Cache plugins (includes/integrations/plugins/<plugin>/), only when one is active.
+		$tools = array_merge( $tools, Integrations\Cache_Integrations::tools() );
+		// Plugins with their own tools (forms), only when that plugin is active.
+		$tools = array_merge( $tools, Integrations\Tool_Integrations::tools() );
+
 		foreach ( $tools as $tool ) {
 			$registry->register_tool( $tool );
 		}
@@ -552,6 +570,7 @@ final class Core {
 			Rest\Rest_Host_Check_Controller::class,
 			Rest\Rest_Connect_Controller::class,
 			Rest\Rest_Tools_Controller::class,
+			Rest\Rest_Link_Controller::class,
 		);
 
 		foreach ( $controllers as $controller_class ) {

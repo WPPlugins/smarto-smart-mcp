@@ -377,8 +377,24 @@
 		return li;
 	}
 
-	function avatar( label, seed ) {
-		var a = make( 'span', 'smcp-conn-avatar is-tone-' + tone( seed ), initials( label ) );
+	// Browser sign-in apps are known by the name they gave, not by an app id.
+	function oauthApp( name ) {
+		if ( /claude/i.test( name ) ) {
+			return 'claude-ai';
+		}
+		return /chatgpt|openai/i.test( name ) ? 'chatgpt' : '';
+	}
+
+	function avatar( label, seed, app ) {
+		var logos = data.logos || {};
+		var a;
+		if ( app && logos[ app ] ) {
+			// The logos come from the plugin itself (App_Logos), filtered on the server.
+			a = make( 'span', 'smcp-conn-avatar is-logo' );
+			a.innerHTML = logos[ app ];
+		} else {
+			a = make( 'span', 'smcp-conn-avatar is-tone-' + tone( seed ), initials( label ) );
+		}
 		a.setAttribute( 'aria-hidden', 'true' );
 		return a;
 	}
@@ -459,7 +475,7 @@
 		li.dataset.id = k.id;
 
 		var main = make( 'div', 'smcp-conn-main' );
-		main.appendChild( avatar( appName( k ), k.app || k.id ) );
+		main.appendChild( avatar( appName( k ), k.app || k.id, k.app ) );
 		var body = make( 'div', 'smcp-conn-body' );
 		var title = make( 'div', 'smcp-conn-title' );
 		title.appendChild( make( 'strong', 'smcp-conn-name', k.name ) );
@@ -548,7 +564,7 @@
 			li.dataset.id = c.id;
 
 			var main = make( 'div', 'smcp-conn-main' );
-			main.appendChild( avatar( name, c.client_id || name ) );
+			main.appendChild( avatar( name, c.client_id || name, oauthApp( name ) ) );
 			var body = make( 'div', 'smcp-conn-body' );
 			var title = make( 'div', 'smcp-conn-title' );
 			title.appendChild( make( 'strong', 'smcp-conn-name', name ) );
@@ -1071,7 +1087,7 @@
 
 		// Header.
 		var head = make( 'div', 'smcp-conn-drawer-head' );
-		head.appendChild( avatar( 'key' === kind ? appName( item ) : name, 'key' === kind ? ( item.app || item.id ) : ( item.client_id || name ) ) );
+		head.appendChild( avatar( 'key' === kind ? appName( item ) : name, 'key' === kind ? ( item.app || item.id ) : ( item.client_id || name ), 'key' === kind ? item.app : oauthApp( name ) ) );
 		var titles = make( 'div', 'smcp-conn-drawer-titles' );
 		var h = make( 'h2', '', T.editAccess );
 		h.id = 'smcp-conn-drawer-title';

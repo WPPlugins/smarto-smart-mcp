@@ -7,6 +7,7 @@
 
 namespace SmartMCP\OAuth;
 
+use SmartMCP\Admin\Assets;
 use SmartMCP\Permissions\Connection_Access;
 
 /**
@@ -54,7 +55,7 @@ class OAuth_Consent {
 			'smart-mcp-oauth-consent',
 			SMART_MCP_PLUGIN_URL . 'assets/admin/oauth-consent.css',
 			array(),
-			SMART_MCP_VERSION
+			Assets::version( 'assets/admin/oauth-consent.css' )
 		);
 
 		ob_start();
@@ -92,7 +93,8 @@ class OAuth_Consent {
 		}
 		$rows .= $this->row( __( 'Client ID', 'smarto-smart-mcp' ), '<span class="smcp-chip">' . esc_html( $client_id ) . '</span>' );
 
-		$no_actor = $actor ? '' : '<div class="smcp-alert">' . esc_html__( 'No WordPress account is set up for AI clients yet, so tools will be refused after you approve. Choose one on Smart MCP > Connections > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' ) . '</div>';
+		$choice   = \SmartMCP\Admin\Mcp_Actor_Section::choice_fieldset();
+		$no_actor = $actor || '' !== $choice ? '' : '<div class="smcp-alert">' . esc_html__( 'No WordPress account is set up for AI clients yet, so tools will be refused after you approve. Choose one on Smart MCP > Connections > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' ) . '</div>';
 
 		$check = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
 		$lock  = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
@@ -127,7 +129,7 @@ class OAuth_Consent {
 </head>
 <body class="smcp-consent">
 <main class="smcp-wrap">
-	<div class="smcp-brand"><span class="smcp-brand-mark">SM</span><span>' . esc_html__( 'Smart MCP', 'smarto-smart-mcp' ) . '</span></div>
+	<div class="smcp-brand"><span class="smcp-brand-mark" aria-hidden="true">' . \SmartMCP\Admin\Connect\App_Logos::svg( 'smart-mcp' ) . '</span><span>' . esc_html__( 'Smart MCP', 'smarto-smart-mcp' ) . '</span></div>
 	<div class="smcp-card">
 		<div class="smcp-link" aria-hidden="true">
 			<span class="smcp-node smcp-node-client">' . esc_html( $initial ) . '</span>
@@ -142,6 +144,7 @@ class OAuth_Consent {
 		' . $allows . '
 		<form method="post" action="' . esc_url( $approve_url ) . '" class="smcp-form">
 			' . $hidden . '
+			' . $choice . '
 			' . $this->access_fieldset( $client_id, (int) $admin->ID ) . '
 			' . wp_nonce_field( 'smartmcp_oauth_consent', '_wpnonce', true, false ) . '
 			<div class="smcp-actions">
@@ -166,7 +169,11 @@ class OAuth_Consent {
 	 * @param int    $user_id   Approving account.
 	 */
 	public static function save_posted_access( string $client_id, int $user_id ): void {
-		$level = isset( $_POST['smartmcp_access'] ) ? sanitize_key( wp_unslash( $_POST['smartmcp_access'] ) ) : 'full'; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		// The account for AI apps, when the page asked for one. A failure leaves it unset;
+		// the app is then told why tools are refused.
+		\SmartMCP\Admin\Mcp_Actor_Section::apply_posted_choice();
+
+		$level =isset( $_POST['smartmcp_access'] ) ? sanitize_key( wp_unslash( $_POST['smartmcp_access'] ) ) : 'full'; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		if ( ! in_array( $level, Connection_Access::LEVELS, true ) ) {
 			$level = 'full';
 		}

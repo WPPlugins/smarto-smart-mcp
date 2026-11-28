@@ -53,6 +53,13 @@ class Rest_Chat_Controller extends Rest_Base {
 	private bool $content_type_declared = false;
 
 	/**
+	 * Time zone of the person's browser, '' when unknown.
+	 *
+	 * @var string
+	 */
+	private string $timezone = '';
+
+	/**
 	 * Register the chat route.
 	 */
 	public function register_routes(): void {
@@ -138,6 +145,8 @@ class Rest_Chat_Controller extends Rest_Base {
 		$message         = isset( $body['message'] ) ? \SmartMCP\Tools\Content_Access::clean_message( (string) $body['message'] ) : '';
 		$model           = isset( $body['model'] ) ? sanitize_text_field( (string) $body['model'] ) : '';
 		$provider_id     = isset( $body['provider'] ) ? sanitize_key( (string) $body['provider'] ) : '';
+		$timezone        = isset( $body['timezone'] ) ? (string) $body['timezone'] : '';
+		$this->timezone  = in_array( $timezone, timezone_identifiers_list(), true ) ? $timezone : '';
 
 		if ( '' === $provider_id ) {
 			$provider_id = (string) Settings::get_instance()->get( 'provider', 'openai' );
@@ -203,6 +212,7 @@ class Rest_Chat_Controller extends Rest_Base {
 		delete_transient( 'smartmcp_stop_' . $conversation_id );
 		// Finish the current step when the page closes, then stop cleanly.
 		ignore_user_abort( true );
+		$said = false;
 
 		for ( $turn = 0; $turn < self::MAX_TURNS; $turn++ ) {
 			if ( $turn > 0 && $this->stop_requested( $conversation_id ) ) {
@@ -228,6 +238,10 @@ class Rest_Chat_Controller extends Rest_Base {
 				}
 
 				if ( Provider_Interface::EVENT_DELTA === $type ) {
+					// Keep the text before and after tool calls apart in the shown reply.
+					if ( '' === $assistant_content && $said && '' !== trim( (string) ( $event['content'] ?? '' ) ) ) {
+						$this->sse_send( 'delta', array( 'content' => "\n\n" ) );
+					}
 					$assistant_content .= $event['content'] ?? '';
 					$this->sse_send( 'delta', array( 'content' => $event['content'] ?? '' ) );
 				}
@@ -238,6 +252,7 @@ class Rest_Chat_Controller extends Rest_Base {
 			}
 
 			$repo->add_message( $conversation_id, 'assistant', $assistant_content, $model );
+			$said = $said || '' !== trim( $assistant_content );
 
 			// No tool calls — done.
 			if ( empty( $pending_calls ) ) {
@@ -253,6 +268,7 @@ class Rest_Chat_Controller extends Rest_Base {
 				);
 
 				$this->sse_send( 'done', array() );
+				$this->name_chat( $repo, $conversation_id, $provider, $model );
 
 				return $this->stream_response();
 			}
@@ -437,6 +453,83 @@ class Rest_Chat_Controller extends Rest_Base {
 	}
 
 	/**
+	 * Give the chat a short name once the user has said what it is about. A chat
+	 * starts with its first message as the name; a name the user typed, or one
+	 * the AI already gave, differs from that and is never touched again. Stops
+	 * after five user messages and skips greetings, so most chats cost one
+	 * short AI call with no tools.
+	 *
+	 * @param Conversation_Repository $repo            Repository.
+	 * @param int                     $conversation_id Conversation id.
+	 * @param Provider_Interface      $provider        Provider of this chat.
+	 * @param string                  $model           Model of this chat.
+	 */
+	private function name_chat( Conversation_Repository $repo, int $conversation_id, Provider_Interface $provider, string $model ): void {
+		$conversation = $repo->get_conversation( $conversation_id );
+		if ( ! $conversation ) {
+			return;
+		}
+		$asked = array();
+		foreach ( $repo->get_messages( $conversation_id ) as $row ) {
+			// Approval notes the chat page sends for the user are not their words.
+			if ( 'user' === $row->role && ! preg_match( '/^I (approved|denied) /', (string) $row->content ) ) {
+				$asked[] = (string) $row->content;
+			}
+		}
+		if ( ! $asked || count( $asked ) > 5 ) {
+			return;
+		}
+		$automatic = sanitize_text_field( mb_substr( $asked[0], 0, 60 ) );
+		if ( (string) $conversation->title !== $automatic ) {
+			return;
+		}
+		$words = '/^[\s\p{P}]*((hi|hello|hey|hiya|yo|thanks|thank you|ok|okay|good (morning|afternoon|evening|night))[\s\p{P}]*)+(there|claude)?[\s\p{P}]*$/iu';
+		if ( preg_match( $words, (string) end( $asked ) ) ) {
+			return;
+		}
+
+		$said = '';
+		foreach ( $asked as $text ) {
+			$said .= '- ' . mb_substr( preg_replace( '/\s+/', ' ', $text ), 0, 200 ) . "\n";
+		}
+		$messages = array(
+			array(
+				'role'    => 'system',
+				'content' => 'Name this chat for the user\'s chat list from what they asked. Reply with the name only: 2 to 6 words, in their language, no quotes, no ending period, no dashes. Example: Update plugins on the shop site. If they only greeted, reply with a single dot.',
+			),
+			array(
+				'role'    => 'user',
+				'content' => $said,
+			),
+		);
+
+		$reply = '';
+		foreach ( $provider->stream_chat( $messages, array(), array( 'model' => $model ) ) as $event ) {
+			$type = $event['type'] ?? '';
+			if ( Provider_Interface::EVENT_ERROR === $type ) {
+				return;
+			}
+			if ( Provider_Interface::EVENT_DELTA === $type ) {
+				$reply .= (string) ( $event['content'] ?? '' );
+			}
+		}
+		$lines = preg_split( '/\R/', trim( $reply ) );
+		$title = str_replace( array( "\u{2014}", "\u{2013}" ), ',', sanitize_text_field( (string) ( $lines[0] ?? '' ) ) );
+		$title = trim( mb_substr( trim( $title, " \"'.*#`" ), 0, 80 ) );
+		if ( '' === $title || str_word_count( $title ) > 10 || $title === $automatic ) {
+			return;
+		}
+		$repo->update_conversation( $conversation_id, array( 'title' => $title ) );
+		$this->sse_send(
+			'title',
+			array(
+				'id'    => $conversation_id,
+				'title' => mb_substr( $title, 0, 120 ),
+			)
+		);
+	}
+
+	/**
 	 * Build the message history for the provider.
 	 *
 	 * @param Conversation_Repository $repo            Repository.
@@ -444,19 +537,26 @@ class Rest_Chat_Controller extends Rest_Base {
 	 * @return array<int, array<string, mixed>>
 	 */
 	private function build_messages( Conversation_Repository $repo, int $conversation_id ): array {
-		$messages = array(
-			array(
-				'role'    => 'system',
-				'content' => $this->system_prompt(),
-			),
-		);
+		$messages = array();
+		$asked    = 0;
 
 		foreach ( $repo->get_messages( $conversation_id ) as $message ) {
 			$messages[] = array(
 				'role'    => $message->role,
 				'content' => (string) $message->content,
 			);
+			if ( 'user' === $message->role ) {
+				++$asked;
+			}
 		}
+
+		array_unshift(
+			$messages,
+			array(
+				'role'    => 'system',
+				'content' => $this->system_prompt( $asked <= 1 ),
+			)
+		);
 
 		return $messages;
 	}
@@ -467,19 +567,21 @@ class Rest_Chat_Controller extends Rest_Base {
 	 * Includes user context and the skills catalog when available
 	 * (the skills catalog is provided by Smart MCP Pro via the
 	 * smartmcp_chat_context filter).
+	 *
+	 * @param bool $first Whether this is the first message of the conversation.
 	 */
-	private function system_prompt(): string {
+	private function system_prompt( bool $first = false ): string {
 		$prompt = implode(
 			"\n",
 			array(
 				'You are Smart MCP, an AI assistant embedded in a WordPress site. You can directly perform actions on the site using the tools available to you.',
 				'',
 				'Rules:',
-				'- When the user asks you to DO something clear, just DO it by calling the relevant tool immediately. Do not say "On it" or "Let me check". Just call the tool and respond with the result. Before you act, check the "When to ask first" cases below; if one applies, ask and change nothing in that reply.',
+				'- When the user asks you to DO something clear, do it right away by calling the relevant tool, then reply with the result. You may lead with one short, natural line before the tools run, never more. Before you act, check the "When to ask first" cases below; if one applies, ask and change nothing in that reply.',
 				'- Do NOT do dry-run checks before doing the real action. If the user asks you to create a post, call post_create directly. Do not call it twice.',
 				'- If a tool requires approval, call it directly. The approval system handles it automatically. Do not tell the user about pending approvals.',
 				'- After the tool completes, confirm concisely what happened in 1 sentence.',
-				'- Do not narrate your thought process, explain what you are about to do, or say what you are going to check.',
+				'- Do not narrate your thought process or list the steps you are about to take.',
 			)
 		) . "\n\n" . self::style_rules();
 
@@ -489,7 +591,56 @@ class Rest_Chat_Controller extends Rest_Base {
 		// Append the skills catalog via the smartmcp_chat_context filter.
 		$prompt = apply_filters( 'smartmcp_chat_context', $prompt );
 
-		return $prompt;
+		// Last, so the model keeps it in mind for this reply.
+		return $prompt . "\n\n" . $this->personal_rules( $first );
+	}
+
+	/**
+	 * Who the AI is talking to, so it answers like a personal assistant:
+	 * by first name, for the person's time of day, and only about what was asked.
+	 *
+	 * @param bool $first Whether this is the first message of the conversation.
+	 */
+	private function personal_rules( bool $first ): string {
+		$user = wp_get_current_user();
+		$name = trim( (string) $user->first_name );
+		if ( '' === $name ) {
+			$display = trim( (string) $user->display_name );
+			$name    = ( '' !== $display && 0 !== strcasecmp( $display, (string) $user->user_login ) ) ? (string) strtok( $display, ' ' ) : '';
+		}
+		$name = sanitize_text_field( $name );
+		$site = wp_strip_all_tags( get_bloginfo( 'name' ) );
+
+		$zone = '' !== $this->timezone ? new \DateTimeZone( $this->timezone ) : wp_timezone();
+		$hour = (int) wp_date( 'G', null, $zone );
+		if ( $hour >= 5 && $hour < 12 ) {
+			$part = 'morning';
+		} elseif ( $hour >= 12 && $hour < 17 ) {
+			$part = 'afternoon';
+		} elseif ( $hour >= 17 && $hour < 22 ) {
+			$part = 'evening';
+		} else {
+			$part = 'night';
+		}
+		$greet = 'night' === $part ? 'Hi' : 'Good ' . $part;
+
+		$who   = '' !== $name ? $name : 'the owner (name unknown, never invent one)';
+		$lines = array(
+			'You:',
+			'- You are the personal assistant of ' . $who . ' for "' . $site . '": warm, natural, to the point, never a generic chatbot. Their time: ' . wp_date( 'l H:i', null, $zone ) . ', ' . $part . '.',
+		);
+
+		if ( $first ) {
+			$lines[] = '' !== $name
+				? '- First message: say ' . $name . ' once, in your opening words, fitted to what they wrote (greeting: "' . $greet . ', ' . $name . '!"; task: "Sure, ' . $name . ', <your own words about their request>" before any tool). Do not repeat the name after tool results.'
+				: '- First message: open with a short friendly line that fits what they wrote; greet for their time of day.';
+		} else {
+			$lines[] = '- Do not greet again; use the name only rarely.';
+		}
+
+		$lines[] = '- Answer only what was asked. Greetings need no tool and no feature list. Say "all your sites" only when the request covers several sites.';
+
+		return implode( "\n", $lines );
 	}
 
 	/**
@@ -536,6 +687,7 @@ class Rest_Chat_Controller extends Rest_Base {
 				'- Find the exact item first (post_read, media_read, content_search) and only change that item. If you cannot find it, ask the user instead of changing something else.',
 				'- Use the content tools for posts, pages, media, menus and terms. Do not use PHP, file or database tools as a workaround for them.',
 				'- Only say something is done when its tool result has "success": true. If a tool failed, was blocked or does not exist, nothing happened: say so plainly and try another available tool if one fits. Never invent IDs, links or results.',
+				'- Versions and updates: name only the versions a tool result in this chat shows, and copy its message. When no tool result shows the version you are asked about, call a tool first (site_info, theme_read_info, plugin_read_info). Never say something is up to date or was updated, or name a version, from memory or a guess.',
 				'- To put a post in a category, add tags or set a featured image, use the categories, tags and featured_image_id fields of post_create or post_edit. Upload the image with media_upload first to get its ID. If the user gave no image URL, find a real one with image_search; never guess image URLs.',
 				'- To change one heading, paragraph or section, or to place images inside a post, call post_sections outline first, then change only that unit or section: one sentence or paragraph with replace on that unit (or post_find_replace), a whole section only when asked. Never rewrite the whole post for a small change. For Elementor pages use the Elementor tools on the one element.',
 				'- Images inside a post: at most one per section, after the first paragraph, relevant to that section heading, with alt text and the credit as caption. Find them with image_search, upload with media_upload, place with post_sections insert_image using the heading text (index numbers shift after each insert).',

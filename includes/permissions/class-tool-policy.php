@@ -362,6 +362,7 @@ final class Tool_Policy {
 	 */
 	public static function area( string $tool ): array {
 		$map = array(
+			'cache'        => array( 'performance', __( 'Speed and cache', 'smarto-smart-mcp' ) ),
 			'post_'        => array( 'content', __( 'Posts and pages', 'smarto-smart-mcp' ) ),
 			'content_'     => array( 'content', __( 'Posts and pages', 'smarto-smart-mcp' ) ),
 			'block_'       => array( 'content', __( 'Posts and pages', 'smarto-smart-mcp' ) ),
@@ -381,6 +382,7 @@ final class Tool_Policy {
 			'site_editor_' => array( 'themes', __( 'Themes and site editor', 'smarto-smart-mcp' ) ),
 			'theme_'       => array( 'themes', __( 'Themes and site editor', 'smarto-smart-mcp' ) ),
 			'plugin_'      => array( 'plugins', __( 'Plugins', 'smarto-smart-mcp' ) ),
+			'updates_'     => array( 'plugins', __( 'Plugins', 'smarto-smart-mcp' ) ),
 			'user_'        => array( 'users', __( 'Users', 'smarto-smart-mcp' ) ),
 			'site_'        => array( 'site', __( 'Site and settings', 'smarto-smart-mcp' ) ),
 			'settings_'    => array( 'site', __( 'Site and settings', 'smarto-smart-mcp' ) ),
@@ -404,6 +406,8 @@ final class Tool_Policy {
 			'seo_' => array( 'seo', __( 'SEO', 'smarto-smart-mcp' ) ),
 			'redirect_' => array( 'seo', __( 'SEO', 'smarto-smart-mcp' ) ),
 			'forms' => array( 'marketing', __( 'Marketing, forms and community', 'smarto-smart-mcp' ) ),
+			'contact_form_7' => array( 'marketing', __( 'Marketing, forms and community', 'smarto-smart-mcp' ) ),
+			'wpforms' => array( 'marketing', __( 'Marketing, forms and community', 'smarto-smart-mcp' ) ),
 			'skill_' => array( 'skills', __( 'Skills', 'smarto-smart-mcp' ) ),
 			'role_' => array( 'users', __( 'Users', 'smarto-smart-mcp' ) ),
 			'admin_access_' => array( 'users', __( 'Users', 'smarto-smart-mcp' ) ),

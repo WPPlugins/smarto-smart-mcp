@@ -57,7 +57,7 @@ class Plugin_Search_Installed_Tool extends Abstract_Tool {
 				),
 				'max'    => array(
 					'type'        => 'integer',
-					'description' => __( 'Maximum number of results (1-50).', 'smarto-smart-mcp' ),
+					'description' => __( 'Maximum number of results (1-200).', 'smarto-smart-mcp' ),
 				),
 			),
 		);
@@ -79,7 +79,7 @@ class Plugin_Search_Installed_Tool extends Abstract_Tool {
 		$active  = (array) get_option( 'active_plugins', array() );
 		$search  = isset( $arguments['search'] ) ? strtolower( sanitize_text_field( (string) $arguments['search'] ) ) : '';
 		$status  = isset( $arguments['status'] ) ? sanitize_key( (string) $arguments['status'] ) : 'all';
-		$max     = isset( $arguments['max'] ) ? min( 50, max( 1, (int) $arguments['max'] ) ) : 25;
+		$max     = isset( $arguments['max'] ) ? min( 200, max( 1, (int) $arguments['max'] ) ) : 25;
 
 		$results = array();
 		$count   = 0;

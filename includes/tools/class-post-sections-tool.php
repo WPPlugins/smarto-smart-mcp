@@ -158,7 +158,7 @@ class Post_Sections_Tool extends Abstract_Tool {
 					break;
 				}
 				if ( '' === trim( $html ) ) {
-					return $this->error( __( 'Give the new HTML.', 'smarto-smart-mcp' ) );
+					return $this->error( Content_Access::with_removed_tags( __( 'Give the new HTML.', 'smarto-smart-mcp' ) ) );
 				}
 				$new = $this->new_units( $html, $blocks, $units[ $index ] );
 				if ( 'heading' === $units[ $index ]['type'] && $new && 'heading' !== $new[0]['type'] ) {
@@ -199,7 +199,7 @@ class Post_Sections_Tool extends Abstract_Tool {
 					return $this->error( $heading );
 				}
 				if ( '' === trim( $html ) ) {
-					return $this->error( __( 'Give the new HTML for the section.', 'smarto-smart-mcp' ) );
+					return $this->error( Content_Access::with_removed_tags( __( 'Give the new HTML for the section.', 'smarto-smart-mcp' ) ) );
 				}
 				$end = $this->section_end( $units, $heading );
 				$new = $this->new_units( $html, $blocks, null );
@@ -219,7 +219,7 @@ class Post_Sections_Tool extends Abstract_Tool {
 					return $this->error( __( 'Give the index of the unit to insert after, or -1 for the top.', 'smarto-smart-mcp' ) );
 				}
 				if ( '' === trim( $html ) ) {
-					return $this->error( __( 'Give the HTML to insert.', 'smarto-smart-mcp' ) );
+					return $this->error( Content_Access::with_removed_tags( __( 'Give the HTML to insert.', 'smarto-smart-mcp' ) ) );
 				}
 				array_splice( $units, $index + 1, 0, $this->new_units( $html, $blocks, null ) );
 				break;

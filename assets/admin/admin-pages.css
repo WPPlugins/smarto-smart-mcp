@@ -20,16 +20,14 @@
 
 .smartmcp-brand-mark {
 	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 32px;
-	height: 32px;
-	border-radius: 6px;
-	background: #2271b1;
-	color: #fff;
-	font-weight: 800;
-	font-size: 16px;
 	flex: 0 0 auto;
+	width: 48px;
+}
+
+.smartmcp-brand-mark svg {
+	display: block;
+	width: 100%;
+	height: auto;
 }
 
 .smartmcp-brand-name {

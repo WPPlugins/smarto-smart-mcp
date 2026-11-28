@@ -68,15 +68,103 @@ class Elementor_Tree {
 
 		Elementor_Sanitizer::keeping(
 			$kept,
-			static function () use ( $page_id, $json ): void {
-				update_post_meta( $page_id, '_elementor_data', wp_slash( $json ) );
+			static function () use ( $page_id, $elements, $json ): void {
+				self::store( $page_id, $elements, $json );
 			}
 		);
 
+		return true;
+	}
+
+	/**
+	 * Write a page's element data. Goes through Elementor's own document save when a signed-in
+	 * user is running (so Elementor stamps the version, rebuilds the page's search text, clears
+	 * only this page's styles and keeps its revision history), and falls back to writing the data
+	 * and clearing all styles when that is not possible or Elementor changed what was sent.
+	 *
+	 * @param int                              $page_id  Page ID.
+	 * @param array<int, array<string, mixed>> $elements Element tree.
+	 * @param string                           $json     The same tree as JSON.
+	 * @return bool True when Elementor's own save was used.
+	 */
+	public static function store( int $page_id, array $elements, string $json ): bool {
+		if ( self::save_through_elementor( $page_id, $elements, $json ) ) {
+			self::touch_modified( $page_id );
+			return true;
+		}
+
+		update_post_meta( $page_id, '_elementor_data', wp_slash( $json ) );
 		self::touch_modified( $page_id );
 		self::clear_cache();
+		return false;
+	}
+
+	/**
+	 * Save with Elementor's document class.
+	 *
+	 * @param int                              $page_id  Page ID.
+	 * @param array<int, array<string, mixed>> $elements Element tree.
+	 * @param string                           $json     The same tree as JSON.
+	 */
+	private static function save_through_elementor( int $page_id, array $elements, string $json ): bool {
+		if ( ! did_action( 'elementor/loaded' ) || ! is_user_logged_in() ) {
+			return false;
+		}
+
+		$plugin = \Elementor\Plugin::$instance;
+
+		if ( ! $plugin || empty( $plugin->documents ) ) {
+			return false;
+		}
+
+		try {
+			$document = $plugin->documents->get( $page_id, false );
+
+			if ( ! $document || ! $document->is_editable_by_current_user() || ! $document->save( array( 'elements' => $elements ) ) ) {
+				return false;
+			}
+		} catch ( \Throwable $e ) {
+			return false;
+		}
+
+		// Elementor builds every element again with its own classes: it leaves out elements it does
+		// not know and can reshape settings. What the AI wrote is kept exactly; Elementor's save still
+		// stamped the version, rebuilt the search text and cleared this page's styles.
+		clean_post_cache( $page_id );
+		$after = Elementor_Data::decode( get_post_meta( $page_id, '_elementor_data', true ) );
+
+		if ( is_wp_error( $after ) || self::normalize( $after ) !== self::normalize( $elements ) ) {
+			update_post_meta( $page_id, '_elementor_data', wp_slash( $json ) );
+			self::clear_page_styles( $page_id );
+		}
 
 		return true;
+	}
+
+	/**
+	 * A tree with every list of settings in the same key order, so two trees can be compared.
+	 *
+	 * @param mixed $value Tree or part of one.
+	 * @return mixed
+	 */
+	private static function normalize( mixed $value ): mixed {
+		if ( ! is_array( $value ) ) {
+			return $value;
+		}
+		$value = array_map( array( self::class, 'normalize' ), $value );
+		if ( array_keys( $value ) !== range( 0, count( $value ) - 1 ) ) {
+			ksort( $value );
+		}
+		return $value;
+	}
+
+	/**
+	 * Remove one page's generated styles so Elementor builds them again from what is saved now.
+	 *
+	 * @param int $page_id Page ID.
+	 */
+	private static function clear_page_styles( int $page_id ): void {
+		delete_post_meta( $page_id, '_elementor_css' );
 	}
 
 	/**

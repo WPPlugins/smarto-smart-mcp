@@ -880,6 +880,7 @@
 /* ------------------------------------------------------------------ */
 
 .smcp-chat {
+	--smcp-chat-col: 880px;
 	--smcp-side-bg: #f7f7f8;
 	--smcp-hover: #ececf1;
 	max-width: none;
@@ -1099,7 +1100,7 @@ body:has( .smcp-chat ) #wpbody-content {
 }
 
 .smcp-chat-thread {
-	max-width: 760px;
+	max-width: var( --smcp-chat-col );
 	margin: 0 auto;
 }
 
@@ -1168,7 +1169,7 @@ body:has( .smcp-chat ) #wpbody-content {
 	display: grid;
 	grid-template-columns: repeat( 2, minmax( 0, 1fr ) );
 	gap: 10px;
-	max-width: 620px;
+	max-width: 720px;
 	margin: 0 auto;
 }
 
@@ -1196,7 +1197,7 @@ body:has( .smcp-chat ) #wpbody-content {
 }
 
 .smcp-chat .smcp-chat-composer {
-	max-width: 760px;
+	max-width: var( --smcp-chat-col );
 	margin: 0 auto;
 	padding: 12px 12px 8px 16px;
 	border: 1px solid #d9dce3;
@@ -1293,7 +1294,7 @@ body:has( .smcp-chat ) #wpbody-content {
 }
 
 .smcp-chat .smcp-chat-hint {
-	max-width: 760px;
+	max-width: var( --smcp-chat-col );
 	margin: 8px auto 0;
 	font-size: 12px;
 	text-align: center;
@@ -1416,4 +1417,73 @@ body:has( .smcp-chat ) #wpbody-content {
 	.smcp-chat .smcp-chat-msg.is-user .smcp-chat-bubble {
 		max-width: 90%;
 	}
+}
+
+/* Wide screens get a wider reading column. */
+@media ( min-width: 1600px ) {
+	.smcp-chat {
+		--smcp-chat-col: 1000px;
+	}
+}
+
+/* No AI provider yet */
+.smcp-chat-setup .smcp-chat-setup-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 48px;
+	height: 48px;
+	margin-bottom: 12px;
+	border: 1px solid var( --smcp-border );
+	border-radius: 14px;
+	background: var( --smcp-side-bg );
+	color: var( --smcp-text-main );
+}
+
+.smcp-chat-setup p {
+	max-width: 460px;
+	margin-right: auto;
+	margin-left: auto;
+}
+
+.smcp-chat .smcp-chat-setup-btn {
+	display: inline-flex;
+	align-items: center;
+	margin-top: 8px;
+	padding: 10px 18px;
+	border-radius: 999px;
+	background: var( --smcp-text-main );
+	color: #fff;
+	font-size: 14px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+.smcp-chat .smcp-chat-setup-btn:hover,
+.smcp-chat .smcp-chat-setup-btn:focus {
+	background: #26324a;
+	color: #fff;
+}
+
+.smcp-chat .smcp-chat-setup-btn:focus-visible {
+	outline: 2px solid var( --smcp-text-main );
+	outline-offset: 2px;
+}
+
+.smcp-chat.is-no-provider .smcp-chat-composer {
+	background: var( --smcp-side-bg );
+	box-shadow: none;
+}
+
+.smcp-chat.is-no-provider .smcp-chat-input {
+	cursor: not-allowed;
+}
+
+.smcp-chat .smcp-chat-hint.is-warn {
+	color: #7a4b0c;
+}
+
+.smcp-chat .smcp-chat-hint.is-warn a {
+	color: inherit;
+	font-weight: 600;
 }

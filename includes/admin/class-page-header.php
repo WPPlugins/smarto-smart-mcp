@@ -147,8 +147,8 @@ final class Page_Header {
 		if ( '' === self::current() ) {
 			return;
 		}
-		wp_enqueue_style( 'smart-mcp-design-system', SMART_MCP_PLUGIN_URL . 'assets/admin/design-system.css', array(), SMART_MCP_VERSION );
-		wp_enqueue_style( 'smart-mcp-page-header', SMART_MCP_PLUGIN_URL . 'assets/admin/page-header.css', array( 'dashicons' ), SMART_MCP_VERSION );
+		wp_enqueue_style( 'smart-mcp-design-system', SMART_MCP_PLUGIN_URL . 'assets/admin/design-system.css', array(), Assets::version( 'assets/admin/design-system.css' ) );
+		wp_enqueue_style( 'smart-mcp-page-header', SMART_MCP_PLUGIN_URL . 'assets/admin/page-header.css', array( 'dashicons' ), Assets::version( 'assets/admin/page-header.css' ) );
 	}
 
 	/**
@@ -173,7 +173,7 @@ final class Page_Header {
 		<div class="smcp-gh" role="banner">
 			<div class="smcp-gh-bar">
 				<div class="smcp-gh-brand">
-					<span class="smcp-gh-mark" aria-hidden="true">SM</span>
+					<span class="smcp-gh-mark" aria-hidden="true"><?php echo Connect\App_Logos::svg( 'smart-mcp' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Filtered by App_Logos::svg(). ?></span>
 					<span class="smcp-gh-name"><?php esc_html_e( 'Smart MCP', 'smarto-smart-mcp' ); ?></span>
 					<span class="smcp-gh-version">v<?php echo esc_html( SMART_MCP_VERSION ); ?></span>
 					<?php if ( Pro_Promo::is_pro_active() ) : ?>

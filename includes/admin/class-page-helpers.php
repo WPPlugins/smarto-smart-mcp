@@ -34,7 +34,7 @@ class Page_Helpers {
 	 */
 	public static function render_brand_band( string $tagline = '' ): void {
 		echo '<div class="smartmcp-brand-band"><div class="smartmcp-brand-band-inner">';
-		echo '<span class="smartmcp-brand-mark">SM</span>';
+		echo '<span class="smartmcp-brand-mark" aria-hidden="true">' . Connect\App_Logos::svg( 'smart-mcp' ) . '</span>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Filtered by App_Logos::svg().
 		echo '<span class="smartmcp-brand-name">' . esc_html__( 'Smart MCP', 'smarto-smart-mcp' ) . '</span>';
 		if ( '' !== $tagline ) {
 			echo '<span class="smartmcp-brand-tagline">' . esc_html( $tagline ) . '</span>';

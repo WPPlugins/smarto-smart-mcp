@@ -17,6 +17,9 @@
 	}
 
 	var restUrl = window.smartMcp && window.smartMcp.restUrl ? window.smartMcp.restUrl : '/wp-json/smart-mcp/v1/';
+	// Older localized data has no providerOk; treat that as ready so the chat keeps working.
+	var providerOk = ! window.smartMcp || false !== window.smartMcp.providerOk;
+	var i18n = window.smartMcp && window.smartMcp.i18n ? window.smartMcp.i18n : {};
 	var nonce = window.smartMcp && window.smartMcp.nonce ? window.smartMcp.nonce : '';
 
 	// ---------------------------------------------------------------------
@@ -120,7 +123,8 @@
 		sidebar: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>',
 		send: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
 		stop: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>',
-		chevron: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>'
+		chevron: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
+		key: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 17 11"/></svg>'
 	};
 
 	var SUGGESTIONS = [
@@ -142,7 +146,7 @@
 	// Size the chat to the space left under the header and any admin notices,
 	// so the whole box stays on screen and only the messages scroll.
 	function fitToScreen( bodyEl ) {
-		var GAP = 24;
+		var GAP = 16;
 		var last = '';
 		function fit() {
 			var top = bodyEl.getBoundingClientRect().top + window.pageYOffset;
@@ -158,6 +162,21 @@
 		// Notices added or dismissed later move the chat up or down.
 		if ( window.ResizeObserver ) {
 			new window.ResizeObserver( fit ).observe( document.getElementById( 'wpbody-content' ) || document.body );
+		}
+		// WordPress moves admin notices under the page title after load, and
+		// dismissing one removes it; neither always changes the page height.
+		if ( window.MutationObserver ) {
+			var queued = false;
+			new window.MutationObserver( function ( records ) {
+				var outside = records.some( function ( r ) { return ! root.contains( r.target ); } );
+				if ( outside && ! queued ) {
+					queued = true;
+					window.requestAnimationFrame( function () {
+						queued = false;
+						fit();
+					} );
+				}
+			} ).observe( document.getElementById( 'wpbody-content' ) || document.body, { childList: true, subtree: true } );
 		}
 	}
 
@@ -212,10 +231,16 @@
 				}
 			}, text );
 		} ) );
-		emptyEl = el( 'div', { class: 'smcp-chat-empty' }, [
+		var providersLink = window.smartMcp && window.smartMcp.providersUrl ? window.smartMcp.providersUrl : '';
+		emptyEl = providerOk ? el( 'div', { class: 'smcp-chat-empty' }, [
 			el( 'h2', {}, 'What can I help you with?' ),
 			el( 'p', {}, siteName ? 'Ask in plain words. I work directly on ' + siteName + '.' : 'Ask in plain words. I work directly on your site.' ),
 			chips
+		] ) : el( 'div', { class: 'smcp-chat-empty smcp-chat-setup' }, [
+			el( 'span', { class: 'smcp-chat-setup-icon', 'aria-hidden': 'true', html: ICONS.key } ),
+			el( 'h2', {}, i18n.noProviderTitle || 'Add an AI provider first' ),
+			el( 'p', {}, i18n.noProviderText || 'The chat needs an AI provider and its API key. Add one on the AI Providers page, then come back here to chat.' ),
+			el( 'a', { class: 'smcp-chat-setup-btn', href: providersLink }, i18n.noProviderButton || 'Add a provider' )
 		] );
 
 		threadEl = el( 'div', { class: 'smcp-chat-thread' }, [ emptyEl ] );
@@ -228,7 +253,7 @@
 				el( 'textarea', {
 					class: 'smcp-chat-input',
 					rows: '1',
-					placeholder: 'Message Smart MCP…',
+					placeholder: providerOk ? 'Message Smart MCP…' : ( i18n.noProviderInput || 'Add an AI provider to start chatting' ),
 					'aria-label': 'Message',
 					onkeydown: onInputKeydown,
 					oninput: function () { autosize(); }
@@ -250,7 +275,12 @@
 					} )
 				] )
 			] ),
-			el( 'p', { class: 'smcp-chat-hint' }, 'Enter to send, Shift+Enter for a new line. Big jobs work best in smaller steps.' )
+			providerOk
+				? el( 'p', { class: 'smcp-chat-hint' }, 'Enter to send, Shift+Enter for a new line. Big jobs work best in smaller steps.' )
+				: el( 'p', { class: 'smcp-chat-hint is-warn' }, [
+					( i18n.noProviderNotice || 'No AI provider is set up, so new messages cannot be sent. Your earlier chats can still be read.' ) + ' ',
+					el( 'a', { href: providersLink }, i18n.noProviderButton || 'Add a provider' )
+				] )
 		] );
 
 		mainEl = el( 'div', { class: 'smcp-chat-main' }, [ topbar, bannerEl, messagesEl, composer ] );
@@ -260,6 +290,11 @@
 		fitToScreen( bodyEl );
 
 		inputEl = root.querySelector( '.smcp-chat-input' );
+		if ( ! providerOk ) {
+			inputEl.disabled = true;
+			sendBtn.disabled = true;
+			root.classList.add( 'is-no-provider' );
+		}
 
 		var side = '';
 		try {
@@ -633,7 +668,7 @@
 
 	function sendMessage( preset ) {
 		var text = 'string' === typeof preset ? preset : inputEl.value.trim();
-		if ( ! text || state.streaming ) {
+		if ( ! text || state.streaming || ! providerOk ) {
 			return;
 		}
 		if ( 'string' !== typeof preset ) {
@@ -669,6 +704,9 @@
 		setSendDisabled( true );
 
 		var body = { message: text };
+		try {
+			body.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+		} catch ( e ) {}
 		if ( conversationId ) {
 			body.conversation_id = conversationId;
 		}
@@ -1161,6 +1199,16 @@
 	}
 
 	function handleEvent( event, data, contentEl, setConversationId ) {
+		// The AI named the chat after the reply; only the list changes.
+		if ( event === 'title' ) {
+			state.conversations.forEach( function ( conv ) {
+				if ( conv.id === data.id && data.title ) {
+					conv.title = data.title;
+				}
+			} );
+			renderConversations();
+			return;
+		}
 		renderEvent( event, data, contentEl, setConversationId );
 		// Until the reply ends, keep a pulse line under the newest output so
 		// the wait while the AI or a tool works never looks frozen.
@@ -1455,5 +1503,7 @@
 		params.delete( 'ask' );
 		window.history.replaceState( null, '', window.location.pathname + '?' + params.toString() );
 	}
-	inputEl.focus();
+	if ( providerOk ) {
+		inputEl.focus();
+	}
 })();

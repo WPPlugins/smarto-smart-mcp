@@ -2056,6 +2056,23 @@ span.smcp-total-connections{
 .smcp-connect-page .smcp-cx-app-icon.is-tone-4 { background: #fdf2fa; color: #c11574; }
 .smcp-connect-page .smcp-cx-app-icon.is-tone-5 { background: #f0f9ff; color: #026aa2; }
 
+/* Apps with their own mark: the logo on a plain tile. */
+.smcp-connect-page .smcp-cx-app-icon.is-logo {
+	border: 1px solid var( --smcp-border, #e4e7ec );
+	background: #fff;
+	color: #0d0d0d;
+}
+
+.smcp-connect-page .smcp-cx-app-icon.is-logo svg {
+	width: 20px;
+	height: 20px;
+}
+
+.smcp-connect-page .smcp-cx-app.is-small .smcp-cx-app-icon.is-logo svg {
+	width: 16px;
+	height: 16px;
+}
+
 .smcp-connect-page .smcp-cx-search {
 	min-height: 40px;
 	border: 1px solid transparent;

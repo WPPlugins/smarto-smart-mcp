@@ -7,6 +7,7 @@
 
 namespace SmartMCP\Tools;
 
+use SmartMCP\Integrations\Cache_Integrations;
 use SmartMCP\Services\Change_Tracker;
 use SmartMCP\Services\Draft_Mode;
 use SmartMCP\Services\Elementor_Props;
@@ -219,6 +220,12 @@ final class Tool_Runner {
 				'pages' => $checks,
 				'note'  => __( 'Automatic check of the changed page. Fix issues your change caused before you reply, and mention any others briefly. content_check gives the full list.', 'smarto-smart-mcp' ),
 			);
+		}
+		// Visitors see the change at once: page builders save to post meta, which cache plugins do not watch.
+		$cleared = class_exists( Cache_Integrations::class ) ? Cache_Integrations::clear_posts( $touched ) : array();
+		if ( $cleared ) {
+			/* translators: %s: cache plugin names. */
+			$result['cache_cleared'] = sprintf( __( 'The page cache of the changed pages was cleared (%s).', 'smarto-smart-mcp' ), implode( ', ', $cleared ) );
 		}
 		if ( $open ) {
 			$result['editor_open'] = sprintf(

@@ -574,12 +574,34 @@
 		empty.id = 'smcp-tools-empty';
 		empty.hidden = true;
 		list.appendChild( empty );
+		var inactive = make( 'p', 'smcp-dash-muted', '' );
+		inactive.id = 'smcp-tools-inactive';
+		inactive.setAttribute( 'role', 'status' );
+		inactive.hidden = true;
+		list.appendChild( inactive );
 		refreshAll();
 		applyFilter( true );
 	}
 
 	function isFiltering() {
 		return !! ( el( 'smcp-tools-filter-state' ).value || el( 'smcp-tools-search' ).value.trim() );
+	}
+
+	// A search for a supported plugin that is not active says why it has no tools.
+	function paintInactive( query ) {
+		var note = el( 'smcp-tools-inactive' );
+		if ( ! note ) {
+			return;
+		}
+		var labels = ( window.smcpTools && window.smcpTools.inactive ) || [];
+		var match = query.length >= 3 ? labels.filter( function ( label ) {
+			var name = label.toLowerCase();
+			return -1 !== name.indexOf( query ) || -1 !== query.indexOf( name );
+		} ) : [];
+		note.textContent = match.map( function ( label ) {
+			return fmt( T.inactiveHint, label );
+		} ).join( ' ' );
+		note.hidden = ! match.length;
 	}
 
 	function applyFilter( immediate ) {
@@ -630,6 +652,7 @@
 		if ( empty ) {
 			empty.hidden = shown > 0;
 		}
+		paintInactive( query );
 		window.clearTimeout( resultsTimer );
 		var write = function () {
 			el( 'smcp-tools-results' ).textContent = data ? ( 1 === shown ? T.resultsOne : fmt( T.resultsMany, shown ) ) : '';

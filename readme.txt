@@ -4,7 +4,7 @@ Tags: ai, chat, mcp, assistant, claude
 Requires at least: 6.4
 Tested up to: 7.1
 Requires PHP: 8.0
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -36,6 +36,8 @@ https://www.youtube.com/watch?v=NRvWNPobdOo
 * **Checks its own work**: after every change the AI looks for empty headings, buttons or images, missing alt text, heading order, broken internal links and hand-typed colors, and fixes what it caused. Run the same check on any page, or audit the whole site in batches.
 * **Undo a whole conversation**: every post and page the AI changes in a chat gets a restore point. Ask it to undo, and everything from that chat goes back, including Elementor designs. Posts it created move to the trash.
 * **Safe edits for live pages**: bigger changes happen on a private draft copy with a preview link, and go live only when you say so.
+* **Works with your cache plugin**: with WP Rocket, LiteSpeed Cache or W3 Total Cache, pages the AI changes are cleared from the cache right away, so visitors see the new version. Ask it to clear one page, a list of links or the whole site.
+* **Contact Form 7 and WPForms**: the AI creates and edits forms, fields, email notifications and messages, and tells you where each form is placed. It reads Contact Form 7 entries saved by Flamingo, and WPForms entries when WPForms Pro stores them.
 * **Knows your site**: the AI reads your builder, brand colors, fonts, design tokens, main menu and your own instructions before it builds, so new pages match the rest of the site.
 * **Inspect plugins and themes**: search installed and WordPress.org plugins and themes, and read details, compatibility and abandoned-plugin info from chat.
 * **Telegram bot**: chat with your site from Telegram through a bot.
@@ -62,6 +64,8 @@ The free plugin is complete on its own. Smart MCP Pro is an optional add-on, sol
 * Install, update, roll back and remove plugins and themes, and run core updates
 * Malware scan and quarantine, plugin vulnerability checks and database backups
 * Users and roles, site settings, theme editing and maintenance mode
+* Beaver Builder pages: build and edit rows, columns and modules, page CSS, templates and global settings
+* Settings, presets, preload and optimization of WP Rocket, LiteSpeed Cache, W3 Total Cache, Speed Optimizer by SiteGround, WP Fastest Cache, WP Super Cache and WP-Optimize
 * File manager, PHP and WP-CLI tools for developers
 * A Skills library, with built-in skills for page builders, Elementor addons, themes, WooCommerce, forms, custom fields and SEO plugins
 * Administrator access for external MCP clients through an application password

@@ -57,7 +57,7 @@ class Theme_Search_Installed_Tool extends Abstract_Tool {
 				),
 				'max'    => array(
 					'type'        => 'integer',
-					'description' => __( 'Maximum number of results (1-50).', 'smarto-smart-mcp' ),
+					'description' => __( 'Maximum number of results (1-200).', 'smarto-smart-mcp' ),
 				),
 			),
 		);
@@ -75,7 +75,7 @@ class Theme_Search_Installed_Tool extends Abstract_Tool {
 		$active = wp_get_theme()->get_stylesheet();
 		$search = isset( $arguments['search'] ) ? strtolower( sanitize_text_field( (string) $arguments['search'] ) ) : '';
 		$status = isset( $arguments['status'] ) ? sanitize_key( (string) $arguments['status'] ) : 'all';
-		$max    = isset( $arguments['max'] ) ? min( 50, max( 1, (int) $arguments['max'] ) ) : 25;
+		$max    = isset( $arguments['max'] ) ? min( 200, max( 1, (int) $arguments['max'] ) ) : 25;
 
 		$updates    = get_site_transient( 'update_themes' );
 		$update_map = isset( $updates->response ) && is_array( $updates->response ) ? $updates->response : array();

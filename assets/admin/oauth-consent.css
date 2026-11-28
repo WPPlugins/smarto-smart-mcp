@@ -58,16 +58,14 @@ body.smcp-consent {
 
 .smcp-brand-mark {
 	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 34px;
-	height: 34px;
-	border-radius: 10px;
-	background: linear-gradient( 135deg, #6366f1, var( --smcp-primary-hover ) );
-	color: #fff;
-	font-size: 13px;
-	font-weight: 800;
-	box-shadow: 0 4px 12px rgba( 79, 70, 229, 0.3 );
+	flex: 0 0 auto;
+	width: 52px;
+}
+
+.smcp-brand-mark svg {
+	display: block;
+	width: 100%;
+	height: auto;
 }
 
 /* Card */

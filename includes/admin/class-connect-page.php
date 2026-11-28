@@ -36,6 +36,7 @@ class Connect_Page {
 		'chatgpt'        => array( 'chat', true, 'oauth', false ),
 		'claude-code'    => array( 'code', true, 'key', true ),
 		'cursor'         => array( 'code', true, 'key', true ),
+		'smart-mcp-hub'  => array( 'chat', true, 'key', false ),
 		'vscode'         => array( 'code', false, 'key', true ),
 		'github-copilot' => array( 'code', false, 'key', true ),
 		'codex-cli'      => array( 'code', false, 'key', true ),
@@ -330,7 +331,13 @@ class Connect_Page {
 		$hint    = 'oauth' === $app['recommend'] ? __( 'Sign in through the browser', 'smarto-smart-mcp' ) : ( $app['prompt'] ? __( 'Paste one message into the app', 'smarto-smart-mcp' ) : __( 'With an API key', 'smarto-smart-mcp' ) );
 
 		echo '<button type="button" class="smartmcp-client-tab smcp-cx-app' . ( $large ? '' : ' is-small' ) . '" data-client="' . esc_attr( (string) $app['id'] ) . '" data-search="' . esc_attr( strtolower( $label ) ) . '" aria-pressed="false">';
-		echo '<span class="smcp-cx-app-icon is-tone-' . esc_attr( (string) $tone ) . '" aria-hidden="true">' . esc_html( $initial ) . '</span>';
+		$logo = Connect\App_Logos::svg( (string) $app['id'] );
+		if ( '' !== $logo ) {
+			// Already filtered by App_Logos::svg().
+			echo '<span class="smcp-cx-app-icon is-logo" aria-hidden="true">' . $logo . '</span>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		} else {
+			echo '<span class="smcp-cx-app-icon is-tone-' . esc_attr( (string) $tone ) . '" aria-hidden="true">' . esc_html( $initial ) . '</span>';
+		}
 		echo '<span class="smcp-cx-app-text"><span class="smcp-cx-app-name">' . esc_html( $label ) . '</span>';
 		if ( $large ) {
 			echo '<span class="smcp-cx-app-hint">' . esc_html( $hint ) . '</span>';

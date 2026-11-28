@@ -29,15 +29,15 @@
 }
 
 .smcp-gh-mark {
-	display: inline-grid;
-	place-items: center;
-	width: 28px;
-	height: 28px;
-	border-radius: 8px;
-	background: linear-gradient( 135deg, #6366f1, #4f46e5 );
-	font-size: 11px;
-	font-weight: 700;
-	letter-spacing: 0.02em;
+	display: inline-flex;
+	flex: 0 0 auto;
+	width: 42px;
+}
+
+.smcp-gh-mark svg {
+	display: block;
+	width: 100%;
+	height: auto;
 }
 
 .smcp-gh-name {

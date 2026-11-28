@@ -181,10 +181,8 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 		update_post_meta( $post_id, '_elementor_edit_mode', 'builder' );
 		update_post_meta( $post_id, '_elementor_template_type', 'wp-page' );
 		update_post_meta( $post_id, '_elementor_version', ELEMENTOR_VERSION );
-		update_post_meta( $post_id, '_elementor_data', wp_slash( $json ) );
 		update_post_meta( $post_id, '_elementor_controls_usage', array() );
-
-		Elementor_Tree::clear_cache();
+		Elementor_Tree::store( (int) $post_id, $sections, $json );
 
 		$verification = $this->verify_saved( $post_id, $expected_count );
 
@@ -283,9 +281,7 @@ class Elementor_Page_Build_Tool extends Abstract_Tool {
 			update_post_meta( $page_id, '_elementor_template_type', 'page' === $post->post_type ? 'wp-page' : 'wp-post' );
 		}
 		update_post_meta( $page_id, '_elementor_version', ELEMENTOR_VERSION );
-		update_post_meta( $page_id, '_elementor_data', wp_slash( $json ) );
-
-		Elementor_Tree::clear_cache();
+		Elementor_Tree::store( $page_id, $tree, $json );
 
 		return $this->success(
 			array(

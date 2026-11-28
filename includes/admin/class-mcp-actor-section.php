@@ -132,6 +132,16 @@ class Mcp_Actor_Section {
 		}
 		check_admin_referer( self::CREATE_ACTION );
 
+		$this->redirect( is_wp_error( self::create_editor() ) ? 'create-failed' : 'created' );
+	}
+
+	/**
+	 * Add the "smart-mcp-ai" Editor account for AI clients and select it.
+	 * The caller checks create_users and manage_options.
+	 *
+	 * @return int|\WP_Error User id.
+	 */
+	private static function create_editor() {
 		$login  = 'smart-mcp-ai';
 		$suffix = 2;
 		while ( username_exists( $login ) ) {
@@ -149,9 +159,8 @@ class Mcp_Actor_Section {
 				'role'         => 'editor',
 			)
 		);
-
 		if ( is_wp_error( $user_id ) ) {
-			$this->redirect( 'create-failed' );
+			return $user_id;
 		}
 
 		$settings = Settings::get_instance();
@@ -162,7 +171,88 @@ class Mcp_Actor_Section {
 			/** This action is documented in includes/admin/class-mcp-actor-section.php */
 			do_action( 'smartmcp_mcp_set_full_access', false );
 		}
-		$this->redirect( 'created' );
+		return (int) $user_id;
+	}
+
+	/**
+	 * Whether AI clients have no account to work as, so every tool would be refused.
+	 */
+	public static function needs_choice(): bool {
+		return 0 === Mcp_Auth::external_actor_user_id( 0 );
+	}
+
+	/**
+	 * The account choice on an approval page, shown when no account is set yet,
+	 * so the administrator fixes it in the same step instead of on another page.
+	 */
+	public static function choice_fieldset(): string {
+		if ( ! self::needs_choice() || ! current_user_can( 'manage_options' ) ) {
+			return '';
+		}
+		$options = array();
+		if ( null !== self::full_access() ) {
+			$options['full'] = array( __( 'Everything (full access)', 'smarto-smart-mcp' ), __( 'Content plus plugins, themes, updates, users, settings and code, as an administrator. Needed to install or update plugins and themes.', 'smarto-smart-mcp' ) );
+		}
+		if ( current_user_can( 'create_users' ) ) {
+			$options['create'] = array( __( 'Content only, as a new separate account (recommended)', 'smarto-smart-mcp' ), __( 'Adds a user named "smart-mcp-ai" with the Editor role and a random password, used only by AI apps. Posts, pages, media, comments and store products.', 'smarto-smart-mcp' ) );
+		}
+		$options['admin'] = array(
+			__( 'Content only, as my administrator account', 'smarto-smart-mcp' ),
+			/* translators: %s: user display name. */
+			sprintf( __( 'The same content work, done as you (%s). Never plugins, themes, users, settings or code. Every action is recorded in the Audit Log.', 'smarto-smart-mcp' ), wp_get_current_user()->display_name ),
+		);
+
+		$default = isset( $options['create'] ) ? 'create' : 'admin';
+
+		$out = '<fieldset class="smcp-access smcp-actor-choice"><legend class="smcp-section-label">' . esc_html__( 'Which account should AI apps use on this site?', 'smarto-smart-mcp' ) . '</legend>'
+			. '<p class="smcp-access-note">' . esc_html__( 'No account is set up for AI apps yet. Choose one; it is saved when you approve.', 'smarto-smart-mcp' ) . '</p>';
+		foreach ( $options as $value => $text ) {
+			$out .= '<label class="smcp-level"><input type="radio" name="smartmcp_actor" value="' . esc_attr( $value ) . '"' . checked( $default, $value, false ) . '>'
+				. '<span class="smcp-level-text"><strong>' . esc_html( $text[0] ) . '</strong><span class="smcp-muted">' . esc_html( $text[1] ) . '</span></span></label>';
+		}
+		return $out . '<p class="smcp-access-note">' . esc_html__( 'You can change it any time on Smart MCP > Connections > Permissions.', 'smarto-smart-mcp' ) . '</p></fieldset>';
+	}
+
+	/**
+	 * Save the account chosen on an approval page. Call only after its nonce was checked.
+	 *
+	 * @return string Error message, or '' when saved or nothing had to be chosen.
+	 */
+	public static function apply_posted_choice(): string {
+		if ( ! self::needs_choice() || ! current_user_can( 'manage_options' ) ) {
+			return '';
+		}
+		$choice = isset( $_POST['smartmcp_actor'] ) ? sanitize_key( wp_unslash( $_POST['smartmcp_actor'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The approval page checked its nonce.
+		$offers = null !== self::full_access();
+		if ( 'create' === $choice && current_user_can( 'create_users' ) ) {
+			$created = self::create_editor();
+			if ( is_wp_error( $created ) ) {
+				/* translators: %s: why WordPress could not add the user. */
+				return sprintf( __( 'The account for AI apps could not be created: %s', 'smarto-smart-mcp' ), $created->get_error_message() );
+			}
+		} elseif ( 'admin' === $choice || ( 'full' === $choice && $offers ) ) {
+			$settings = Settings::get_instance();
+			if ( 'admin' === $choice ) {
+				$settings->set( 'mcp_admin_actor_id', get_current_user_id() );
+				$settings->set( 'mcp_admin_actor_since', current_time( 'mysql', true ) );
+			}
+			if ( $offers ) {
+				/** This action is documented in includes/admin/class-mcp-actor-section.php */
+				do_action( 'smartmcp_mcp_set_full_access', 'full' === $choice );
+			}
+		} else {
+			return __( 'Choose which account AI apps use on this site.', 'smarto-smart-mcp' );
+		}
+
+		( new \SmartMCP\Audit\Audit_Logger() )->log(
+			array(
+				'user_id'    => get_current_user_id(),
+				'tool'       => 'connect_ai_access',
+				'parameters' => array( 'access' => $choice ),
+				'status'     => 'success',
+			)
+		);
+		return '';
 	}
 
 	/**
@@ -233,6 +323,7 @@ class Mcp_Actor_Section {
 		$offered    = null !== self::full_access();
 		$has_editor = (bool) array_filter( $users, static fn( $u ) => $u['can_edit_pages'] );
 		$is_set     = 'editor' !== $mode || Mcp_Auth::default_actor_id();
+		$can_create = ! $has_editor && current_user_can( 'create_users' );
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only status after a redirect.
 		$status   = isset( $_GET['smcp-actor'] ) ? sanitize_key( wp_unslash( $_GET['smcp-actor'] ) ) : '';
@@ -268,7 +359,7 @@ class Mcp_Actor_Section {
 								<input type="radio" name="access" value="full" <?php checked( $mode, 'full' ); ?>>
 								<strong><?php esc_html_e( 'Everything (full access)', 'smarto-smart-mcp' ); ?></strong>
 							</label>
-							<span class="smcp-actor-option-desc"><?php esc_html_e( 'Content plus plugins, themes, users, settings and code, as an administrator. Only if you trust every connected app.', 'smarto-smart-mcp' ); ?></span>
+							<span class="smcp-actor-option-desc"><?php esc_html_e( 'Content plus plugins, themes, updates, users, settings and code, as an administrator. Needed to install or update plugins and themes. Only if you trust every connected app.', 'smarto-smart-mcp' ); ?></span>
 						</div>
 					<?php endif; ?>
 
@@ -276,7 +367,7 @@ class Mcp_Actor_Section {
 						<label class="smcp-actor-option-head">
 							<input type="radio" name="access" value="editor" <?php checked( $mode, 'editor' ); ?>>
 							<strong><?php esc_html_e( 'Content only, as a separate account', 'smarto-smart-mcp' ); ?></strong>
-							<span class="smcp-actor-badge is-muted"><?php esc_html_e( 'Recommended', 'smarto-smart-mcp' ); ?></span>
+							<span class="smcp-actor-badge is-muted"><?php echo esc_html( $offered ? __( 'Safest', 'smarto-smart-mcp' ) : __( 'Recommended', 'smarto-smart-mcp' ) ); ?></span>
 						</label>
 						<span class="smcp-actor-option-desc"><?php esc_html_e( 'Posts, pages, media, comments and store products, as an Editor. Posts they write show that account as the author.', 'smarto-smart-mcp' ); ?></span>
 						<?php if ( $users ) : ?>
@@ -292,7 +383,13 @@ class Mcp_Actor_Section {
 								</select>
 							</span>
 						<?php else : ?>
-							<span class="smcp-actor-warn"><?php esc_html_e( 'There is no Editor account yet. Create one below.', 'smarto-smart-mcp' ); ?></span>
+							<span class="smcp-actor-warn"><?php echo esc_html( $can_create ? __( 'There is no Editor account yet. Create one here.', 'smarto-smart-mcp' ) : __( 'There is no Editor account yet. Ask an administrator who can add users to create one.', 'smarto-smart-mcp' ) ); ?></span>
+						<?php endif; ?>
+						<?php if ( $can_create ) : ?>
+							<span class="smcp-actor-row smcp-actor-create">
+								<button type="submit" form="smcp-actor-create" class="smcp-btn smcp-btn-secondary"><?php esc_html_e( 'Create an Editor account for AI apps', 'smarto-smart-mcp' ); ?></button>
+							</span>
+							<span class="smcp-actor-option-desc"><?php esc_html_e( 'Adds a user named "smart-mcp-ai" with the Editor role and a random password, used only by AI apps. You can remove it any time under Users.', 'smarto-smart-mcp' ); ?></span>
 						<?php endif; ?>
 					</div>
 
@@ -321,13 +418,15 @@ class Mcp_Actor_Section {
 				<p><button type="submit" class="smcp-btn smcp-btn-primary"><?php esc_html_e( 'Save', 'smarto-smart-mcp' ); ?></button></p>
 			</form>
 
-			<?php if ( ! $has_editor && current_user_can( 'create_users' ) ) : ?>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="smcp-actor-form">
+			<?php if ( $can_create ) : ?>
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="smcp-actor-create" hidden>
 					<input type="hidden" name="action" value="<?php echo esc_attr( self::CREATE_ACTION ); ?>">
 					<?php wp_nonce_field( self::CREATE_ACTION ); ?>
-					<button type="submit" class="smcp-btn smcp-btn-secondary"><?php esc_html_e( 'Create an Editor account for AI apps', 'smarto-smart-mcp' ); ?></button>
-					<p class="smcp-actor-hint"><?php esc_html_e( 'Adds a user named "smart-mcp-ai" with the Editor role and a random password, used only by AI apps. You can remove it any time under Users.', 'smarto-smart-mcp' ); ?></p>
 				</form>
+			<?php endif; ?>
+
+			<?php if ( ! $offered ) : ?>
+				<p class="smcp-actor-hint"><?php esc_html_e( 'With the free plugin, AI apps work with content only. Full control from an AI app (installing and updating plugins and themes, users, settings and site code) is part of Smart MCP Pro.', 'smarto-smart-mcp' ); ?></p>
 			<?php endif; ?>
 
 			<p class="smcp-actor-hint"><?php esc_html_e( 'Every action an AI app takes is recorded in the Audit Log. Keep your API keys private.', 'smarto-smart-mcp' ); ?></p>

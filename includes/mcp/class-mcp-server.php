@@ -61,7 +61,7 @@ class Mcp_Server {
 		}
 
 		$result = match ( $method ) {
-			'initialize'       => $this->initialize(),
+			'initialize'       => $this->initialize( $user ),
 			'ping'             => array(),
 			'tools/list'       => $this->tools_list(),
 			'tools/call'       => $this->tools_call( $params, $user ),
@@ -100,11 +100,77 @@ class Mcp_Server {
 	}
 
 	/**
+	 * What the connection being served may do, and the reason when it is less than
+	 * everything. Full means every tool the administrator account may use; content
+	 * means content tools only.
+	 *
+	 * @param WP_User $user Acting user.
+	 * @return array{access: string, reason: string}
+	 */
+	public static function access_report( WP_User $user ): array {
+		$full   = $user->has_cap( 'manage_options' ) && has_filter( 'smartmcp_mcp_external_user_id' );
+		$reason = '';
+		if ( ! $full ) {
+			$reason = 'content_only';
+			if ( ! defined( 'SMART_MCP_PRO_VERSION' ) ) {
+				$reason = self::addon_installed() ? 'pro_inactive' : 'pro_missing';
+			}
+		} else {
+			$connection = Connection_Access::current();
+			if ( '' !== $connection && 'full' !== Connection_Access::get( $connection )['level'] ) {
+				$full   = false;
+				$reason = 'connection_limited';
+			}
+		}
+
+		/**
+		 * Filters the access report sent to connected apps.
+		 *
+		 * @param array{access: string, reason: string} $report Access (full or content) and a short reason code.
+		 * @param WP_User                               $user   Acting user.
+		 */
+		$report = apply_filters(
+			'smartmcp_mcp_access_report',
+			array(
+				'access' => $full ? 'full' : 'content',
+				'reason' => $reason,
+			),
+			$user
+		);
+		$report = is_array( $report ) ? $report : array();
+		// A filter may explain or narrow the access, never widen it.
+		$full = $full && 'full' === ( $report['access'] ?? '' );
+
+		return array(
+			'access' => $full ? 'full' : 'content',
+			'reason' => $full ? '' : substr( sanitize_key( (string) ( $report['reason'] ?? '' ) ), 0, 30 ),
+		);
+	}
+
+	/**
+	 * Whether the Pro add-on is installed on this site but not active.
+	 */
+	private static function addon_installed(): bool {
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		foreach ( get_plugins() as $plugin ) {
+			if ( 'Smart MCP Pro' === ( $plugin['Name'] ?? '' ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Handle the initialize request — server info + capabilities.
 	 *
+	 * @param WP_User $user Acting user.
 	 * @return array<string, mixed>
 	 */
-	private function initialize(): array {
+	private function initialize( WP_User $user ): array {
+		$report = self::access_report( $user );
+
 		return array(
 			'protocolVersion' => self::PROTOCOL_VERSION,
 			'capabilities'    => array(
@@ -122,6 +188,10 @@ class Mcp_Server {
 			'serverInfo'      => array(
 				'name'    => 'smart-mcp',
 				'version' => SMART_MCP_VERSION,
+			),
+			'_meta'           => array(
+				'smart-mcp/access'        => $report['access'],
+				'smart-mcp/access-reason' => $report['reason'],
 			),
 		);
 	}
@@ -287,6 +357,7 @@ class Mcp_Server {
 				'error' => array(
 					'code'    => -32000,
 					'message' => self::content_only_hint(),
+					'data'    => array( 'reason' => 'permission' ),
 				),
 			);
 		}
@@ -297,17 +368,31 @@ class Mcp_Server {
 		if ( Permission_Checker::BLOCK === $decision['status'] ) {
 			$this->audit( $user, $name, $args, null, 'blocked' );
 
-			$message = $decision['reason'] ?? 'Blocked by permission policy.';
+			$error = array(
+				'code'    => -32000,
+				'message' => $decision['reason'] ?? 'Blocked by permission policy.',
+			);
 			if ( ! user_can( $user, $tool->get_required_permission() ) ) {
-				$message = self::capability_hint( $user, $tool->get_required_permission() );
+				$error['message'] = self::capability_hint( $user, $tool->get_required_permission() );
+				$error['data']    = array( 'reason' => $user->exists() ? 'permission' : 'no_account' );
 			}
 
-			return array(
-				'error' => array(
-					'code'    => -32000,
-					'message' => $message,
-				),
-			);
+			return array( 'error' => $error );
+		}
+
+		/**
+		 * Filters whether a tool call that needs approval may run without it.
+		 *
+		 * For requests an administrator has already confirmed elsewhere. Return
+		 * true only after checking the request yourself.
+		 *
+		 * @param bool                           $skip Whether to skip the approval. Default false.
+		 * @param \SmartMCP\Tools\Tool_Interface $tool Tool.
+		 * @param array<string, mixed>           $args Tool arguments.
+		 * @param \WP_User                       $user Acting user.
+		 */
+		if ( Permission_Checker::REQUIRES_APPROVAL === $decision['status'] && true === apply_filters( 'smartmcp_mcp_skip_approval', false, $tool, $args, $user ) ) {
+			$decision['status'] = Permission_Checker::ALLOW;
 		}
 
 		if ( Permission_Checker::REQUIRES_APPROVAL === $decision['status'] ) {
@@ -416,7 +501,7 @@ class Mcp_Server {
 		}
 		return sprintf(
 			/* translators: 1: user display name, 2: role names, 3: capability name. */
-			__( 'Permission denied. AI clients act as the WordPress user "%1$s" (%2$s), who does not have the "%3$s" capability needed for this tool. An administrator can choose an Editor account under Smart MCP > Connections > Permissions > What can AI apps do on this site?', 'smarto-smart-mcp' ),
+			__( 'Permission denied. AI clients act as the WordPress user "%1$s" (%2$s), who does not have the "%3$s" capability needed for this tool. This tool needs more than the access AI apps have on this site, so calling it again or trying another tool will not help. An administrator can change the access under Smart MCP > Connections > Permissions > What can AI apps do on this site? Full access is part of Smart MCP Pro.', 'smarto-smart-mcp' ),
 			$user->display_name,
 			'' !== $roles ? $roles : __( 'no role', 'smarto-smart-mcp' ),
 			$capability

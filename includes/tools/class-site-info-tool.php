@@ -87,6 +87,8 @@ class Site_Info_Tool extends Abstract_Tool {
 				'wp_version'       => get_bloginfo( 'version' ),
 				'php_version'      => PHP_VERSION,
 				'active_theme'     => $theme->get( 'Name' ),
+				'theme_version'    => (string) $theme->get( 'Version' ),
+				'theme_slug'       => $theme->get_stylesheet(),
 				'content_counts'   => array(
 					'published_posts' => (int) wp_count_posts( 'post' )->publish,
 					'draft_posts'     => (int) wp_count_posts( 'post' )->draft,

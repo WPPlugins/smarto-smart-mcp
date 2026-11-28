@@ -56,6 +56,8 @@ final class Change_Tracker {
 
 	private static string $session = '';
 
+	private static bool $session_is_default = false;
+
 	private static bool $active = false;
 
 	private static bool $restoring = false;
@@ -107,9 +109,10 @@ final class Change_Tracker {
 	 * @param string $session Session key.
 	 */
 	public static function set_session( string $session ): void {
-		self::$session    = sanitize_key( $session );
-		self::$saved      = array();
-		self::$saved_keys = array();
+		self::$session            = sanitize_key( $session );
+		self::$session_is_default = false;
+		self::$saved              = array();
+		self::$saved_keys         = array();
 	}
 
 	/**
@@ -117,6 +120,15 @@ final class Change_Tracker {
 	 */
 	public static function session(): string {
 		return self::$active ? self::$session : '';
+	}
+
+	/**
+	 * Name of the conversation this request belongs to, in read and write tool
+	 * runs alike (session() is empty for tools that do not write). '' when the
+	 * caller never named one.
+	 */
+	public static function conversation(): string {
+		return self::$session_is_default ? '' : self::$session;
 	}
 
 	/**
@@ -154,7 +166,8 @@ final class Change_Tracker {
 		self::$tool    = $tool;
 		self::$touched = array();
 		if ( '' === self::$session ) {
-			self::$session = 'u' . $user->ID . '-' . gmdate( 'Ymd' );
+			self::$session            = 'u' . $user->ID . '-' . gmdate( 'Ymd' );
+			self::$session_is_default = true;
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Highest post id now, to tell new posts from existing ones.
 		self::$max_id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT MAX(ID) FROM %i', $wpdb->posts ) );
@@ -347,7 +360,7 @@ final class Change_Tracker {
 					continue;
 				}
 				$label = self::titles( array( $post_id ) )[0];
-				if ( ! user_can( $user, 'edit_post', $post_id ) ) {
+				if ( ! self::user_can_undo( $user, 'edit_post', $post_id ) ) {
 					$left_posts[] = $post_id;
 					/* translators: %s: post title and id. */
 					$not_undone[] = sprintf( __( '%s: you are not allowed to edit it.', 'smarto-smart-mcp' ), $label );
@@ -383,7 +396,7 @@ final class Change_Tracker {
 					++$kept_media;
 					continue;
 				}
-				if ( ! user_can( $user, 'delete_post', $post_id ) || ! wp_trash_post( $post_id ) ) {
+				if ( ! self::user_can_undo( $user, 'delete_post', $post_id ) || ! wp_trash_post( $post_id ) ) {
 					$left_new[] = $post_id;
 					/* translators: %s: post title and id. */
 					$not_undone[] = sprintf( __( '%s: could not be moved to the trash.', 'smarto-smart-mcp' ), self::titles( array( $post_id ) )[0] );
@@ -589,6 +602,26 @@ final class Change_Tracker {
 			// The restore itself is done; derived WooCommerce data refreshes on the next product save.
 			unset( $e );
 		}
+	}
+
+	/**
+	 * Whether a user may undo changes to a post.
+	 *
+	 * @param WP_User $user    User.
+	 * @param string  $cap     edit_post or delete_post.
+	 * @param int     $post_id Post id.
+	 */
+	public static function user_can_undo( WP_User $user, string $cap, int $post_id ): bool {
+		/**
+		 * Whether a user may undo changes to a post. Plugins whose post types
+		 * use their own capability checks (forms, for example) answer here.
+		 *
+		 * @param bool    $can     What WordPress says for edit_post or delete_post.
+		 * @param WP_User $user    User.
+		 * @param string  $cap     edit_post or delete_post.
+		 * @param int     $post_id Post id.
+		 */
+		return (bool) apply_filters( 'smartmcp_undo_user_can', user_can( $user, $cap, $post_id ), $user, $cap, $post_id );
 	}
 
 	/**

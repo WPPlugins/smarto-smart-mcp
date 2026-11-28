@@ -44,6 +44,13 @@ final class Dashboard_Data {
 	}
 
 	/**
+	 * Whether an AI provider is chosen and has its key (or needs none).
+	 */
+	public static function provider_ready(): bool {
+		return (bool) self::live()['provider']['ready'];
+	}
+
+	/**
 	 * Drop the cache, for example after a setting changed.
 	 */
 	public static function flush(): void {

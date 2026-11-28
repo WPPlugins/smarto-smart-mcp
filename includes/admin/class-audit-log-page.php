@@ -67,7 +67,7 @@ class Audit_Log_Page {
 		if ( false === strpos( $hook, self::SLUG ) ) {
 			return;
 		}
-		wp_enqueue_style( 'smart-mcp-audit', SMART_MCP_PLUGIN_URL . 'assets/admin/audit.css', array(), SMART_MCP_VERSION );
+		wp_enqueue_style( 'smart-mcp-audit', SMART_MCP_PLUGIN_URL . 'assets/admin/audit.css', array(), Assets::version( 'assets/admin/audit.css' ) );
 	}
 
 	/**

@@ -33,6 +33,7 @@ class Client_Registry {
 			new Client_Codex(),
 			new Client_Codex_Cli(),
 			new Client_Cursor(),
+			new Client_Smart_Mcp_Hub(),
 			new Client_Vscode(),
 			new Client_GitHub_Copilot(),
 			new Client_Antigravity(),

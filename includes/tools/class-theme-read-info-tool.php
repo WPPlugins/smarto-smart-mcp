@@ -67,7 +67,7 @@ class Theme_Read_Info_Tool extends Abstract_Tool {
 	 * @return array<string, mixed>
 	 */
 	public function execute( array $arguments, WP_User $user ): array {
-		$slug = isset( $arguments['slug'] ) ? sanitize_key( (string) $arguments['slug'] ) : '';
+		$slug = isset( $arguments['slug'] ) ? $this->stylesheet( (string) $arguments['slug'] ) : '';
 
 		if ( '' === $slug ) {
 			return $this->error( __( 'Provide a theme slug.', 'smarto-smart-mcp' ) );
@@ -92,12 +92,23 @@ class Theme_Read_Info_Tool extends Abstract_Tool {
 			'text_domain'  => (string) $theme->get( 'TextDomain' ),
 		);
 
+		// Cached data only; it can be up to 12 hours old, so the check time is included.
+		$updates = get_site_transient( 'update_themes' );
+
+		if ( is_object( $updates ) ) {
+			$pending = isset( $updates->response[ $slug ] ) ? $updates->response[ $slug ] : null;
+
+			$result['update_available'] = null !== $pending;
+			$result['new_version']      = null !== $pending ? (string) ( is_object( $pending ) ? ( $pending->new_version ?? '' ) : ( $pending['new_version'] ?? '' ) ) : '';
+			$result['update_checked']   = ! empty( $updates->last_checked ) ? gmdate( 'Y-m-d H:i', (int) $updates->last_checked ) . ' UTC' : '';
+		}
+
 		if ( ! empty( $arguments['include_wporg'] ) ) {
 			if ( ! function_exists( 'themes_api' ) ) {
 				require_once ABSPATH . 'wp-admin/includes/theme.php';
 			}
 
-			$api = themes_api( 'theme_information', array( 'slug' => $slug ) );
+			$api = themes_api( 'theme_information', array( 'slug' => strtolower( $slug ) ) );
 
 			if ( ! is_wp_error( $api ) ) {
 				$result['wporg'] = array(
@@ -116,5 +127,23 @@ class Theme_Read_Info_Tool extends Abstract_Tool {
 		}
 
 		return $this->success( $result );
+	}
+
+	/**
+	 * The installed theme's real folder name for a slug in any case ("divi" is "Divi").
+	 *
+	 * @param string $raw Slug.
+	 * @return string
+	 */
+	private function stylesheet( string $raw ): string {
+		$slug = (string) preg_replace( '/[^A-Za-z0-9_\-.]/', '', trim( $raw ) );
+
+		foreach ( array_keys( wp_get_themes() ) as $stylesheet ) {
+			if ( 0 === strcasecmp( (string) $stylesheet, $slug ) ) {
+				return (string) $stylesheet;
+			}
+		}
+
+		return $slug;
 	}
 }
